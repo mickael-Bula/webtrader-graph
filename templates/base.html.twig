@@ -1,9 +1,46 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" class="dark">
     <head>
         <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>{% block title %}Welcome!{% endblock %}</title>
         <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22><text y=%221.2em%22 font-size=%2296%22>⚫️</text><text y=%221.3em%22 x=%220.2em%22 font-size=%2276%22 fill=%22%23fff%22>sf</text></svg>">
+        <!-- Tailwind CSS via CDN -->
+        <script src="https://cdn.tailwindcss.com"></script>
+
+        <!-- Google Fonts: Inter & JetBrains Mono pour la précision numérique -->
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+        <script>
+            tailwind.config = {
+                darkMode: 'class',
+                theme: {
+                    extend: {
+                        fontFamily: {
+                            sans: ['Inter', 'sans-serif'],
+                            mono: ['JetBrains Mono', 'monospace'],
+                        },
+                        colors: {
+                            tv: {
+                                bg: '#0B0E14',
+                                panel: '#131722',
+                                hover: '#1E222D',
+                                border: '#2A2E39',
+                                text: '#D1D4DC',
+                                muted: '#787B86',
+                                blue: '#2962FF',
+                                green: '#089981',
+                                red: '#F23645',
+                                amber: '#F59E0B',
+                                purple: '#9C27B0'
+                            }
+                        }
+                    }
+                }
+            }
+        </script>
+
         {% block stylesheets %}
         {% endblock %}
 
@@ -18,7 +55,7 @@
         <script src="https://cdn.jsdelivr.net/npm/frankenphp-hot-reload/+esm" type="module"></script>
         {% endif %}
     </head>
-    <body>
+    <body class="{% block body_class %}min-h-screen flex flex-col bg-tv-bg text-tv-text selection:bg-tv-blue selection:text-white{% endblock %}">
         {% block body %}{% endblock %}
     </body>
 </html>
