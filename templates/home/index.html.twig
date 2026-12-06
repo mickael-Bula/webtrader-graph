@@ -28,122 +28,12 @@
         <!-- ==================== 3. PANNEAU LATÉRAL DROIT (WATCHLIST & ANALYSE TECHNIQUE) ==================== -->
         <aside class="w-full lg:w-[32%] xl:w-[380px] bg-tv-panel flex flex-col shrink-0 overflow-y-auto">
 
-            <!-- SECTION A : WATCHLIST INTERACTIVE -->
-            <div class="border-b border-tv-border">
-                <div class="px-4 py-2.5 flex items-center justify-between border-b border-tv-border/60 bg-tv-bg/30">
-                    <div class="flex items-center gap-2">
-                        <svg class="w-4 h-4 text-tv-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
-                        <h2 class="text-xs font-bold uppercase tracking-wider text-white">Watchlist Marchés</h2>
-                    </div>
-                    <span class="text-[11px] text-tv-muted">4 actifs</span>
-                </div>
-
-                <!-- En-tête colonnes Watchlist -->
-                <div class="grid grid-cols-12 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-tv-muted border-b border-tv-border/40">
-                    <div class="col-span-5">Symbole</div>
-                    <div class="col-span-4 text-right">Dernier</div>
-                    <div class="col-span-3 text-right">Var. %</div>
-                </div>
-
-                <!-- Liste des actifs cliquables -->
-                <div id="watchlist-container" class="divide-y divide-tv-border/40">
-                    <!-- Généré dynamiquement par JS -->
-                </div>
-            </div>
+            {{ include('home/_watchlist.html.twig') }}
 
             <!-- SECTION B : NIVEAUX & ANALYSE TECHNIQUE -->
             <div class="p-4 flex-1 flex flex-col gap-4">
-                <div class="flex items-center justify-between">
-                    <h2 class="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-2">
-                        <svg class="w-4 h-4 text-tv-blue" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
-                        <span>Niveaux & Analyse Technique</span>
-                    </h2>
-                    <span id="tech-badge-signal" class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-tv-green/15 text-tv-green">Achat Fort</span>
-                </div>
-
-                <!-- Jauge RSI (14) -->
-                <div class="bg-tv-bg rounded-xl p-3 border border-tv-border">
-                    <div class="flex items-center justify-between text-xs mb-1.5">
-                        <span class="text-tv-muted font-medium">RSI (14)</span>
-                        <div class="flex items-center gap-2">
-                            <span id="rsi-status-text" class="text-[11px] font-medium text-tv-text">Neutre</span>
-                            <span id="rsi-value" class="font-bold text-white font-mono tabular-nums">58.4</span>
-                        </div>
-                    </div>
-                    <!-- Barre visuelle survente (30) / surachat (70) -->
-                    <div class="relative h-2 w-full bg-tv-panel rounded-full overflow-hidden border border-tv-border/60">
-                        <!-- Zones colorées subtiles -->
-                        <div class="absolute inset-y-0 left-0 w-[30%] bg-tv-green/25 border-r border-tv-border"></div>
-                        <div class="absolute inset-y-0 right-0 w-[30%] bg-tv-red/25 border-l border-tv-border"></div>
-                        <!-- Curseur RSI -->
-                        <div id="rsi-bar-fill" class="h-full bg-tv-blue rounded-full transition-all duration-300" style="width: 58.4%"></div>
-                    </div>
-                    <div class="flex justify-between text-[10px] text-tv-muted mt-1 tabular-nums">
-                        <span>0</span>
-                        <span class="text-tv-green">Survente (30)</span>
-                        <span class="text-tv-red">Surachat (70)</span>
-                        <span>100</span>
-                    </div>
-                </div>
-
-                <!-- Grille Niveaux Clés (Support, Résistance, Volatilité, Levier) -->
-                <div class="grid grid-cols-2 gap-2.5 text-xs">
-                    <div class="bg-tv-bg rounded-xl p-2.5 border border-tv-border">
-                        <span class="text-[11px] text-tv-muted block mb-0.5">Résistance Clé (R1)</span>
-                        <span id="tech-resistance" class="font-bold text-tv-red font-mono tabular-nums text-sm">--</span>
-                    </div>
-                    <div class="bg-tv-bg rounded-xl p-2.5 border border-tv-border">
-                        <span class="text-[11px] text-tv-muted block mb-0.5">Support Clé (S1)</span>
-                        <span id="tech-support" class="font-bold text-tv-green font-mono tabular-nums text-sm">--</span>
-                    </div>
-                    <div class="bg-tv-bg rounded-xl p-2.5 border border-tv-border">
-                        <span class="text-[11px] text-tv-muted block mb-0.5">Volatilité Annualisée</span>
-                        <span id="tech-volatility" class="font-semibold text-white font-mono tabular-nums">--</span>
-                    </div>
-                    <div class="bg-tv-bg rounded-xl p-2.5 border border-tv-border">
-                        <span class="text-[11px] text-tv-muted block mb-0.5">Amplitude Jour</span>
-                        <span id="tech-range" class="font-semibold text-white font-mono tabular-nums">--</span>
-                    </div>
-                </div>
-
-                <!-- Simulateur de Position (Entrée / Stop-Loss / Take-Profit / Ratio R/R) -->
-                <div class="bg-tv-bg rounded-xl p-3 border border-tv-border flex flex-col gap-2.5">
-                    <div class="flex items-center justify-between border-b border-tv-border/60 pb-2">
-                        <span class="text-xs font-bold text-white">Simulateur de Position</span>
-                        <div class="flex items-center gap-1.5">
-                            <span class="text-[11px] text-tv-muted">Ratio R/R :</span>
-                            <span id="sim-rr-badge" class="px-2 py-0.5 rounded bg-tv-blue/20 text-tv-blue font-bold text-xs tabular-nums">1 : 2.50</span>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-3 gap-2">
-                        <div>
-                            <label for="sim-entry" class="block text-[10px] text-tv-muted mb-1">Entrée</label>
-                            <input type="number" step="0.01" id="sim-entry" class="w-full bg-tv-panel border border-tv-border rounded-lg px-2 py-1 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-tv-blue">
-                        </div>
-                        <div>
-                            <label for="sim-sl" class="block text-[10px] text-tv-red mb-1">Stop-Loss</label>
-                            <input type="number" step="0.01" id="sim-sl" class="w-full bg-tv-panel border border-tv-red/40 rounded-lg px-2 py-1 text-xs font-mono text-tv-red tabular-nums focus:outline-none focus:border-tv-red">
-                        </div>
-                        <div>
-                            <label for="sim-tp" class="block text-[10px] text-tv-green mb-1">Take-Profit</label>
-                            <input type="number" step="0.01" id="sim-tp" class="w-full bg-tv-panel border border-tv-green/40 rounded-lg px-2 py-1 text-xs font-mono text-tv-green tabular-nums focus:outline-none focus:border-tv-green">
-                        </div>
-                    </div>
-
-                    <!-- Barre visuelle Risque vs Récompense -->
-                    <div class="mt-1">
-                        <div class="flex justify-between text-[10px] tabular-nums mb-1">
-                            <span class="text-tv-red">Risque : <strong id="sim-risk-pct">-3.0%</strong></span>
-                            <span class="text-tv-green">Gain cible : <strong id="sim-reward-pct">+7.5%</strong></span>
-                        </div>
-                        <div class="w-full h-1.5 bg-tv-panel rounded-full overflow-hidden flex">
-                            <div id="sim-risk-bar" class="bg-tv-red h-full transition-all duration-200" style="width: 28%"></div>
-                            <div id="sim-reward-bar" class="bg-tv-green h-full transition-all duration-200" style="width: 72%"></div>
-                        </div>
-                    </div>
-                </div>
-
+                {{ include('home/_technical.html.twig') }}
+                {{ include('home/_simulator.html.twig') }}
             </div>
         </aside>
     </main>

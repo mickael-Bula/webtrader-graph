@@ -1,0 +1,37 @@
+<!-- Simulateur de Position (Entrée / Stop-Loss / Take-Profit / Ratio R/R) -->
+<div class="bg-tv-bg rounded-xl p-3 border border-tv-border flex flex-col gap-2.5">
+    <div class="flex items-center justify-between border-b border-tv-border/60 pb-2">
+        <span class="text-xs font-bold text-white">Simulateur de Position</span>
+        <div class="flex items-center gap-1.5">
+            <span class="text-[11px] text-tv-muted">Ratio R/R :</span>
+            <span id="sim-rr-badge" class="px-2 py-0.5 rounded bg-tv-blue/20 text-tv-blue font-bold text-xs tabular-nums">1 : 2.50</span>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-3 gap-2">
+        <div>
+            <label for="sim-entry" class="block text-[10px] text-tv-muted mb-1">Entrée</label>
+            <input type="number" step="0.01" id="sim-entry" class="w-full bg-tv-panel border border-tv-border rounded-lg px-2 py-1 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-tv-blue">
+        </div>
+        <div>
+            <label for="sim-sl" class="block text-[10px] text-tv-red mb-1">Stop-Loss</label>
+            <input type="number" step="0.01" id="sim-sl" class="w-full bg-tv-panel border border-tv-red/40 rounded-lg px-2 py-1 text-xs font-mono text-tv-red tabular-nums focus:outline-none focus:border-tv-red">
+        </div>
+        <div>
+            <label for="sim-tp" class="block text-[10px] text-tv-green mb-1">Take-Profit</label>
+            <input type="number" step="0.01" id="sim-tp" class="w-full bg-tv-panel border border-tv-green/40 rounded-lg px-2 py-1 text-xs font-mono text-tv-green tabular-nums focus:outline-none focus:border-tv-green">
+        </div>
+    </div>
+
+    <!-- Barre visuelle Risque vs Récompense -->
+    <div class="mt-1">
+        <div class="flex justify-between text-[10px] tabular-nums mb-1">
+            <span class="text-tv-red">Risque : <strong id="sim-risk-pct">-3.0%</strong></span>
+            <span class="text-tv-green">Gain cible : <strong id="sim-reward-pct">+7.5%</strong></span>
+        </div>
+        <div class="w-full h-1.5 bg-tv-panel rounded-full overflow-hidden flex">
+            <div id="sim-risk-bar" class="bg-tv-red h-full transition-all duration-200" style="width: 28%"></div>
+            <div id="sim-reward-bar" class="bg-tv-green h-full transition-all duration-200" style="width: 72%"></div>
+        </div>
+    </div>
+</div>
