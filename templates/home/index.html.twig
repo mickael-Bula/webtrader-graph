@@ -2,6 +2,11 @@
 
 {% block title %}WebTrader{% endblock %}
 
+{% block meta %}
+    {# L'état du dashboard est géré en JavaScript : Turbo ne doit pas restaurer une copie de la page. #}
+    <meta name="turbo-cache-control" content="no-cache">
+{% endblock %}
+
 {% block javascripts %}
     <!-- TradingView Lightweight Charts v4.1.3 via CDN -->
     <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
@@ -9,32 +14,32 @@
     {{ parent() }}
 {% endblock %}
 
-{% block importmap %}{{ importmap(['app', 'dashboard']) }}{% endblock %}
-
 {% block body %}
-    {{ include('home/_header.html.twig') }}
+    <div data-controller="dashboard" class="contents">
+        {{ include('home/_header.html.twig') }}
 
-    <!-- ==================== 2. CORPS PRINCIPAL (GRAPHIQUE + PANNEAU DROIT) ==================== -->
-    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        <!-- ==================== 2. CORPS PRINCIPAL (GRAPHIQUE + PANNEAU DROIT) ==================== -->
+        <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
 
-        <!-- COLONNE GAUCHE / CENTRALE (68% sur desktop) : GRAPHIQUE + PANNEAU INFÉRIEUR -->
-        <div class="flex-1 lg:w-[68%] flex flex-col border-b lg:border-b-0 lg:border-r border-tv-border min-w-0">
+            <!-- COLONNE GAUCHE / CENTRALE (68% sur desktop) : GRAPHIQUE + PANNEAU INFÉRIEUR -->
+            <div class="flex-1 lg:w-[68%] flex flex-col border-b lg:border-b-0 lg:border-r border-tv-border min-w-0">
 
-            {{ include('home/_chart.html.twig') }}
+                {{ include('home/_chart.html.twig') }}
 
-            {{ include('home/_bottom_panel.html.twig') }}
-        </div>
-
-        <!-- ==================== 3. PANNEAU LATÉRAL DROIT (WATCHLIST & ANALYSE TECHNIQUE) ==================== -->
-        <aside class="w-full lg:w-[32%] xl:w-[380px] bg-tv-panel flex flex-col shrink-0 overflow-y-auto">
-
-            {{ include('home/_watchlist.html.twig') }}
-
-            <!-- SECTION B : NIVEAUX & ANALYSE TECHNIQUE -->
-            <div class="p-4 flex-1 flex flex-col gap-4">
-                {{ include('home/_technical.html.twig') }}
-                {{ include('home/_simulator.html.twig') }}
+                {{ include('home/_bottom_panel.html.twig') }}
             </div>
-        </aside>
-    </main>
+
+            <!-- ==================== 3. PANNEAU LATÉRAL DROIT (WATCHLIST & ANALYSE TECHNIQUE) ==================== -->
+            <aside class="w-full lg:w-[32%] xl:w-[380px] bg-tv-panel flex flex-col shrink-0 overflow-y-auto">
+
+                {{ include('home/_watchlist.html.twig') }}
+
+                <!-- SECTION B : NIVEAUX & ANALYSE TECHNIQUE -->
+                <div class="p-4 flex-1 flex flex-col gap-4">
+                    {{ include('home/_technical.html.twig') }}
+                    {{ include('home/_simulator.html.twig') }}
+                </div>
+            </aside>
+        </main>
+    </div>
 {% endblock %}

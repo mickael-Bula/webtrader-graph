@@ -62,15 +62,22 @@ export const PORTFOLIO_POSITIONS = [
 ];
 
 // État global de l'application
-export const state = {
-    currentSymbol: 'LQQ.PA',
-    timeframe: '1D', // '1D', '1W', '1M'
-    indicators: {
-        sma20: true,
-        sma50: true,
-        bb: false
-    },
-    isLive: true,
-    marketData: {}, // Stockera les séries historiques générées par actif
-    latestQuotes: {} // Stockera le dernier cours et variation de chaque actif
-};
+export const state = {};
+
+/**
+ * Remet l'application dans son état initial
+ */
+export function resetState() {
+    Object.assign(state, {
+        currentSymbol: 'LQQ.PA',
+        timeframe: '1D', // '1D', '1W', '1M'
+        indicators: {
+            sma20: true,
+            sma50: true,
+            bb: false
+        },
+        isLive: true,
+        marketData: {}, // Stockera les séries historiques générées par actif
+        latestQuotes: {} // Stockera le dernier cours et variation de chaque actif
+    });
+}

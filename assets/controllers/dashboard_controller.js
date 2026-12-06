@@ -1,9 +1,10 @@
-import { addAlert, renderAlertsList } from './dashboard/alerts.js';
-import { drawChart, fitChart, initChart, updateLastCandle } from './dashboard/chart.js';
-import { initAllMarketData } from './dashboard/market_data.js';
-import { renderPositionsTable, renderWatchlist, updateHeaderUI, updateTechnicalPanel } from './dashboard/panels.js';
-import { calculateRiskReward, initPositionSimulator } from './dashboard/simulator.js';
-import { ASSETS_CONFIG, state } from './dashboard/state.js';
+import { Controller } from '@hotwired/stimulus';
+import { addAlert, renderAlertsList } from '../dashboard/alerts.js';
+import { destroyChart, drawChart, fitChart, initChart, updateLastCandle } from '../dashboard/chart.js';
+import { initAllMarketData } from '../dashboard/market_data.js';
+import { renderPositionsTable, renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
+import { calculateRiskReward, initPositionSimulator } from '../dashboard/simulator.js';
+import { ASSETS_CONFIG, resetState, state } from '../dashboard/state.js';
 
 /**
  * Affiche l'actif et l'unité de temps sélectionnés dans le graphique et les panneaux
@@ -31,7 +32,7 @@ function selectAsset(symbol) {
  * Simulation fluide des ticks en temps réel (toutes les 1.8 secondes)
  */
 function startRealtimeSimulation() {
-    setInterval(() => {
+    return setInterval(() => {
         if (!state.isLive) return;
 
         Object.keys(ASSETS_CONFIG).forEach(symbol => {
@@ -76,7 +77,7 @@ function startRealtimeSimulation() {
 /**
  * Initialisation des écouteurs d'événements UI
  */
-function bindUIEvents() {
+function bindUIEvents(signal) {
     // 1. Sélecteur d'actif dans l'en-tête
     document.getElementById('asset-selector').addEventListener('change', (e) => {
         selectAsset(e.target.value);
@@ -112,7 +113,7 @@ function bindUIEvents() {
         if (!document.getElementById('indicators-dropdown-container').contains(e.target)) {
             indMenu.classList.add('hidden');
         }
-    });
+    }, { signal });
 
     const updateIndicatorState = () => {
         state.indicators.sma20 = document.getElementById('chk-sma20').checked;
@@ -190,14 +191,27 @@ function bindUIEvents() {
     });
 }
 
-// ==================== DÉMARRAGE DE L'APPLICATION ====================
-window.addEventListener('DOMContentLoaded', () => {
-    initAllMarketData();
-    initChart();
-    renderWatchlist(selectAsset);
-    renderActiveChart(true);
-    renderPositionsTable(selectAsset);
-    renderAlertsList();
-    bindUIEvents();
-    startRealtimeSimulation();
-});
+/**
+ * Démarre le dashboard à l'affichage de la page et le nettoie quand Turbo la quitte
+ */
+export default class extends Controller {
+    connect() {
+        this.abortController = new AbortController();
+
+        resetState();
+        initAllMarketData();
+        initChart();
+        renderWatchlist(selectAsset);
+        renderActiveChart(true);
+        renderPositionsTable(selectAsset);
+        renderAlertsList();
+        bindUIEvents(this.abortController.signal);
+        this.simulation = startRealtimeSimulation();
+    }
+
+    disconnect() {
+        clearInterval(this.simulation);
+        this.abortController.abort();
+        destroyChart();
+    }
+}

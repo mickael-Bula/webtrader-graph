@@ -3,6 +3,7 @@ import { ASSETS_CONFIG, state } from './state.js';
 
 // Références instances TradingView Lightweight Charts
 let chart = null;
+let resizeObserver = null;
 let candleSeries = null;
 let volumeSeries = null;
 let sma20Series = null;
@@ -154,7 +155,7 @@ export function initChart() {
     });
 
     // ResizeObserver pour un graphique 100% fluide et responsive
-    const resizeObserver = new ResizeObserver(entries => {
+    resizeObserver = new ResizeObserver(entries => {
         if (entries.length === 0 || entries[0].target !== container) return;
         const { width, height } = entries[0].contentRect;
         if (width > 0 && height > 0) {
@@ -162,6 +163,15 @@ export function initChart() {
         }
     });
     resizeObserver.observe(container);
+}
+
+/**
+ * Supprime le graphique et libère ses ressources
+ */
+export function destroyChart() {
+    resizeObserver.disconnect();
+    chart.remove();
+    chart = null;
 }
 
 /**
