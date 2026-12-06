@@ -1,0 +1,30 @@
+<!-- ZONE GRAPHIQUE PRINCIPAL -->
+<div class="relative flex-1 min-h-[380px] sm:min-h-[450px] lg:min-h-[480px] bg-tv-bg flex flex-col">
+
+    <!-- Légende dynamique OHLCV flottante en haut à gauche -->
+    <div id="ohlc-legend" class="absolute top-3 left-3 z-20 pointer-events-none flex flex-col gap-1 bg-tv-panel/85 backdrop-blur-sm border border-tv-border/80 rounded-lg px-3 py-2 shadow-lg max-w-[92%]">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span id="legend-symbol" class="font-bold text-white">LQQ.PA</span>
+            <span id="legend-tf" class="text-[11px] px-1.5 py-0.2 rounded bg-tv-hover text-tv-muted font-medium">1J</span>
+            <span class="text-tv-muted">O <span id="legend-o" class="text-white font-mono tabular-nums">--</span></span>
+            <span class="text-tv-muted">H <span id="legend-h" class="text-white font-mono tabular-nums">--</span></span>
+            <span class="text-tv-muted">B <span id="legend-l" class="text-white font-mono tabular-nums">--</span></span>
+            <span class="text-tv-muted">C <span id="legend-c" class="text-white font-mono tabular-nums">--</span></span>
+            <span id="legend-var" class="font-mono tabular-nums font-semibold">--</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+            <span class="text-tv-muted">Vol <span id="legend-vol" class="text-tv-text font-mono tabular-nums">--</span></span>
+            <span id="legend-sma20-wrap" class="text-[#2962FF] font-medium">SMA20 <span id="legend-sma20" class="font-mono tabular-nums">--</span></span>
+            <span id="legend-sma50-wrap" class="text-[#F59E0B] font-medium">SMA50 <span id="legend-sma50" class="font-mono tabular-nums">--</span></span>
+            <span id="legend-bb-wrap" class="hidden text-[#9C27B0] font-medium">BB(20,2) <span id="legend-bb" class="font-mono tabular-nums">--</span></span>
+        </div>
+    </div>
+
+    <!-- Bouton Reset Zoom en haut à droite du graphique -->
+    <button id="reset-chart-btn" title="Ajuster l'échelle du graphique" class="absolute top-3 right-16 z-20 bg-tv-panel/90 hover:bg-tv-hover border border-tv-border text-tv-muted hover:text-white rounded-lg p-1.5 text-xs transition-colors shadow">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+    </button>
+
+    <!-- Conteneur Canvas TradingView Lightweight Charts -->
+    <div id="tv-chart-container" class="w-full h-full flex-1"></div>
+</div>
