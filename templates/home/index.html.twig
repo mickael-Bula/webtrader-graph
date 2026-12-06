@@ -7,13 +7,6 @@
     <meta name="turbo-cache-control" content="no-cache">
 {% endblock %}
 
-{% block javascripts %}
-    <!-- TradingView Lightweight Charts v4.1.3 via CDN -->
-    <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
-
-    {{ parent() }}
-{% endblock %}
-
 {% block body %}
     <div data-controller="dashboard" class="contents">
         {{ include('home/_header.html.twig') }}

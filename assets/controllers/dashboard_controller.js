@@ -191,6 +191,7 @@ function bindUIEvents(signal) {
     });
 }
 
+/* stimulusFetch: 'lazy' */
 /**
  * Démarre le dashboard à l'affichage de la page et le nettoie quand Turbo la quitte
  */

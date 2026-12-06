@@ -1,3 +1,4 @@
+import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
 import { formatCompactNumber } from './format.js';
 import { ASSETS_CONFIG, state } from './state.js';
 
@@ -17,7 +18,7 @@ let bbLowerSeries = null;
 export function initChart() {
     const container = document.getElementById('tv-chart-container');
 
-    chart = LightweightCharts.createChart(container, {
+    chart = createChart(container, {
         layout: {
             background: { type: 'solid', color: '#0B0E14' },
             textColor: '#787B86',
@@ -29,17 +30,17 @@ export function initChart() {
             horzLines: { color: 'rgba(42, 46, 57, 0.45)' },
         },
         crosshair: {
-            mode: LightweightCharts.CrosshairMode.Normal,
+            mode: CrosshairMode.Normal,
             vertLine: {
                 color: '#787B86',
                 width: 1,
-                style: LightweightCharts.LineStyle.Dashed,
+                style: LineStyle.Dashed,
                 labelBackgroundColor: '#2A2E39',
             },
             horzLine: {
                 color: '#787B86',
                 width: 1,
-                style: LightweightCharts.LineStyle.Dashed,
+                style: LineStyle.Dashed,
                 labelBackgroundColor: '#2A2E39',
             },
         },
@@ -110,7 +111,7 @@ export function initChart() {
     bbUpperSeries = chart.addLineSeries({
         color: 'rgba(156, 39, 176, 0.75)',
         lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dotted,
+        lineStyle: LineStyle.Dotted,
         crosshairMarkerVisible: false,
         priceLineVisible: false,
         lastValueVisible: false,
@@ -119,7 +120,7 @@ export function initChart() {
     bbLowerSeries = chart.addLineSeries({
         color: 'rgba(156, 39, 176, 0.75)',
         lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dotted,
+        lineStyle: LineStyle.Dotted,
         crosshairMarkerVisible: false,
         priceLineVisible: false,
         lastValueVisible: false,

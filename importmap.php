@@ -25,4 +25,10 @@ return [
     '@hotwired/turbo' => [
         'version' => '8.0.23',
     ],
+    'lightweight-charts' => [
+        'version' => '4.1.3',
+    ],
+    'fancy-canvas' => [
+        'version' => '2.1.0',
+    ],
 ];
