@@ -52,7 +52,7 @@ class Line
     #[ORM\Column(type: Types::DECIMAL, precision: 14, scale: 4)]
     #[Assert\Positive]
     #[Assert\NotNull]
-    private ?string $cacBuyLimit = null;
+    private ?string $underlyingBuyLimit = null;
 
     #[ORM\Column(type: Types::DECIMAL, precision: 14, scale: 4, nullable: true)]
     #[Assert\Positive]
@@ -60,7 +60,7 @@ class Line
 
     #[ORM\Column(type: Types::DECIMAL, precision: 14, scale: 4, nullable: true)]
     #[Assert\Positive]
-    private ?string $cacSellTarget = null;
+    private ?string $underlyingSellTarget = null;
 
     #[ORM\Column(type: Types::DECIMAL, precision: 14, scale: 4, nullable: true)]
     #[Assert\Positive]
@@ -166,14 +166,14 @@ class Line
         return $this;
     }
 
-    public function getCacBuyLimit(): ?string
+    public function getUnderlyingBuyLimit(): ?string
     {
-        return $this->cacBuyLimit;
+        return $this->underlyingBuyLimit;
     }
 
-    public function setCacBuyLimit(string $cacBuyLimit): static
+    public function setUnderlyingBuyLimit(string $underlyingBuyLimit): static
     {
-        $this->cacBuyLimit = $cacBuyLimit;
+        $this->underlyingBuyLimit = $underlyingBuyLimit;
 
         return $this;
     }
@@ -190,14 +190,14 @@ class Line
         return $this;
     }
 
-    public function getCacSellTarget(): ?string
+    public function getUnderlyingSellTarget(): ?string
     {
-        return $this->cacSellTarget;
+        return $this->underlyingSellTarget;
     }
 
-    public function setCacSellTarget(?string $cacSellTarget): static
+    public function setUnderlyingSellTarget(?string $underlyingSellTarget): static
     {
-        $this->cacSellTarget = $cacSellTarget;
+        $this->underlyingSellTarget = $underlyingSellTarget;
 
         return $this;
     }
