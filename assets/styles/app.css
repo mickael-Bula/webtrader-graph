@@ -1,3 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Styles personnalisés pour la barre de défilement et l'alignement numérique */
 body {
-    background-color: skyblue;
+    background-color: #0B0E14;
+    color: #D1D4DC;
+    font-family: 'Inter', sans-serif;
+    overflow-x: hidden;
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar discrète style terminal financier */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: #0B0E14;
+}
+::-webkit-scrollbar-thumb {
+    background: #2A2E39;
+    border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #363A45;
+}
+
+/* Animation subtile pour le statut marché en direct */
+@keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.85); }
+}
+.live-dot {
+    animation: pulse-dot 2s infinite ease-in-out;
 }

@@ -1,0 +1,3 @@
+symfonycasts_tailwind:
+    # Même version majeure que celle du CDN utilisé à l'origine : la v4 modifie la configuration et certains styles.
+    binary_version: 'v3.4.17'
