@@ -1,533 +1,30 @@
-import { formatCompactNumber } from './dashboard/format.js';
+import { addAlert, renderAlertsList } from './dashboard/alerts.js';
+import { drawChart, fitChart, initChart, updateLastCandle } from './dashboard/chart.js';
 import { initAllMarketData } from './dashboard/market_data.js';
-import { ASSETS_CONFIG, PORTFOLIO_POSITIONS, state } from './dashboard/state.js';
+import { renderPositionsTable, renderWatchlist, updateHeaderUI, updateTechnicalPanel } from './dashboard/panels.js';
+import { calculateRiskReward, initPositionSimulator } from './dashboard/simulator.js';
+import { ASSETS_CONFIG, state } from './dashboard/state.js';
 
 /**
- * Alertes de prix actives initiales
- */
-let PRICE_ALERTS = [
-    { id: 1, symbol: 'LQQ.PA', condition: 'above', target: 11.00, active: true },
-    { id: 2, symbol: 'PUST.PA', condition: 'below', target: 85.00, active: true }
-];
-
-// Références instances TradingView Lightweight Charts
-let chart = null;
-let candleSeries = null;
-let volumeSeries = null;
-let sma20Series = null;
-let sma50Series = null;
-let bbUpperSeries = null;
-let bbLowerSeries = null;
-
-/**
- * Initialisation du graphique TradingView Lightweight Charts
- */
-function initChart() {
-    const container = document.getElementById('tv-chart-container');
-
-    chart = LightweightCharts.createChart(container, {
-        layout: {
-            background: { type: 'solid', color: '#0B0E14' },
-            textColor: '#787B86',
-            fontFamily: "'Inter', sans-serif",
-            fontSize: 11,
-        },
-        grid: {
-            vertLines: { color: 'rgba(42, 46, 57, 0.45)' },
-            horzLines: { color: 'rgba(42, 46, 57, 0.45)' },
-        },
-        crosshair: {
-            mode: LightweightCharts.CrosshairMode.Normal,
-            vertLine: {
-                color: '#787B86',
-                width: 1,
-                style: LightweightCharts.LineStyle.Dashed,
-                labelBackgroundColor: '#2A2E39',
-            },
-            horzLine: {
-                color: '#787B86',
-                width: 1,
-                style: LightweightCharts.LineStyle.Dashed,
-                labelBackgroundColor: '#2A2E39',
-            },
-        },
-        rightPriceScale: {
-            borderColor: '#2A2E39',
-            scaleMargins: {
-                top: 0.14,    // Espace en haut pour la légende flottante
-                bottom: 0.22, // Espace en bas pour l'histogramme des volumes
-            },
-        },
-        timeScale: {
-            borderColor: '#2A2E39',
-            timeVisible: true,
-            secondsVisible: false,
-            rightOffset: 6,
-        },
-        handleScroll: {
-            mouseWheel: true,
-            pressedMouseMove: true,
-        },
-        handleScale: {
-            axisPressedMouseMove: true,
-            mouseWheel: true,
-            pinch: true,
-        },
-    });
-
-    // 1. Série Chandeliers Japonais
-    candleSeries = chart.addCandlestickSeries({
-        upColor: '#089981',
-        downColor: '#F23645',
-        borderVisible: false,
-        wickUpColor: '#089981',
-        wickDownColor: '#F23645',
-    });
-
-    // 2. Série Histogramme des Volumes (intégrée en bas)
-    volumeSeries = chart.addHistogramSeries({
-        priceFormat: { type: 'volume' },
-        priceScaleId: '', // Échelle séparée superposée
-    });
-    volumeSeries.priceScale().applyOptions({
-        scaleMargins: {
-            top: 0.82, // Occupe les 18% inférieurs du graphique
-            bottom: 0,
-        },
-    });
-
-    // 3. Courbe SMA 20
-    sma20Series = chart.addLineSeries({
-        color: '#2962FF',
-        lineWidth: 2,
-        crosshairMarkerVisible: false,
-        priceLineVisible: false,
-        lastValueVisible: false,
-    });
-
-    // 4. Courbe SMA 50
-    sma50Series = chart.addLineSeries({
-        color: '#F59E0B',
-        lineWidth: 2,
-        crosshairMarkerVisible: false,
-        priceLineVisible: false,
-        lastValueVisible: false,
-    });
-
-    // 5. Bandes de Bollinger (Supérieure & Inférieure)
-    bbUpperSeries = chart.addLineSeries({
-        color: 'rgba(156, 39, 176, 0.75)',
-        lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dotted,
-        crosshairMarkerVisible: false,
-        priceLineVisible: false,
-        lastValueVisible: false,
-    });
-
-    bbLowerSeries = chart.addLineSeries({
-        color: 'rgba(156, 39, 176, 0.75)',
-        lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dotted,
-        crosshairMarkerVisible: false,
-        priceLineVisible: false,
-        lastValueVisible: false,
-    });
-
-    // Gestion dynamique de la légende OHLCV au survol du réticule (Crosshair)
-    chart.subscribeCrosshairMove(param => {
-        const data = state.marketData[state.currentSymbol];
-        if (!data) return;
-
-        if (!param.time || !param.seriesData || !param.seriesData.get(candleSeries)) {
-            // Si le curseur sort du graphique, afficher la dernière bougie
-            const lastCandle = data.candles[data.candles.length - 1];
-            updateOHLCLegend(lastCandle);
-            return;
-        }
-
-        const candle = param.seriesData.get(candleSeries);
-        const volData = param.seriesData.get(volumeSeries);
-        const s20 = param.seriesData.get(sma20Series);
-        const s50 = param.seriesData.get(sma50Series);
-        const bbU = param.seriesData.get(bbUpperSeries);
-        const bbL = param.seriesData.get(bbLowerSeries);
-
-        updateOHLCLegend({
-            ...candle,
-            volume: volData ? volData.value : 0,
-            sma20: s20 ? s20.value : null,
-            sma50: s50 ? s50.value : null,
-            bbUpper: bbU ? bbU.value : null,
-            bbLower: bbL ? bbL.value : null
-        });
-    });
-
-    // ResizeObserver pour un graphique 100% fluide et responsive
-    const resizeObserver = new ResizeObserver(entries => {
-        if (entries.length === 0 || entries[0].target !== container) return;
-        const { width, height } = entries[0].contentRect;
-        if (width > 0 && height > 0) {
-            chart.applyOptions({ width, height });
-        }
-    });
-    resizeObserver.observe(container);
-}
-
-/**
- * Met à jour le contenu du graphique avec l'actif et l'unité de temps sélectionnés
+ * Affiche l'actif et l'unité de temps sélectionnés dans le graphique et les panneaux
  */
 function renderActiveChart(fitContent = true) {
-    const symbol = state.currentSymbol;
-    const data = state.marketData[symbol];
-    const config = ASSETS_CONFIG[symbol];
-    if (!data) return;
+    const candles = state.marketData[state.currentSymbol]?.candles;
+    if (!candles) return;
 
-    // Injection des bougies
-    candleSeries.setData(data.candles);
-
-    // Injection des volumes colorés selon le sens de la bougie
-    const volumes = data.candles.map(c => ({
-        time: c.time,
-        value: c.volume,
-        color: c.close >= c.open ? 'rgba(8, 153, 129, 0.35)' : 'rgba(242, 54, 69, 0.35)'
-    }));
-    volumeSeries.setData(volumes);
-
-    // Injection conditionnelle des indicateurs techniques
-    sma20Series.setData(state.indicators.sma20 ? data.indicators.sma20 : []);
-    sma50Series.setData(state.indicators.sma50 ? data.indicators.sma50 : []);
-    bbUpperSeries.setData(state.indicators.bb ? data.indicators.bbUpper : []);
-    bbLowerSeries.setData(state.indicators.bb ? data.indicators.bbLower : []);
-
-    // Visibilité des légendes indicateurs
-    document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
-    document.getElementById('legend-sma50-wrap').classList.toggle('hidden', !state.indicators.sma50);
-    document.getElementById('legend-bb-wrap').classList.toggle('hidden', !state.indicators.bb);
-
-    if (fitContent) {
-        chart.timeScale().fitContent();
-    }
-
-    // Mise à jour de la légende sur la dernière bougie
-    const lastCandle = data.candles[data.candles.length - 1];
-    updateOHLCLegend(lastCandle);
-
-    // Mise à jour de l'en-tête, de l'analyse technique et du simulateur
+    drawChart(fitContent);
     updateHeaderUI();
     updateTechnicalPanel();
-    initPositionSimulator(lastCandle.close, config.decimals);
+    initPositionSimulator(candles[candles.length - 1].close, ASSETS_CONFIG[state.currentSymbol].decimals);
 }
 
 /**
- * Met à jour la légende OHLCV en haut à gauche du graphique
+ * Change l'actif affiché
  */
-function updateOHLCLegend(bar) {
-    if (!bar) return;
-    const config = ASSETS_CONFIG[state.currentSymbol];
-    const data = state.marketData[state.currentSymbol];
-    const dec = config.decimals;
-
-    document.getElementById('legend-symbol').textContent = config.symbol;
-    const tfLabels = { '1D': '1J', '1W': '1S', '1M': '1M' };
-    document.getElementById('legend-tf').textContent = tfLabels[state.timeframe];
-
-    document.getElementById('legend-o').textContent = bar.open.toFixed(dec);
-    document.getElementById('legend-h').textContent = bar.high.toFixed(dec);
-    document.getElementById('legend-l').textContent = bar.low.toFixed(dec);
-    document.getElementById('legend-c').textContent = bar.close.toFixed(dec);
-
-    const varPct = ((bar.close - bar.open) / bar.open) * 100;
-    const varEl = document.getElementById('legend-var');
-    const isPos = varPct >= 0;
-    varEl.textContent = `${isPos ? '+' : ''}${varPct.toFixed(2)}%`;
-    varEl.className = `font-mono tabular-nums font-semibold ${isPos ? 'text-tv-green' : 'text-tv-red'}`;
-
-    // Formatage compact du volume
-    const vol = bar.volume || 0;
-    document.getElementById('legend-vol').textContent = formatCompactNumber(vol);
-
-    // Valeurs des indicateurs
-    const lastS20 = bar.sma20 ?? (data.indicators.sma20.length ? data.indicators.sma20[data.indicators.sma20.length - 1].value : null);
-    const lastS50 = bar.sma50 ?? (data.indicators.sma50.length ? data.indicators.sma50[data.indicators.sma50.length - 1].value : null);
-    const lastBbU = bar.bbUpper ?? (data.indicators.bbUpper.length ? data.indicators.bbUpper[data.indicators.bbUpper.length - 1].value : null);
-    const lastBbL = bar.bbLower ?? (data.indicators.bbLower.length ? data.indicators.bbLower[data.indicators.bbLower.length - 1].value : null);
-
-    document.getElementById('legend-sma20').textContent = lastS20 ? lastS20.toFixed(dec) : '--';
-    document.getElementById('legend-sma50').textContent = lastS50 ? lastS50.toFixed(dec) : '--';
-    if (lastBbU && lastBbL) {
-        document.getElementById('legend-bb').textContent = `${lastBbU.toFixed(dec)} / ${lastBbL.toFixed(dec)}`;
-    }
-}
-
-/**
- * Met à jour les informations de prix en grand dans la barre supérieure
- */
-function updateHeaderUI() {
-    const symbol = state.currentSymbol;
-    const config = ASSETS_CONFIG[symbol];
-    const quote = state.latestQuotes[symbol];
-    if (!quote) return;
-
-    document.getElementById('asset-selector').value = symbol;
-    document.getElementById('header-price').textContent = quote.price.toFixed(config.decimals);
-    document.getElementById('header-currency').textContent = config.currency;
-
-    const isPos = quote.change >= 0;
-    const badge = document.getElementById('header-change-badge');
-    badge.className = `flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums transition-colors ${
-        isPos ? 'bg-tv-green/15 text-tv-green' : 'bg-tv-red/15 text-tv-red'
-    }`;
-
-    document.getElementById('header-change-val').textContent = `${isPos ? '+' : ''}${quote.change.toFixed(config.decimals)}`;
-    document.getElementById('header-change-pct').textContent = `(${isPos ? '+' : ''}${quote.changePct.toFixed(2)}%)`;
-}
-
-/**
- * Génère et met à jour la Watchlist dans le panneau latéral droit
- */
-function renderWatchlist() {
-    const container = document.getElementById('watchlist-container');
-    container.innerHTML = '';
-
-    Object.keys(ASSETS_CONFIG).forEach(symbol => {
-        const config = ASSETS_CONFIG[symbol];
-        const quote = state.latestQuotes[symbol];
-        const isSelected = symbol === state.currentSymbol;
-        const isPos = quote.changePct >= 0;
-
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = `w-full grid grid-cols-12 items-center px-4 py-2.5 text-left transition-colors cursor-pointer ${
-            isSelected ? 'bg-tv-blue/10 border-l-2 border-tv-blue' : 'hover:bg-tv-hover border-l-2 border-transparent'
-        }`;
-
-        row.innerHTML = `
-            <div class="col-span-5 pr-1">
-                <div class="font-bold text-xs text-white flex items-center gap-1.5">
-                    <span>${config.symbol}</span>
-                </div>
-                <div class="text-[10px] text-tv-muted truncate">${config.name}</div>
-            </div>
-            <div class="col-span-4 text-right font-mono text-xs font-semibold text-white tabular-nums">
-                ${quote.price.toFixed(config.decimals)} <span class="text-[10px] text-tv-muted font-sans">${config.currencySymbol}</span>
-            </div>
-            <div class="col-span-3 flex justify-end">
-                <span class="px-1.5 py-0.5 rounded text-[11px] font-semibold font-mono tabular-nums ${
-                    isPos ? 'bg-tv-green/15 text-tv-green' : 'bg-tv-red/15 text-tv-red'
-                }">
-                    ${isPos ? '+' : ''}${quote.changePct.toFixed(2)}%
-                </span>
-            </div>
-        `;
-
-        row.addEventListener('click', () => {
-            if (state.currentSymbol !== symbol) {
-                state.currentSymbol = symbol;
-                renderWatchlist();
-                renderActiveChart(true);
-            }
-        });
-
-        container.appendChild(row);
-    });
-}
-
-/**
- * Met à jour le panneau "Niveaux & Analyse Technique" (RSI, Supports, Résistances)
- */
-function updateTechnicalPanel() {
-    const symbol = state.currentSymbol;
-    const config = ASSETS_CONFIG[symbol];
-    const data = state.marketData[symbol];
-    const quote = state.latestQuotes[symbol];
-    const rsi = data.indicators.rsi;
-
-    // RSI Visuel
-    document.getElementById('rsi-value').textContent = rsi.toFixed(1);
-    const rsiBar = document.getElementById('rsi-bar-fill');
-    const rsiStatus = document.getElementById('rsi-status-text');
-    rsiBar.style.width = `${Math.min(100, Math.max(0, rsi))}%`;
-
-    if (rsi >= 70) {
-        rsiBar.className = 'h-full bg-tv-red rounded-full transition-all duration-300';
-        rsiStatus.textContent = 'Surachat';
-        rsiStatus.className = 'text-[11px] font-semibold text-tv-red';
-    } else if (rsi <= 30) {
-        rsiBar.className = 'h-full bg-tv-green rounded-full transition-all duration-300';
-        rsiStatus.textContent = 'Survente';
-        rsiStatus.className = 'text-[11px] font-semibold text-tv-green';
-    } else {
-        rsiBar.className = 'h-full bg-tv-blue rounded-full transition-all duration-300';
-        rsiStatus.textContent = 'Neutre';
-        rsiStatus.className = 'text-[11px] font-medium text-tv-text';
-    }
-
-    // Calcul des plus hauts/bas récents (20 dernières bougies) pour Support / Résistance
-    const recent = data.candles.slice(-20);
-    const resistance = Math.max(...recent.map(c => c.high));
-    const support = Math.min(...recent.map(c => c.low));
-
-    document.getElementById('tech-resistance').textContent = `${resistance.toFixed(config.decimals)} ${config.currencySymbol}`;
-    document.getElementById('tech-support').textContent = `${support.toFixed(config.decimals)} ${config.currencySymbol}`;
-    document.getElementById('tech-volatility').textContent = `${(config.volatilityAnnual * 100).toFixed(1)} %`;
-    document.getElementById('tech-range').textContent = `${quote.low.toFixed(config.decimals)} - ${quote.high.toFixed(config.decimals)}`;
-
-    // Signal global basé sur SMA 20 et RSI
-    const lastSma20 = data.indicators.sma20[data.indicators.sma20.length - 1]?.value || quote.price;
-    const badge = document.getElementById('tech-badge-signal');
-    if (quote.price > lastSma20 && rsi < 70) {
-        badge.textContent = 'Achat';
-        badge.className = 'px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-tv-green/15 text-tv-green';
-    } else if (quote.price < lastSma20 && rsi > 30) {
-        badge.textContent = 'Vente';
-        badge.className = 'px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-tv-red/15 text-tv-red';
-    } else {
-        badge.textContent = 'Neutre';
-        badge.className = 'px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-tv-hover text-tv-muted';
-    }
-}
-
-/**
- * Initialise et calcule le Simulateur de Position (Ratio Risque / Récompense)
- */
-function initPositionSimulator(currentPrice, decimals) {
-    const entryInput = document.getElementById('sim-entry');
-    const slInput = document.getElementById('sim-sl');
-    const tpInput = document.getElementById('sim-tp');
-
-    // Pré-remplissage intelligent (-3% SL, +7.5% TP)
-    entryInput.value = currentPrice.toFixed(decimals);
-    slInput.value = (currentPrice * 0.97).toFixed(decimals);
-    tpInput.value = (currentPrice * 1.075).toFixed(decimals);
-
-    calculateRiskReward();
-}
-
-function calculateRiskReward() {
-    const entry = parseFloat(document.getElementById('sim-entry').value) || 0;
-    const sl = parseFloat(document.getElementById('sim-sl').value) || 0;
-    const tp = parseFloat(document.getElementById('sim-tp').value) || 0;
-
-    if (entry <= 0 || sl <= 0 || tp <= 0 || entry === sl) return;
-
-    const risk = Math.abs(entry - sl);
-    const reward = Math.abs(tp - entry);
-    const rr = reward / risk;
-
-    const riskPct = ((sl - entry) / entry) * 100;
-    const rewardPct = ((tp - entry) / entry) * 100;
-
-    document.getElementById('sim-rr-badge').textContent = `1 : ${rr.toFixed(2)}`;
-    document.getElementById('sim-risk-pct').textContent = `${riskPct.toFixed(2)}%`;
-    document.getElementById('sim-reward-pct').textContent = `${rewardPct >= 0 ? '+' : ''}${rewardPct.toFixed(2)}%`;
-
-    const totalSpan = risk + reward;
-    const riskWidth = Math.min(85, Math.max(15, (risk / totalSpan) * 100));
-    document.getElementById('sim-risk-bar').style.width = `${riskWidth}%`;
-    document.getElementById('sim-reward-bar').style.width = `${100 - riskWidth}%`;
-}
-
-/**
- * Met à jour le tableau des "Positions en cours" (Panneau inférieur)
- */
-function renderPositionsTable() {
-    const tbody = document.getElementById('positions-tbody');
-    tbody.innerHTML = '';
-
-    let totalVal = 0;
-    let totalCost = 0;
-
-    PORTFOLIO_POSITIONS.forEach(pos => {
-        const quote = state.latestQuotes[pos.symbol];
-        const config = ASSETS_CONFIG[pos.symbol];
-        const currentPrice = quote.price;
-        const val = pos.qty * currentPrice;
-        const cost = pos.qty * pos.pru;
-        const pnl = val - cost;
-        const pnlPct = (pnl / cost) * 100;
-        const isPos = pnl >= 0;
-
-        totalVal += val;
-        totalCost += cost;
-
-        const tr = document.createElement('tr');
-        tr.className = 'hover:bg-tv-hover/60 transition-colors cursor-pointer';
-        tr.innerHTML = `
-            <td class="py-2.5 px-4">
-                <div class="font-bold text-white">${pos.symbol}</div>
-                <div class="text-[10px] text-tv-muted font-sans">${pos.name}</div>
-            </td>
-            <td class="py-2.5 px-3 text-right text-tv-text">${pos.qty}</td>
-            <td class="py-2.5 px-3 text-right text-tv-muted">${pos.pru.toFixed(config.decimals)} €</td>
-            <td class="py-2.5 px-3 text-right font-semibold text-white">${currentPrice.toFixed(config.decimals)} €</td>
-            <td class="py-2.5 px-3 text-right font-semibold text-white">${val.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</td>
-            <td class="py-2.5 px-4 text-right font-semibold ${isPos ? 'text-tv-green' : 'text-tv-red'}">
-                ${isPos ? '+' : ''}${pnl.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
-                <span class="text-[10px] ml-1">(${isPos ? '+' : ''}${pnlPct.toFixed(2)}%)</span>
-            </td>
-        `;
-
-        tr.addEventListener('click', () => {
-            state.currentSymbol = pos.symbol;
-            renderWatchlist();
-            renderActiveChart(true);
-        });
-
-        tbody.appendChild(tr);
-    });
-
-    // Résumé global dans la barre d'onglets
-    const totalPnl = totalVal - totalCost;
-    const totalPnlPct = (totalPnl / totalCost) * 100;
-    const isTotalPos = totalPnl >= 0;
-
-    document.getElementById('portfolio-total-val').textContent = `${totalVal.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-    const pnlEl = document.getElementById('portfolio-total-pnl');
-    pnlEl.textContent = `${isTotalPos ? '+' : ''}${totalPnl.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € (${isTotalPos ? '+' : ''}${totalPnlPct.toFixed(2)}%)`;
-    pnlEl.className = `tabular-nums ${isTotalPos ? 'text-tv-green' : 'text-tv-red'}`;
-}
-
-/**
- * Affiche la liste des alertes de prix actives
- */
-function renderAlertsList() {
-    const container = document.getElementById('alerts-list');
-    container.innerHTML = '';
-    document.getElementById('alerts-count-badge').textContent = PRICE_ALERTS.length;
-
-    if (PRICE_ALERTS.length === 0) {
-        container.innerHTML = `<div class="col-span-2 text-center py-4 text-xs text-tv-muted">Aucune alerte active. Créez une alerte ci-dessus.</div>`;
-        return;
-    }
-
-    PRICE_ALERTS.forEach(alert => {
-        const config = ASSETS_CONFIG[alert.symbol];
-        const condLabel = alert.condition === 'above' ? 'Franchit ≥' : 'Casse ≤';
-        const card = document.createElement('div');
-        card.className = 'flex items-center justify-between bg-tv-bg border border-tv-border rounded-lg px-3 py-2 text-xs';
-        card.innerHTML = `
-            <div class="flex items-center gap-2.5">
-                <span class="w-2 h-2 rounded-full bg-tv-amber"></span>
-                <div>
-                    <span class="font-bold text-white">${alert.symbol}</span>
-                    <span class="text-tv-muted mx-1.5">${condLabel}</span>
-                    <span class="font-mono font-semibold text-white tabular-nums">${alert.target.toFixed(config.decimals)} ${config.currencySymbol}</span>
-                </div>
-            </div>
-            <button data-id="${alert.id}" class="delete-alert-btn text-tv-muted hover:text-tv-red p-1 transition-colors" title="Supprimer l'alerte">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
-        `;
-        container.appendChild(card);
-    });
-
-    document.querySelectorAll('.delete-alert-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            const id = Number(e.currentTarget.getAttribute('data-id'));
-            PRICE_ALERTS = PRICE_ALERTS.filter(a => a.id !== id);
-            renderAlertsList();
-        });
-    });
+function selectAsset(symbol) {
+    state.currentSymbol = symbol;
+    renderWatchlist(selectAsset);
+    renderActiveChart(true);
 }
 
 /**
@@ -565,20 +62,14 @@ function startRealtimeSimulation() {
             };
 
             // Si c'est l'actif actuellement affiché sur le graphique, mise à jour live de la bougie
-            if (symbol === state.currentSymbol && candleSeries && volumeSeries) {
-                candleSeries.update(lastCandle);
-                volumeSeries.update({
-                    time: lastCandle.time,
-                    value: lastCandle.volume,
-                    color: lastCandle.close >= lastCandle.open ? 'rgba(8, 153, 129, 0.35)' : 'rgba(242, 54, 69, 0.35)'
-                });
+            if (symbol === state.currentSymbol) {
+                updateLastCandle(lastCandle);
                 updateHeaderUI();
-                updateOHLCLegend(lastCandle);
             }
         });
 
-        renderWatchlist();
-        renderPositionsTable();
+        renderWatchlist(selectAsset);
+        renderPositionsTable(selectAsset);
     }, 1800);
 }
 
@@ -588,9 +79,7 @@ function startRealtimeSimulation() {
 function bindUIEvents() {
     // 1. Sélecteur d'actif dans l'en-tête
     document.getElementById('asset-selector').addEventListener('change', (e) => {
-        state.currentSymbol = e.target.value;
-        renderWatchlist();
-        renderActiveChart(true);
+        selectAsset(e.target.value);
     });
 
     // 2. Sélecteur d'unité de temps (1J, 1S, 1M)
@@ -642,7 +131,7 @@ function bindUIEvents() {
 
     // 4. Bouton Reset Zoom
     document.getElementById('reset-chart-btn').addEventListener('click', () => {
-        if (chart) chart.timeScale().fitContent();
+        fitChart();
     });
 
     // 5. Bouton Flux Temps Réel (Pause/Play)
@@ -685,13 +174,7 @@ function bindUIEvents() {
 
         if (!target || target <= 0) return;
 
-        PRICE_ALERTS.unshift({
-            id: Date.now(),
-            symbol,
-            condition,
-            target,
-            active: true
-        });
+        addAlert(symbol, condition, target);
 
         document.getElementById('alert-price').value = '';
         renderAlertsList();
@@ -711,9 +194,9 @@ function bindUIEvents() {
 window.addEventListener('DOMContentLoaded', () => {
     initAllMarketData();
     initChart();
-    renderWatchlist();
+    renderWatchlist(selectAsset);
     renderActiveChart(true);
-    renderPositionsTable();
+    renderPositionsTable(selectAsset);
     renderAlertsList();
     bindUIEvents();
     startRealtimeSimulation();

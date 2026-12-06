@@ -1,0 +1,268 @@
+import { formatCompactNumber } from './format.js';
+import { ASSETS_CONFIG, state } from './state.js';
+
+// Références instances TradingView Lightweight Charts
+let chart = null;
+let candleSeries = null;
+let volumeSeries = null;
+let sma20Series = null;
+let sma50Series = null;
+let bbUpperSeries = null;
+let bbLowerSeries = null;
+
+/**
+ * Initialisation du graphique TradingView Lightweight Charts
+ */
+export function initChart() {
+    const container = document.getElementById('tv-chart-container');
+
+    chart = LightweightCharts.createChart(container, {
+        layout: {
+            background: { type: 'solid', color: '#0B0E14' },
+            textColor: '#787B86',
+            fontFamily: "'Inter', sans-serif",
+            fontSize: 11,
+        },
+        grid: {
+            vertLines: { color: 'rgba(42, 46, 57, 0.45)' },
+            horzLines: { color: 'rgba(42, 46, 57, 0.45)' },
+        },
+        crosshair: {
+            mode: LightweightCharts.CrosshairMode.Normal,
+            vertLine: {
+                color: '#787B86',
+                width: 1,
+                style: LightweightCharts.LineStyle.Dashed,
+                labelBackgroundColor: '#2A2E39',
+            },
+            horzLine: {
+                color: '#787B86',
+                width: 1,
+                style: LightweightCharts.LineStyle.Dashed,
+                labelBackgroundColor: '#2A2E39',
+            },
+        },
+        rightPriceScale: {
+            borderColor: '#2A2E39',
+            scaleMargins: {
+                top: 0.14,    // Espace en haut pour la légende flottante
+                bottom: 0.22, // Espace en bas pour l'histogramme des volumes
+            },
+        },
+        timeScale: {
+            borderColor: '#2A2E39',
+            timeVisible: true,
+            secondsVisible: false,
+            rightOffset: 6,
+        },
+        handleScroll: {
+            mouseWheel: true,
+            pressedMouseMove: true,
+        },
+        handleScale: {
+            axisPressedMouseMove: true,
+            mouseWheel: true,
+            pinch: true,
+        },
+    });
+
+    // 1. Série Chandeliers Japonais
+    candleSeries = chart.addCandlestickSeries({
+        upColor: '#089981',
+        downColor: '#F23645',
+        borderVisible: false,
+        wickUpColor: '#089981',
+        wickDownColor: '#F23645',
+    });
+
+    // 2. Série Histogramme des Volumes (intégrée en bas)
+    volumeSeries = chart.addHistogramSeries({
+        priceFormat: { type: 'volume' },
+        priceScaleId: '', // Échelle séparée superposée
+    });
+    volumeSeries.priceScale().applyOptions({
+        scaleMargins: {
+            top: 0.82, // Occupe les 18% inférieurs du graphique
+            bottom: 0,
+        },
+    });
+
+    // 3. Courbe SMA 20
+    sma20Series = chart.addLineSeries({
+        color: '#2962FF',
+        lineWidth: 2,
+        crosshairMarkerVisible: false,
+        priceLineVisible: false,
+        lastValueVisible: false,
+    });
+
+    // 4. Courbe SMA 50
+    sma50Series = chart.addLineSeries({
+        color: '#F59E0B',
+        lineWidth: 2,
+        crosshairMarkerVisible: false,
+        priceLineVisible: false,
+        lastValueVisible: false,
+    });
+
+    // 5. Bandes de Bollinger (Supérieure & Inférieure)
+    bbUpperSeries = chart.addLineSeries({
+        color: 'rgba(156, 39, 176, 0.75)',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        crosshairMarkerVisible: false,
+        priceLineVisible: false,
+        lastValueVisible: false,
+    });
+
+    bbLowerSeries = chart.addLineSeries({
+        color: 'rgba(156, 39, 176, 0.75)',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        crosshairMarkerVisible: false,
+        priceLineVisible: false,
+        lastValueVisible: false,
+    });
+
+    // Gestion dynamique de la légende OHLCV au survol du réticule (Crosshair)
+    chart.subscribeCrosshairMove(param => {
+        const data = state.marketData[state.currentSymbol];
+        if (!data) return;
+
+        if (!param.time || !param.seriesData || !param.seriesData.get(candleSeries)) {
+            // Si le curseur sort du graphique, afficher la dernière bougie
+            const lastCandle = data.candles[data.candles.length - 1];
+            updateOHLCLegend(lastCandle);
+            return;
+        }
+
+        const candle = param.seriesData.get(candleSeries);
+        const volData = param.seriesData.get(volumeSeries);
+        const s20 = param.seriesData.get(sma20Series);
+        const s50 = param.seriesData.get(sma50Series);
+        const bbU = param.seriesData.get(bbUpperSeries);
+        const bbL = param.seriesData.get(bbLowerSeries);
+
+        updateOHLCLegend({
+            ...candle,
+            volume: volData ? volData.value : 0,
+            sma20: s20 ? s20.value : null,
+            sma50: s50 ? s50.value : null,
+            bbUpper: bbU ? bbU.value : null,
+            bbLower: bbL ? bbL.value : null
+        });
+    });
+
+    // ResizeObserver pour un graphique 100% fluide et responsive
+    const resizeObserver = new ResizeObserver(entries => {
+        if (entries.length === 0 || entries[0].target !== container) return;
+        const { width, height } = entries[0].contentRect;
+        if (width > 0 && height > 0) {
+            chart.applyOptions({ width, height });
+        }
+    });
+    resizeObserver.observe(container);
+}
+
+/**
+ * Dessine le graphique de l'actif et de l'unité de temps sélectionnés
+ */
+export function drawChart(fitContent = true) {
+    const symbol = state.currentSymbol;
+    const data = state.marketData[symbol];
+    if (!data) return;
+
+    // Injection des bougies
+    candleSeries.setData(data.candles);
+
+    // Injection des volumes colorés selon le sens de la bougie
+    const volumes = data.candles.map(toVolumeBar);
+    volumeSeries.setData(volumes);
+
+    // Injection conditionnelle des indicateurs techniques
+    sma20Series.setData(state.indicators.sma20 ? data.indicators.sma20 : []);
+    sma50Series.setData(state.indicators.sma50 ? data.indicators.sma50 : []);
+    bbUpperSeries.setData(state.indicators.bb ? data.indicators.bbUpper : []);
+    bbLowerSeries.setData(state.indicators.bb ? data.indicators.bbLower : []);
+
+    // Visibilité des légendes indicateurs
+    document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
+    document.getElementById('legend-sma50-wrap').classList.toggle('hidden', !state.indicators.sma50);
+    document.getElementById('legend-bb-wrap').classList.toggle('hidden', !state.indicators.bb);
+
+    if (fitContent) {
+        chart.timeScale().fitContent();
+    }
+
+    // Mise à jour de la légende sur la dernière bougie
+    const lastCandle = data.candles[data.candles.length - 1];
+    updateOHLCLegend(lastCandle);
+}
+
+/**
+ * Convertit une bougie en barre de volume, colorée selon le sens de la bougie
+ */
+function toVolumeBar(candle) {
+    return {
+        time: candle.time,
+        value: candle.volume,
+        color: candle.close >= candle.open ? 'rgba(8, 153, 129, 0.35)' : 'rgba(242, 54, 69, 0.35)'
+    };
+}
+
+/**
+ * Actualise la dernière bougie affichée et son volume
+ */
+export function updateLastCandle(candle) {
+    candleSeries.update(candle);
+    volumeSeries.update(toVolumeBar(candle));
+    updateOHLCLegend(candle);
+}
+
+/**
+ * Ajuste l'échelle de temps à l'ensemble des bougies
+ */
+export function fitChart() {
+    if (chart) chart.timeScale().fitContent();
+}
+
+/**
+ * Met à jour la légende OHLCV en haut à gauche du graphique
+ */
+export function updateOHLCLegend(bar) {
+    if (!bar) return;
+    const config = ASSETS_CONFIG[state.currentSymbol];
+    const data = state.marketData[state.currentSymbol];
+    const dec = config.decimals;
+
+    document.getElementById('legend-symbol').textContent = config.symbol;
+    const tfLabels = { '1D': '1J', '1W': '1S', '1M': '1M' };
+    document.getElementById('legend-tf').textContent = tfLabels[state.timeframe];
+
+    document.getElementById('legend-o').textContent = bar.open.toFixed(dec);
+    document.getElementById('legend-h').textContent = bar.high.toFixed(dec);
+    document.getElementById('legend-l').textContent = bar.low.toFixed(dec);
+    document.getElementById('legend-c').textContent = bar.close.toFixed(dec);
+
+    const varPct = ((bar.close - bar.open) / bar.open) * 100;
+    const varEl = document.getElementById('legend-var');
+    const isPos = varPct >= 0;
+    varEl.textContent = `${isPos ? '+' : ''}${varPct.toFixed(2)}%`;
+    varEl.className = `font-mono tabular-nums font-semibold ${isPos ? 'text-tv-green' : 'text-tv-red'}`;
+
+    // Formatage compact du volume
+    const vol = bar.volume || 0;
+    document.getElementById('legend-vol').textContent = formatCompactNumber(vol);
+
+    // Valeurs des indicateurs
+    const lastS20 = bar.sma20 ?? (data.indicators.sma20.length ? data.indicators.sma20[data.indicators.sma20.length - 1].value : null);
+    const lastS50 = bar.sma50 ?? (data.indicators.sma50.length ? data.indicators.sma50[data.indicators.sma50.length - 1].value : null);
+    const lastBbU = bar.bbUpper ?? (data.indicators.bbUpper.length ? data.indicators.bbUpper[data.indicators.bbUpper.length - 1].value : null);
+    const lastBbL = bar.bbLower ?? (data.indicators.bbLower.length ? data.indicators.bbLower[data.indicators.bbLower.length - 1].value : null);
+
+    document.getElementById('legend-sma20').textContent = lastS20 ? lastS20.toFixed(dec) : '--';
+    document.getElementById('legend-sma50').textContent = lastS50 ? lastS50.toFixed(dec) : '--';
+    if (lastBbU && lastBbL) {
+        document.getElementById('legend-bb').textContent = `${lastBbU.toFixed(dec)} / ${lastBbL.toFixed(dec)}`;
+    }
+}
