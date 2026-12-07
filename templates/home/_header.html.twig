@@ -102,13 +102,8 @@
             <span class="hidden md:inline">Marché Ouvert</span>
         </button>
 
-        {% if app.user %}
-            <form action="{{ path('_logout_main') }}" method="post">
-                <input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}">
-                <button type="submit" title="{{ app.user.userIdentifier }}" class="bg-tv-bg hover:bg-tv-hover border border-tv-border rounded-lg px-3 py-1.5 text-xs font-medium text-tv-text hover:text-white transition-colors">
-                    Se déconnecter
-                </button>
-            </form>
-        {% endif %}
+        <a href="{{ path('app_strategy') }}" class="bg-tv-bg hover:bg-tv-hover border border-tv-border rounded-lg px-3 py-1.5 text-xs font-medium text-tv-text hover:text-white transition-colors">Stratégie</a>
+
+        {{ include('layout/_logout.html.twig') }}
     </div>
 </header>

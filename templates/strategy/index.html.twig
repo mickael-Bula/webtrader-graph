@@ -1,0 +1,102 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Stratégie - WebTrader{% endblock %}
+
+{% block body %}
+    {{ include('layout/_header.html.twig') }}
+
+    <main class="w-full max-w-3xl mx-auto p-4 py-8 space-y-10 text-sm leading-relaxed">
+        <section>
+            <h1 class="text-2xl font-bold text-white mb-3">La stratégie : acheter sur repli</h1>
+            <p>
+                L'application suit le CAC 40 et prépare des achats de LVC, un ETF qui amplifie ses variations
+                quotidiennes par deux. Elle achète par paliers quand le marché baisse, et revend chaque ligne
+                quand elle a suffisamment monté.
+            </p>
+        </section>
+
+        <section>
+            <h2 class="text-lg font-semibold text-white mb-3">1. Acheter quand le marché baisse</h2>
+            <p class="mb-3">
+                Trois ordres d'achat sont placés sous le dernier plus haut du CAC, à 6, 8 et 10 % avec le palier
+                par défaut de 2 %. Chaque seuil est converti en prix du LVC, à saisir chez votre courtier.
+            </p>
+            <div class="overflow-x-auto">
+                <table class="w-full bg-tv-panel border border-tv-border rounded-lg tabular-nums">
+                    <caption class="caption-bottom mt-2 text-xs text-tv-muted text-left">
+                        Exemple avec un CAC à son plus haut de 8 000 points et un LVC à 22 €.
+                    </caption>
+                    <thead class="text-left text-xs uppercase text-tv-muted">
+                        <tr><th class="px-4 py-2">Ligne</th><th class="px-4 py-2">Seuil du CAC</th><th class="px-4 py-2">Ordre sur le LVC</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr class="border-t border-tv-border"><td class="px-4 py-2">1</td><td class="px-4 py-2">7 520 (-6 %)</td><td class="px-4 py-2 text-white">19,36 € (-12 %)</td></tr>
+                        <tr class="border-t border-tv-border"><td class="px-4 py-2">2</td><td class="px-4 py-2">7 360 (-8 %)</td><td class="px-4 py-2 text-white">18,48 € (-16 %)</td></tr>
+                        <tr class="border-t border-tv-border"><td class="px-4 py-2">3</td><td class="px-4 py-2">7 200 (-10 %)</td><td class="px-4 py-2 text-white">17,60 € (-20 %)</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p class="mt-3">
+                Si le CAC monte sans atteindre ces seuils, ils remontent avec lui. Dès que la première ligne est
+                achetée, son seuil devient le nouveau plus haut : trois nouveaux ordres sont placés plus bas,
+                pour la séance suivante.
+            </p>
+        </section>
+
+        <section>
+            <h2 class="text-lg font-semibold text-white mb-3">2. Revendre chaque ligne à sa cible</h2>
+            <p>
+                La cible est fixée à l'achat : +10 % multipliés par le levier, soit <strong class="text-white">+20 % pour le LVC</strong>.
+                Une ligne achetée 20 € vise donc 24 €. Quand une ligne est vendue, les ordres du même cycle
+                encore en attente sont supprimés.
+            </p>
+        </section>
+
+        <section>
+            <h2 class="text-lg font-semibold text-white mb-3">3. Adapter les ventes à l'exposition</h2>
+            <p class="mb-3">
+                L'exposition est la part du portefeuille investie. Plus elle est élevée, plus les ventes sont importantes.
+            </p>
+            <div class="overflow-x-auto">
+                <table class="w-full bg-tv-panel border border-tv-border rounded-lg">
+                    <thead class="text-left text-xs uppercase text-tv-muted">
+                        <tr><th class="px-4 py-2">Exposition</th><th class="px-4 py-2">Phase</th><th class="px-4 py-2">Quand une ligne atteint sa cible</th></tr>
+                    </thead>
+                    <tbody>
+                        {% set phases = [
+                            {exposure: 'Moins de 25 %', description: "Rien n'est vendu."},
+                            {exposure: '25 à 50 %', description: 'Le capital engagé est récupéré. La plus-value reste investie à long terme.'},
+                            {exposure: '50 à 75 %', description: 'Toute la ligne est vendue.'},
+                            {exposure: '75 % et plus', description: "Toute la ligne est vendue, avec une part de l'investissement à long terme si besoin."},
+                        ] %}
+                        {% for phase in enum_cases('App\\Enum\\Phase') %}
+                            <tr class="border-t border-tv-border align-top">
+                                <td class="px-4 py-2 whitespace-nowrap">{{ phases[loop.index0].exposure }}</td>
+                                <td class="px-4 py-2 text-white">{{ phase.value }}. {{ phase.label }}</td>
+                                <td class="px-4 py-2">{{ phases[loop.index0].description }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="mt-3">
+                L'investissement à long terme, appelé <strong class="text-white">CORE</strong>, n'a pas de cible de revente.
+                Il n'est vendu qu'en phase 4, ou par vous-même.
+            </p>
+        </section>
+
+        <section>
+            <h2 class="text-lg font-semibold text-white mb-3">Votre rôle</h2>
+            <p>
+                L'application calcule, mais ne passe aucun ordre à votre place : vous les saisissez chez votre courtier.
+                Certains sont à modifier après la clôture, quand le CAC atteint un nouveau plus haut ou que la limite
+                recalculée s'écarte d'au moins 1 %.
+            </p>
+        </section>
+
+        <p class="rounded-lg border border-tv-amber/30 bg-tv-amber/10 px-4 py-3 text-tv-amber">
+            Le LVC amplifie aussi les baisses, et peut perdre de la valeur dans un marché sans tendance.
+            Cette stratégie ne protège pas d'une perte en capital.
+        </p>
+    </main>
+{% endblock %}

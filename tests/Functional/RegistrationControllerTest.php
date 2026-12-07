@@ -23,12 +23,14 @@ final class RegistrationControllerTest extends WebTestCase
         $this->client = self::createClient();
     }
 
-    public function testCreeUnCompteEtConnecteLUtilisateur(): void
+    public function testCreeUnCompteEtPresenteLaStrategie(): void
     {
         $this->submit('Trader@Example.com', self::PASSWORD, self::PASSWORD);
 
-        self::assertResponseRedirects('/');
+        self::assertResponseRedirects('/strategie');
         $this->client->followRedirect();
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('h1', 'La stratégie : acheter sur repli');
         self::assertSelectorExists('form[action="/deconnexion"]');
 
         $user = self::getContainer()->get(UserRepository::class)->findOneBy(['email' => 'trader@example.com']);
