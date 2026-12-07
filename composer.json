@@ -81,6 +81,10 @@
             "importmap:install": "symfony-cmd",
             "tailwind:build": "symfony-cmd"
         },
+        "test:db": [
+            "docker compose up --detach --wait database_test",
+            "@php bin/console doctrine:migrations:migrate --env=test --no-interaction"
+        ],
         "post-install-cmd": [
             "@auto-scripts"
         ],
@@ -98,6 +102,7 @@
         }
     },
     "require-dev": {
+        "dama/doctrine-test-bundle": "^8.8",
         "friendsofphp/php-cs-fixer": "^3.95",
         "phpstan/phpstan": "^2.4",
         "phpstan/phpstan-doctrine": "^2.1",
