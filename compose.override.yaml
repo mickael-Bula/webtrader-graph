@@ -1,3 +1,4 @@
+#file: noinspection YamlServiceArgumentInspection
 
 services:
 ###> doctrine/doctrine-bundle ###
