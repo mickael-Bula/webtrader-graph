@@ -58,7 +58,7 @@ class TradingPlan
     #[Assert\NotNull]
     private ?string $positionSize = null;
 
-    /** Objectif de revente sur le sous-jacent (%) */
+    /** Objectif de revente avant levier (%) : 10 % donnent une cible à +20 % sur un véhicule de levier 2 */
     #[ORM\Column(type: Types::DECIMAL, precision: 5, scale: 2, options: ['default' => '10.00'])]
     #[Assert\Positive]
     private string $sellTargetPercent = '10.00';
