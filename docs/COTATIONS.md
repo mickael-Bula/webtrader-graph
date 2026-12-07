@@ -15,6 +15,25 @@ l'import. **L'API de Yahoo n'est pas officielle : elle peut changer sans préavi
 
 Les commandes `app:…` écrivent dans la base de développement et peuvent être relancées sans risque. Créer les instruments avant le premier import.
 
+## Utilisation
+
+Remplir la base la première fois :
+
+```bash
+php bin/console app:instruments:init
+php bin/console app:quotes:import
+```
+
+Ensuite, importer les nouveaux cours :
+
+```bash
+php bin/console app:quotes:import                     # tous les instruments actifs
+php bin/console app:quotes:import LVC.PA              # un seul instrument
+php bin/console app:quotes:import --from=2026-01-01   # depuis une date
+```
+
+Si l'import d'un instrument échoue, les suivants sont quand même traités.
+
 ## Appeler l'API
 
 ```
@@ -75,8 +94,7 @@ Chaque import laisse une trace dans la table `quote_import` :
 | `failed` | Yahoo ou la base a renvoyé une erreur, notée dans la colonne `error` |
 | `running` | Import en cours, ou interrompu brutalement |
 
-La commande `app:quotes:import` traite les instruments l'un après l'autre : l'échec de l'un n'empêche pas les suivants.
-Elle renvoie un code d'erreur si au moins un import a échoué.
+La commande `app:quotes:import` renvoie un code d'erreur si au moins un import a échoué.
 
 ## Enregistrer les cours : l'upsert
 
