@@ -45,7 +45,7 @@ class TradingPlan
 
     /** Palier entre deux lignes (%) */
     #[ORM\Column(type: Types::SMALLINT, options: ['default' => 2])]
-    #[Assert\Choice([1, 2, 3])]
+    #[Assert\Choice(choices: [1, 2, 3])]
     private int $spread = 2;
 
     #[ORM\Column(type: Types::SMALLINT, options: ['default' => 3])]

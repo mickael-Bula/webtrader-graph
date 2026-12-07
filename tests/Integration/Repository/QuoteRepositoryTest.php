@@ -205,6 +205,30 @@ final class QuoteRepositoryTest extends KernelTestCase
         $this->quoteRepository->findMarketDays($this->cac);
     }
 
+    public function testTrouveLaDerniereSeanceCommune(): void
+    {
+        $lvc = $this->createInstrument('LVC.PA')->setUnderlying($this->cac);
+        $this->quoteRepository->upsert($this->cac, [$this->quote('2026-12-03', 8200), $this->quote('2026-12-04', 8300)]);
+        $this->quoteRepository->upsert($lvc, [$this->quote('2026-12-03', 45), $this->quote('2026-12-04', 46), $this->quote('2026-12-07', 47)]);
+
+        self::assertSame('2026-12-04', $this->quoteRepository->findLastMarketDay($lvc)?->date->format('Y-m-d'));
+    }
+
+    public function testNeTrouvePasDeDerniereSeanceSansCotation(): void
+    {
+        $lvc = $this->createInstrument('LVC.PA')->setUnderlying($this->cac);
+
+        self::assertNull($this->quoteRepository->findLastMarketDay($lvc));
+    }
+
+    public function testNeTrouvePasDeDerniereSeanceSansCotationDuSousJacent(): void
+    {
+        $lvc = $this->createInstrument('LVC.PA')->setUnderlying($this->cac);
+        $this->quoteRepository->upsert($lvc, [$this->quote('2026-12-03', 45)]);
+
+        self::assertNull($this->quoteRepository->findLastMarketDay($lvc));
+    }
+
     /**
      * @return list<string>
      */
