@@ -1,3 +1,4 @@
+#file: noinspection YamlServiceArgumentInspection
 
 services:
 ###> doctrine/doctrine-bundle ###
@@ -5,6 +6,23 @@ services:
     ports:
       - "5432"
 ###< doctrine/doctrine-bundle ###
+
+  # Base des tests, en mémoire : elle est vide à chaque démarrage.
+  database_test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: webtrader_graph_test
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+    ports:
+      - "127.0.0.1:54329:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "test", "-d", "webtrader_graph_test"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
 
 ###> symfony/mailer ###
   mailer:

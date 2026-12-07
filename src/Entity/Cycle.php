@@ -23,7 +23,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\Entity(repositoryClass: CycleRepository::class)]
 #[ORM\Table(name: 'cycle')]
 #[ORM\UniqueConstraint(name: 'uniq_cycle_waiting_workflow', columns: ['trading_plan_id'], options: ['where' => "(((status)::text = 'waiting'::text) AND ((origin)::text = 'workflow'::text))"])]
-#[ORM\UniqueConstraint(name: 'uniq_cycle_active', columns: ['trading_plan_id'], options: ['where' => "(is_active = true)"])]
+#[ORM\UniqueConstraint(name: 'uniq_cycle_active', columns: ['trading_plan_id'], options: ['where' => '(is_active = true)'])]
 #[ORM\Index(name: 'idx_cycle_plan_status', columns: ['trading_plan_id', 'status'])]
 class Cycle
 {
