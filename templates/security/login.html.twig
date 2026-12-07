@@ -1,0 +1,38 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Connexion - WebTrader{% endblock %}
+
+{% block body %}
+    <main class="flex-1 flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-tv-panel border border-tv-border rounded-xl p-6">
+            <p class="font-bold text-sm tracking-tight text-white mb-6">WEB<span class="text-tv-blue">TRADER</span></p>
+            <h1 class="text-xl font-bold text-white mb-4">Connexion</h1>
+
+            {% if error %}
+                <p role="alert" class="mb-4 rounded-lg border border-tv-red/30 bg-tv-red/10 px-3 py-2 text-sm text-tv-red">
+                    {{ error.messageKey|trans(error.messageData, 'security') }}
+                </p>
+            {% endif %}
+
+            <form action="{{ path('app_login') }}" method="post" class="space-y-4">
+                <div>
+                    <label for="username" class="block mb-1 text-sm font-medium">Email</label>
+                    <input type="email" id="username" name="_username" value="{{ last_username }}" autocomplete="email" required autofocus
+                           class="w-full bg-tv-bg border border-tv-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-tv-blue">
+                </div>
+
+                <div>
+                    <label for="password" class="block mb-1 text-sm font-medium">Mot de passe</label>
+                    <input type="password" id="password" name="_password" autocomplete="current-password" required
+                           class="w-full bg-tv-bg border border-tv-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-tv-blue">
+                </div>
+
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}">
+
+                <button type="submit" class="w-full bg-tv-blue hover:bg-tv-blue/80 rounded-lg px-3 py-2 text-sm font-semibold text-white transition-colors">
+                    Se connecter
+                </button>
+            </form>
+        </div>
+    </main>
+{% endblock %}
