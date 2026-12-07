@@ -51,6 +51,16 @@ Un split du véhicule fausserait aussi les lignes en cours (quantité, prix d'ac
 **Qualité de l'historique :** depuis le 2 janvier 2015, 3 055 séances par instrument, sans doublon ni cours incohérent.
 Aucun split du LVC sur cette période.
 
+## Enregistrer les cours : l'upsert
+
+`QuoteRepository::upsert()` ajoute un cours s'il est absent et le met à jour s'il a changé.
+
+- **On peut réimporter sans risque :** pas de doublon, et les cours inchangés ne sont pas réécrits. Le nombre renvoyé correspond donc aux vrais changements.
+- **C'est tout ou rien :** si la base refuse un seul cours, rien n'est enregistré. Les cours incohérents sont donc à écarter avant l'envoi.
+- **Les cours sont envoyés par lots de 500 :** l'historique complet depuis 2015 demande 7 requêtes par instrument.
+
+La requête est écrite en SQL, car Doctrine ne gère pas l'upsert. Elle utilise une syntaxe propre à PostgreSQL (`ON CONFLICT`).
+
 ## En cas de problème
 
 | Réponse de Yahoo | Cause probable | Solution |
