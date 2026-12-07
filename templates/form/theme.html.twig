@@ -13,6 +13,11 @@
     {{- parent() -}}
 {% endblock %}
 
+{% block choice_widget_collapsed %}
+    {%- set attr = attr|merge({class: 'w-full bg-tv-bg border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-tv-blue ' ~ (errors|length > 0 ? 'border-tv-red' : 'border-tv-border')}) -%}
+    {{- parent() -}}
+{% endblock %}
+
 {% block form_help %}
     {%- set help_attr = help_attr|merge({class: 'mt-1 text-xs text-tv-muted'}) -%}
     {{- parent() -}}

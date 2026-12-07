@@ -1,0 +1,39 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Configuration - WebTrader{% endblock %}
+
+{% block body %}
+    {{ include('layout/_header.html.twig') }}
+
+    <main class="w-full max-w-xl mx-auto p-4 py-8 text-sm leading-relaxed">
+        <h1 class="text-2xl font-bold text-white mb-3">Configuration</h1>
+
+        {% for message in app.flashes('success') %}
+            <p role="status" class="mb-4 rounded-lg border border-tv-green/30 bg-tv-green/10 px-4 py-3 text-tv-green">{{ message }}</p>
+        {% endfor %}
+
+        {% if is_started %}
+            <p class="mb-4 rounded-lg border border-tv-amber/30 bg-tv-amber/10 px-4 py-3 text-tv-amber">
+                La stratégie a commencé : ces réglages ne sont plus modifiables.
+            </p>
+        {% endif %}
+
+        <p class="mb-6 text-tv-muted">
+            Dernière séance, le {{ market_day.date|date('d/m/Y') }} :
+            CAC à <span class="text-white">{{ market_day.underlying.close|number_format(2, ',', ' ') }}</span>,
+            au plus haut à <span class="text-white">{{ market_day.underlying.high|number_format(2, ',', ' ') }}</span>,
+            et LVC à <span class="text-white">{{ market_day.vehicle.close|number_format(2, ',', ' ') }} €</span>.
+        </p>
+
+        {{ form_start(form, {attr: {class: 'space-y-5 bg-tv-panel border border-tv-border rounded-xl p-6', novalidate: 'novalidate'}}) }}
+            {{ form_errors(form) }}
+            {{ form_rest(form) }}
+
+            {% if not is_started %}
+                <button type="submit" class="w-full bg-tv-blue hover:bg-tv-blue/80 rounded-lg px-3 py-2 font-semibold text-white transition-colors">
+                    Enregistrer
+                </button>
+            {% endif %}
+        {{ form_end(form) }}
+    </main>
+{% endblock %}

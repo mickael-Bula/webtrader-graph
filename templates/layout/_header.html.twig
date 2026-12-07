@@ -3,7 +3,7 @@
     <span class="font-bold text-sm tracking-tight text-white">WEB<span class="text-tv-blue">TRADER</span></span>
 
     <nav class="flex flex-wrap items-center gap-4 text-sm">
-        {% for route, label in {app_home: 'Dashboard', app_strategy: 'Stratégie'} %}
+        {% for route, label in {app_home: 'Dashboard', app_strategy: 'Stratégie', app_settings: 'Configuration'} %}
             {% set is_current = app.current_route == route %}
             <a href="{{ path(route) }}"{% if is_current %} aria-current="page"{% endif %} class="{{ is_current ? 'text-white font-semibold' : 'text-tv-muted hover:text-white' }}">{{ label }}</a>
         {% endfor %}

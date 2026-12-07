@@ -1,0 +1,14 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Configuration - WebTrader{% endblock %}
+
+{% block body %}
+    {{ include('layout/_header.html.twig') }}
+
+    <main class="w-full max-w-xl mx-auto p-4 py-8 text-sm leading-relaxed">
+        <h1 class="text-2xl font-bold text-white mb-3">Configuration</h1>
+        <p class="mb-3">Les cours du CAC et du LVC sont nécessaires pour configurer votre portefeuille. Importez-les avec ces commandes :</p>
+        <pre class="bg-tv-panel border border-tv-border rounded-lg p-4 font-mono text-xs overflow-x-auto">php bin/console app:instruments:init
+php bin/console app:quotes:import</pre>
+    </main>
+{% endblock %}
