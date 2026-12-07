@@ -1,0 +1,116 @@
+{
+    "chart": {
+        "result": [
+            {
+                "meta": {
+                    "currency": "EUR",
+                    "symbol": "^FCHI",
+                    "exchangeName": "PAR",
+                    "fullExchangeName": "Paris",
+                    "instrumentType": "INDEX",
+                    "firstTradeDate": 636278400,
+                    "regularMarketTime": 1796663102,
+                    "hasPrePostMarketData": false,
+                    "gmtoffset": 3600,
+                    "timezone": "CET",
+                    "exchangeTimezoneName": "Europe/Paris",
+                    "regularMarketPrice": 8346.75,
+                    "regularMarketChangePercent": -0.008,
+                    "fulldayPrice": 8346.75,
+                    "fulldayChange": -0.65,
+                    "fulldayChangePercent": -0.008,
+                    "fiftyTwoWeekHigh": 8755.03,
+                    "fiftyTwoWeekLow": 7505.27,
+                    "regularMarketDayHigh": 8388.87,
+                    "regularMarketDayLow": 8333.89,
+                    "regularMarketVolume": 0,
+                    "longName": "CAC 40",
+                    "shortName": "CAC 40",
+                    "chartPreviousClose": 8080.74,
+                    "priceHint": 2,
+                    "currentTradingPeriod": {
+                        "pre": {
+                            "timezone": "CET",
+                            "end": 1796630400,
+                            "start": 1796630400,
+                            "gmtoffset": 3600
+                        },
+                        "regular": {
+                            "timezone": "CET",
+                            "end": 1796661000,
+                            "start": 1796630400,
+                            "gmtoffset": 3600
+                        },
+                        "post": {
+                            "timezone": "CET",
+                            "end": 1796661000,
+                            "start": 1796661000,
+                            "gmtoffset": 3600
+                        }
+                    },
+                    "dataGranularity": "1d",
+                    "range": "",
+                    "validRanges": [
+                        "1d",
+                        "5d",
+                        "1mo",
+                        "3mo",
+                        "6mo",
+                        "1y",
+                        "2y",
+                        "5y",
+                        "10y",
+                        "ytd",
+                        "max"
+                    ]
+                },
+                "timestamp": [
+                    1796284800,
+                    1796371200,
+                    1796630400
+                ],
+                "indicators": {
+                    "quote": [
+                        {
+                            "volume": [
+                                63201600,
+                                55866900,
+                                0
+                            ],
+                            "close": [
+                                8365.58984375,
+                                8347.400390625,
+                                8346.75
+                            ],
+                            "low": [
+                                8351.9404296875,
+                                8344.6103515625,
+                                8333.8896484375
+                            ],
+                            "high": [
+                                8390.4599609375,
+                                8402.9404296875,
+                                8388.8701171875
+                            ],
+                            "open": [
+                                8351.9404296875,
+                                8376.51953125,
+                                8334.76953125
+                            ]
+                        }
+                    ],
+                    "adjclose": [
+                        {
+                            "adjclose": [
+                                8365.58984375,
+                                8347.400390625,
+                                8346.75
+                            ]
+                        }
+                    ]
+                }
+            }
+        ],
+        "error": null
+    }
+}

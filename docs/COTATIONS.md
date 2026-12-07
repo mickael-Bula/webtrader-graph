@@ -39,7 +39,8 @@ Les données sont dans `chart.result[0]` :
 
 | Constat | Règle |
 |---|---|
-| La séance du jour est renvoyée, même en cours | L'ignorer avant la clôture |
+| La séance du jour est renvoyée, même en cours. Le CAC est encore mis à jour à 18 h 05, alors que Yahoo annonce la clôture à 17 h 30 | L'ignorer jusqu'à une heure après la clôture annoncée (18 h 30) |
+| Une période sans séance (week-end) donne une réponse sans `timestamp` | Ne pas la traiter comme une erreur |
 | Le 25/12/2019, jour férié, le CAC a des cours vides, et le LVC un cours fixe sans volume | Écarter les cours vides, et ne garder que les jours cotés à la fois pour le sous-jacent et le véhicule |
 | Les cours sont imprécis (`42.27000045776367`) | Arrondir à 4 décimales, comme en base |
 | Après le split 200:1 du LQQ (09/07/2026), les anciens cours sont déjà ajustés par Yahoo | Réimporter tout l'historique en cas de split : les cours déjà en base ne sont plus à la même échelle |
@@ -55,4 +56,5 @@ Aucun split du LVC sur cette période.
 | Réponse de Yahoo | Cause probable | Solution |
 |---|---|---|
 | Erreur 429 | `User-Agent` absent, ou trop de requêtes | Vérifier l'en-tête, espacer les appels |
+| Erreur 400, `Data doesn't exist for startDate` | Période future | Vérifier les dates demandées |
 | Erreur 404, `No data found, symbol may be delisted` | Symbole inconnu | Vérifier le symbole sur Yahoo Finance |
