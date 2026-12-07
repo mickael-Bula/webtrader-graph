@@ -1,0 +1,20 @@
+includes:
+    - vendor/phpstan/phpstan-doctrine/extension.neon
+    - vendor/phpstan/phpstan-doctrine/rules.neon
+    - vendor/phpstan/phpstan-symfony/extension.neon
+    - vendor/phpstan/phpstan-symfony/rules.neon
+
+parameters:
+    level: 8
+    paths:
+        - src
+        - tests
+    excludePaths:
+        - tests/bootstrap.php
+    tmpDir: var/phpstan
+    doctrine:
+        # Un champ obligatoire vaut null tant que l'entité n'est pas renseignée
+        allowNullablePropertyForRequiredField: true
+    symfony:
+        # Généré par Symfony en environnement de développement (php bin/console cache:warmup)
+        containerXmlPath: var/cache/dev/App_KernelDevDebugContainer.xml
