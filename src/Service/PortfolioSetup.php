@@ -51,6 +51,43 @@ final readonly class PortfolioSetup
             throw new \DomainException("L'utilisateur a déjà un portefeuille.");
         }
 
+        $plan = (new TradingPlan())->setVehicle($vehicle);
+        $portfolio = (new Portfolio())
+            ->setName(self::PORTFOLIO_NAME)
+            ->addTradingPlan($plan);
+        $this->apply($settings, $portfolio, $plan, $vehicle);
+
+        $owner->addPortfolio($portfolio);
+        $this->entityManager->persist($portfolio);
+        $this->entityManager->flush();
+
+        return $portfolio;
+    }
+
+    /**
+     * Remplace les réglages d'un plan qui n'a pas encore commencé à appliquer la stratégie.
+     *
+     * @throws \DomainException          si le plan a déjà un cycle d'achat, ou si le véhicule n'a pas encore de cotation
+     * @throws \InvalidArgumentException si un réglage est refusé
+     */
+    public function update(TradingPlan $plan, PortfolioSettings $settings): void
+    {
+        if (!$plan->getCycles()->isEmpty()) {
+            throw new \DomainException('La stratégie a déjà commencé : les réglages ne sont plus modifiables.');
+        }
+
+        $portfolio = $plan->getPortfolio();
+        $vehicle = $plan->getVehicle();
+        if (null === $portfolio || null === $vehicle) {
+            throw new \LogicException('Le plan doit avoir un portefeuille et un véhicule.');
+        }
+
+        $this->apply($settings, $portfolio, $plan, $vehicle);
+        $this->entityManager->flush();
+    }
+
+    private function apply(PortfolioSettings $settings, Portfolio $portfolio, TradingPlan $plan, Instrument $vehicle): void
+    {
         if (null === $settings->capital || null === $settings->positionSize || null === $settings->accountType) {
             throw new \InvalidArgumentException('Les réglages sont incomplets.');
         }
@@ -63,25 +100,16 @@ final readonly class PortfolioSetup
 
         $referenceHigh = $this->referenceHigh($settings, $marketDay);
 
-        $plan = (new TradingPlan())
-            ->setVehicle($vehicle)
+        $portfolio
+            ->setInitialCapital(number_format($settings->capital, 2, '.', ''))
+            ->setAccountType($settings->accountType);
+
+        $plan
             ->setSpread($settings->spread)
             ->setPositionSize(number_format($settings->positionSize, 2, '.', ''))
             ->setUpperRange(number_format($referenceHigh, 4, '.', ''))
             ->setBuyLimit(number_format($this->firstThreshold($settings, $referenceHigh), 4, '.', ''))
             ->setLastProcessedDate($marketDay->date);
-
-        $portfolio = (new Portfolio())
-            ->setName(self::PORTFOLIO_NAME)
-            ->setInitialCapital(number_format($settings->capital, 2, '.', ''))
-            ->setAccountType($settings->accountType)
-            ->addTradingPlan($plan);
-        $owner->addPortfolio($portfolio);
-
-        $this->entityManager->persist($portfolio);
-        $this->entityManager->flush();
-
-        return $portfolio;
     }
 
     /**

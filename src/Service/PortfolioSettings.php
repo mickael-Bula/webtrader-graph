@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Entity\TradingPlan;
 use App\Enum\AccountType;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -34,4 +35,19 @@ final class PortfolioSettings
 
     #[Assert\NotNull]
     public ?AccountType $accountType = AccountType::PEA;
+
+    /**
+     * Reprend les réglages d'un plan existant.
+     */
+    public static function fromPlan(TradingPlan $plan): self
+    {
+        $settings = new self();
+        $settings->capital = (float) $plan->getPortfolio()?->getInitialCapital();
+        $settings->positionSize = (float) $plan->getPositionSize();
+        $settings->spread = $plan->getSpread();
+        $settings->referenceHigh = null === $plan->getUpperRange() ? null : (float) $plan->getUpperRange();
+        $settings->accountType = $plan->getPortfolio()?->getAccountType();
+
+        return $settings;
+    }
 }

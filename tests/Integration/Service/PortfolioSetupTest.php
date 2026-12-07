@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Service;
 
+use App\Entity\Cycle;
 use App\Entity\Instrument;
 use App\Entity\User;
 use App\Enum\AccountType;
@@ -141,6 +142,17 @@ final class PortfolioSetupTest extends KernelTestCase
         $this->expectException(\DomainException::class);
 
         $this->portfolioSetup->create($this->user, $this->lvc, $this->settings());
+    }
+
+    public function testRefuseDeModifierUnPlanDontLaStrategieACommence(): void
+    {
+        $plan = $this->portfolioSetup->create($this->user, $this->lvc, $this->settings())->getTradingPlans()->first();
+        self::assertNotFalse($plan);
+        $plan->addCycle(new Cycle());
+
+        $this->expectException(\DomainException::class);
+
+        $this->portfolioSetup->update($plan, $this->settings(capital: 9000));
     }
 
     public function testRefuseUnVehiculeSansCotation(): void
