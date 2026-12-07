@@ -6,11 +6,14 @@ namespace App\Repository;
 
 use App\Entity\Instrument;
 use App\Entity\Quote;
+use App\MarketData\MarketDay;
 use App\MarketData\QuoteData;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Query\Expr\Join;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -36,6 +39,66 @@ class QuoteRepository extends ServiceEntityRepository
             ->getSingleScalarResult();
 
         return \is_string($date) ? new \DateTimeImmutable($date) : null;
+    }
+
+    /**
+     * Retourne les séances cotées à la fois pour le véhicule et son sous-jacent, de la plus ancienne à la plus récente.
+     * Assoie, jour par jour, les cours du LVC et du CAC :
+     * 1. Seules les séances cotées pour les deux sont retournées
+     * 2. On peut partir d'une date, pour que le moteur ne traite que les nouvelles séances
+     * 3. Le résultat ne dépend pas de la base.
+     *
+     * @param \DateTimeImmutable|null $from Première séance, incluse ; par défaut, depuis le début de l'historique
+     *
+     * @return list<MarketDay>
+     */
+    public function findMarketDays(Instrument $vehicle, ?\DateTimeImmutable $from = null): array
+    {
+        $underlying = $vehicle->getUnderlying();
+        if (null === $underlying) {
+            throw new \LogicException(sprintf("L'instrument %s n'a pas de sous-jacent.", $vehicle->getSymbol()));
+        }
+
+        // Seuls les cours sont lus, sans charger les entités, qui seraient périmées après un upsert
+        $queryBuilder = $this->createQueryBuilder('v')
+            ->select('v.tradingDate AS date')
+            ->addSelect('u.open AS underlyingOpen, u.high AS underlyingHigh, u.low AS underlyingLow, u.close AS underlyingClose')
+            ->addSelect('v.open AS vehicleOpen, v.high AS vehicleHigh, v.low AS vehicleLow, v.close AS vehicleClose')
+            ->join(Quote::class, 'u', Join::WITH, 'u.tradingDate = v.tradingDate')
+            ->where('v.instrument = :vehicle')
+            ->andWhere('u.instrument = :underlying')
+            ->setParameter('vehicle', $vehicle)
+            ->setParameter('underlying', $underlying)
+            ->orderBy('v.tradingDate', 'ASC');
+
+        if (null !== $from) {
+            $queryBuilder
+                ->andWhere('v.tradingDate >= :from')
+                ->setParameter('from', $from, Types::DATE_IMMUTABLE);
+        }
+
+        $days = [];
+        foreach ($queryBuilder->getQuery()->getArrayResult() as $row) {
+            $days[] = new MarketDay(
+                $row['date'],
+                new QuoteData(
+                    $row['date'],
+                    (float) $row['underlyingOpen'],
+                    (float) $row['underlyingHigh'],
+                    (float) $row['underlyingLow'],
+                    (float) $row['underlyingClose'],
+                ),
+                new QuoteData(
+                    $row['date'],
+                    (float) $row['vehicleOpen'],
+                    (float) $row['vehicleHigh'],
+                    (float) $row['vehicleLow'],
+                    (float) $row['vehicleClose'],
+                ),
+            );
+        }
+
+        return $days;
     }
 
     /**

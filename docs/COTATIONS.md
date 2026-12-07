@@ -106,6 +106,14 @@ La commande `app:quotes:import` renvoie un code d'erreur si au moins un import a
 
 La requête est écrite en SQL, car Doctrine ne gère pas l'upsert. Elle utilise une syntaxe propre à PostgreSQL (`ON CONFLICT`).
 
+## Lire les cours : les séances communes
+
+`QuoteRepository::findMarketDays()` associe, jour par jour, les cours d'un véhicule et de son sous-jacent (LVC et CAC).
+
+- **Seules les séances cotées pour les deux sont retournées**, de la plus ancienne à la plus récente. Le 25/12/2019 est donc écarté.
+- **Une date de début peut être précisée**, pour ne lire que les séances à traiter.
+- **Chaque séance est un `MarketDay`**, indépendant de la base de données : les calculs de la stratégie se testent sans elle.
+
 ## En cas de problème
 
 Consulter les derniers imports :

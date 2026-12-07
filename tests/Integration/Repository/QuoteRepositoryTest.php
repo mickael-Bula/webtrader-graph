@@ -7,6 +7,7 @@ namespace App\Tests\Integration\Repository;
 use App\Entity\Instrument;
 use App\Entity\Quote;
 use App\Enum\InstrumentType;
+use App\MarketData\MarketDay;
 use App\MarketData\QuoteData;
 use App\Repository\QuoteRepository;
 use Doctrine\DBAL\Exception\DriverException;
@@ -143,6 +144,75 @@ final class QuoteRepositoryTest extends KernelTestCase
         $this->expectException(\LogicException::class);
 
         $this->quoteRepository->upsert(new Instrument(), [$this->quote('2026-12-04', 100)]);
+    }
+
+    public function testAssocieLesCoursDuSousJacentEtDuVehicule(): void
+    {
+        $lvc = $this->createInstrument('LVC.PA')->setUnderlying($this->cac);
+        $date = new \DateTimeImmutable('2026-12-04');
+        $this->quoteRepository->upsert($this->cac, [new QuoteData($date, 8376.5195, 8402.9404, 8344.6104, 8347.4004)]);
+        $this->quoteRepository->upsert($lvc, [new QuoteData($date, 45.95, 46.35, 45.775, 45.81)]);
+
+        $days = $this->quoteRepository->findMarketDays($lvc);
+
+        self::assertCount(1, $days);
+        self::assertSame('2026-12-04', $days[0]->date->format('Y-m-d'));
+        self::assertSame('8376.5195', $days[0]->underlying->open);
+        self::assertSame('8402.9404', $days[0]->underlying->high);
+        self::assertSame('8344.6104', $days[0]->underlying->low);
+        self::assertSame('8347.4004', $days[0]->underlying->close);
+        self::assertSame('45.9500', $days[0]->vehicle->open);
+        self::assertSame('46.3500', $days[0]->vehicle->high);
+        self::assertSame('45.7750', $days[0]->vehicle->low);
+        self::assertSame('45.8100', $days[0]->vehicle->close);
+    }
+
+    public function testNeGardeQueLesSeancesCommunesDansLOrdre(): void
+    {
+        $lvc = $this->createInstrument('LVC.PA')->setUnderlying($this->cac);
+        $lqq = $this->createInstrument('LQQ.PA');
+        $this->quoteRepository->upsert($this->cac, [
+            $this->quote('2026-12-07', 8300),
+            $this->quote('2026-12-02', 8200),
+            $this->quote('2026-12-03', 8250),
+        ]);
+        $this->quoteRepository->upsert($lvc, [
+            $this->quote('2026-12-07', 46),
+            $this->quote('2026-12-03', 45),
+            $this->quote('2026-12-04', 45.5),
+        ]);
+        $this->quoteRepository->upsert($lqq, [$this->quote('2026-12-02', 8), $this->quote('2026-12-07', 8)]);
+
+        self::assertSame(['2026-12-03', '2026-12-07'], $this->marketDates($lvc));
+    }
+
+    public function testLimiteLesSeancesAPartirDUneDate(): void
+    {
+        $lvc = $this->createInstrument('LVC.PA')->setUnderlying($this->cac);
+        $quotes = [$this->quote('2026-12-03', 100), $this->quote('2026-12-04', 100), $this->quote('2026-12-07', 100)];
+        $this->quoteRepository->upsert($this->cac, $quotes);
+        $this->quoteRepository->upsert($lvc, $quotes);
+
+        self::assertSame(['2026-12-04', '2026-12-07'], $this->marketDates($lvc, '2026-12-04'));
+        self::assertSame([], $this->marketDates($lvc, '2026-12-08'));
+    }
+
+    public function testRefuseUnVehiculeSansSousJacent(): void
+    {
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('^FCHI');
+
+        $this->quoteRepository->findMarketDays($this->cac);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function marketDates(Instrument $vehicle, ?string $from = null): array
+    {
+        $days = $this->quoteRepository->findMarketDays($vehicle, null === $from ? null : new \DateTimeImmutable($from));
+
+        return array_map(static fn (MarketDay $day): string => $day->date->format('Y-m-d'), $days);
     }
 
     private function createInstrument(string $symbol): Instrument

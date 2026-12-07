@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\MarketData;
 
 /**
- * Cotation d'une séance, telle que reçue du fournisseur. Les cours sont arrondis à 4 décimales, comme en base.
+ * Cotation d'une séance, indépendante de la base de données. Les cours sont arrondis à 4 décimales, comme en base.
  */
 final readonly class QuoteData
 {
