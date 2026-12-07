@@ -101,5 +101,10 @@
             <span id="live-indicator-dot" class="w-2 h-2 rounded-full bg-tv-green live-dot"></span>
             <span class="hidden md:inline">Marché Ouvert</span>
         </button>
+
+        <a href="{{ path('app_strategy') }}" class="bg-tv-bg hover:bg-tv-hover border border-tv-border rounded-lg px-3 py-1.5 text-xs font-medium text-tv-text hover:text-white transition-colors">Stratégie</a>
+        <a href="{{ path('app_settings') }}" class="bg-tv-bg hover:bg-tv-hover border border-tv-border rounded-lg px-3 py-1.5 text-xs font-medium text-tv-text hover:text-white transition-colors">Configuration</a>
+
+        {{ include('layout/_logout.html.twig') }}
     </div>
 </header>

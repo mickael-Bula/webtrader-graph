@@ -102,6 +102,22 @@ class QuoteRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne la dernière séance cotée à la fois pour le véhicule et son sous-jacent.
+     * Elle est cherchée dans le mois qui précède la dernière cotation du véhicule.
+     */
+    public function findLastMarketDay(Instrument $vehicle): ?MarketDay
+    {
+        $lastDate = $this->findLastTradingDate($vehicle);
+        if (null === $lastDate) {
+            return null;
+        }
+
+        $days = $this->findMarketDays($vehicle, $lastDate->modify('-1 month'));
+
+        return [] === $days ? null : $days[array_key_last($days)];
+    }
+
+    /**
      * Ajoute les cotations absentes et met à jour celles qui ont changé, en une seule transaction.
      * Écrit directement en base : les entités Quote déjà chargées ne sont pas rafraîchies.
      *

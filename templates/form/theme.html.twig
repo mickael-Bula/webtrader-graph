@@ -1,0 +1,30 @@
+{# Apparence des champs de formulaire, appliquée à toute l'application (config/packages/twig.yaml) #}
+{% use 'form_div_layout.html.twig' %}
+
+{% block form_label %}
+    {%- set label_attr = label_attr|merge({class: 'block mb-1 text-sm font-medium'}) -%}
+    {{- parent() -}}
+{% endblock %}
+
+{% block form_widget_simple %}
+    {%- if type|default('text') != 'hidden' -%}
+        {%- set attr = attr|merge({class: 'w-full bg-tv-bg border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-tv-blue ' ~ (errors|length > 0 ? 'border-tv-red' : 'border-tv-border')}) -%}
+    {%- endif -%}
+    {{- parent() -}}
+{% endblock %}
+
+{% block choice_widget_collapsed %}
+    {%- set attr = attr|merge({class: 'w-full bg-tv-bg border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-tv-blue ' ~ (errors|length > 0 ? 'border-tv-red' : 'border-tv-border')}) -%}
+    {{- parent() -}}
+{% endblock %}
+
+{% block form_help %}
+    {%- set help_attr = help_attr|merge({class: 'mt-1 text-xs text-tv-muted'}) -%}
+    {{- parent() -}}
+{% endblock %}
+
+{% block form_errors %}
+    {%- for error in errors -%}
+        <p role="alert" class="mb-1 text-sm text-tv-red">{{ error.message }}</p>
+    {%- endfor -%}
+{% endblock %}

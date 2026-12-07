@@ -1,0 +1,27 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Inscription - WebTrader{% endblock %}
+
+{% block body %}
+    <main class="flex-1 flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-tv-panel border border-tv-border rounded-xl p-6">
+            <p class="font-bold text-sm tracking-tight text-white mb-6">WEB<span class="text-tv-blue">TRADER</span></p>
+            <h1 class="text-xl font-bold text-white mb-4">Inscription</h1>
+
+            {{ form_start(form, {attr: {class: 'space-y-4', novalidate: 'novalidate'}}) }}
+                {{ form_errors(form) }}
+                {{ form_row(form.email) }}
+                {{ form_row(form.plainPassword.first) }}
+                {{ form_row(form.plainPassword.second) }}
+
+                <button type="submit" class="w-full bg-tv-blue hover:bg-tv-blue/80 rounded-lg px-3 py-2 text-sm font-semibold text-white transition-colors">
+                    Créer mon compte
+                </button>
+            {{ form_end(form) }}
+
+            <p class="mt-4 text-sm text-tv-muted">
+                Déjà inscrit ? <a href="{{ path('app_login') }}" class="text-tv-blue hover:underline">Se connecter</a>
+            </p>
+        </div>
+    </main>
+{% endblock %}

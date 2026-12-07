@@ -11,4 +11,12 @@ enum AccountType: string
 {
     case PEA = 'pea';
     case CTO = 'cto';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::PEA => 'PEA',
+            self::CTO => 'Compte-titres',
+        };
+    }
 }
