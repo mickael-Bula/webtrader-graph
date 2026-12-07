@@ -1,7 +1,7 @@
 <!-- ==================== 1. EN-TÊTE (TOPBAR) ==================== -->
 <header class="bg-tv-panel border-b border-tv-border px-3 py-2 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
 
-    <!-- Groupe Gauche : Logo + Sélecteur d'actif + Cours en temps réel -->
+    <!-- Groupe Gauche : Logo + Sélecteur d'actif + Dernier cours -->
     <div class="flex flex-wrap items-center gap-3 md:gap-4">
         <!-- Marque / Terminal -->
         <div class="flex items-center gap-2 pr-3 border-r border-tv-border">
@@ -19,10 +19,8 @@
         <!-- Sélecteur d'actifs -->
         <div class="relative">
             <select id="asset-selector" aria-label="Sélectionner un actif" class="appearance-none bg-tv-bg hover:bg-tv-hover border border-tv-border rounded-lg pl-3 pr-9 py-1.5 text-sm font-semibold text-white cursor-pointer focus:outline-none focus:border-tv-blue transition-colors">
-                <option value="LQQ.PA">LQQ.PA — Amundi Nasdaq-100 2x Lev</option>
-                <option value="PUST.PA">PUST.PA — Amundi PEA Nasdaq-100</option>
-                <option value="^FCHI">^FCHI — CAC 40 Index</option>
-                <option value="NVDA">NVDA — NVIDIA Corporation</option>
+                <option value="^FCHI">^FCHI — CAC 40</option>
+                <option value="LVC.PA">LVC.PA — Amundi CAC 40 x2</option>
             </select>
             <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-tv-muted">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
@@ -37,10 +35,11 @@
                 <span id="header-change-val">+0.00</span>
                 <span id="header-change-pct">(+0.00%)</span>
             </div>
+            <span id="header-date" class="text-xs text-tv-muted"></span>
         </div>
     </div>
 
-    <!-- Groupe Droit : Unités de temps + Indicateurs Techniques + Statut -->
+    <!-- Groupe Droit : Unités de temps + Indicateurs Techniques + Liens -->
     <div class="flex flex-wrap items-center gap-2 md:gap-3">
 
         <!-- Sélecteur d'unité de temps (1J, 1S, 1M) -->
@@ -95,12 +94,6 @@
                 </div>
             </div>
         </div>
-
-        <!-- Bouton Simulation Temps Réel (Tick) -->
-        <button id="toggle-live-btn" title="Activer/Désactiver le flux simulé" class="flex items-center gap-1.5 bg-tv-green/10 border border-tv-green/30 text-tv-green px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-tv-green/20 transition-colors">
-            <span id="live-indicator-dot" class="w-2 h-2 rounded-full bg-tv-green live-dot"></span>
-            <span class="hidden md:inline">Marché Ouvert</span>
-        </button>
 
         <a href="{{ path('app_strategy') }}" class="bg-tv-bg hover:bg-tv-hover border border-tv-border rounded-lg px-3 py-1.5 text-xs font-medium text-tv-text hover:text-white transition-colors">Stratégie</a>
         <a href="{{ path('app_settings') }}" class="bg-tv-bg hover:bg-tv-hover border border-tv-border rounded-lg px-3 py-1.5 text-xs font-medium text-tv-text hover:text-white transition-colors">Configuration</a>

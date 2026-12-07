@@ -118,6 +118,36 @@ class QuoteRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne tout l'historique d'un instrument, au format attendu par le graphique, du plus ancien au plus récent.
+     *
+     * @return list<array{time: string, open: float, high: float, low: float, close: float, volume: int}>
+     */
+    public function findCandles(Instrument $instrument): array
+    {
+        $rows = $this->createQueryBuilder('quote')
+            ->select('quote.tradingDate, quote.open, quote.high, quote.low, quote.close, quote.volume')
+            ->where('quote.instrument = :instrument')
+            ->setParameter('instrument', $instrument)
+            ->orderBy('quote.tradingDate', 'ASC')
+            ->getQuery()
+            ->getArrayResult();
+
+        $candles = [];
+        foreach ($rows as $row) {
+            $candles[] = [
+                'time' => $row['tradingDate']->format('Y-m-d'),
+                'open' => (float) $row['open'],
+                'high' => (float) $row['high'],
+                'low' => (float) $row['low'],
+                'close' => (float) $row['close'],
+                'volume' => (int) $row['volume'],
+            ];
+        }
+
+        return $candles;
+    }
+
+    /**
      * Ajoute les cotations absentes et met à jour celles qui ont changé, en une seule transaction.
      * Écrit directement en base : les entités Quote déjà chargées ne sont pas rafraîchies.
      *

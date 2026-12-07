@@ -1,7 +1,7 @@
 import { Controller } from '@hotwired/stimulus';
 import { addAlert, renderAlertsList } from '../dashboard/alerts.js';
-import { destroyChart, drawChart, fitChart, initChart, updateLastCandle } from '../dashboard/chart.js';
-import { initAllMarketData } from '../dashboard/market_data.js';
+import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
+import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderPositionsTable, renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
 import { calculateRiskReward, initPositionSimulator } from '../dashboard/simulator.js';
 import { ASSETS_CONFIG, resetState, state } from '../dashboard/state.js';
@@ -29,52 +29,6 @@ function selectAsset(symbol) {
 }
 
 /**
- * Simulation fluide des ticks en temps réel (toutes les 1.8 secondes)
- */
-function startRealtimeSimulation() {
-    return setInterval(() => {
-        if (!state.isLive) return;
-
-        Object.keys(ASSETS_CONFIG).forEach(symbol => {
-            const config = ASSETS_CONFIG[symbol];
-            const data = state.marketData[symbol];
-            const lastCandle = data.candles[data.candles.length - 1];
-
-            // Micro-variation réaliste proportionnelle à la volatilité
-            const stepVol = (config.volatilityAnnual / 252) * 0.08;
-            const deltaPct = (Math.random() - 0.495) * stepVol;
-            const newClose = Number((lastCandle.close * (1 + deltaPct)).toFixed(config.decimals));
-
-            lastCandle.close = newClose;
-            if (newClose > lastCandle.high) lastCandle.high = newClose;
-            if (newClose < lastCandle.low) lastCandle.low = newClose;
-            lastCandle.volume += Math.round(Math.random() * (config.baseVolume * 0.004));
-
-            // Mise à jour du quote
-            const prevClose = state.latestQuotes[symbol].prevClose;
-            state.latestQuotes[symbol] = {
-                price: newClose,
-                prevClose: prevClose,
-                change: newClose - prevClose,
-                changePct: ((newClose - prevClose) / prevClose) * 100,
-                high: lastCandle.high,
-                low: lastCandle.low,
-                volume: lastCandle.volume
-            };
-
-            // Si c'est l'actif actuellement affiché sur le graphique, mise à jour live de la bougie
-            if (symbol === state.currentSymbol) {
-                updateLastCandle(lastCandle);
-                updateHeaderUI();
-            }
-        });
-
-        renderWatchlist(selectAsset);
-        renderPositionsTable(selectAsset);
-    }, 1800);
-}
-
-/**
  * Initialisation des écouteurs d'événements UI
  */
 function bindUIEvents(signal) {
@@ -95,8 +49,7 @@ function bindUIEvents(signal) {
             });
             e.currentTarget.className = 'tf-btn px-2.5 py-1 text-xs font-semibold rounded-md bg-tv-blue text-white transition-all';
 
-            // Regénération des données sur la nouvelle unité de temps
-            initAllMarketData();
+            applyTimeframe();
             renderActiveChart(true);
         });
     });
@@ -135,23 +88,7 @@ function bindUIEvents(signal) {
         fitChart();
     });
 
-    // 5. Bouton Flux Temps Réel (Pause/Play)
-    document.getElementById('toggle-live-btn').addEventListener('click', () => {
-        state.isLive = !state.isLive;
-        const btn = document.getElementById('toggle-live-btn');
-        const dot = document.getElementById('live-indicator-dot');
-        if (state.isLive) {
-            btn.className = 'flex items-center gap-1.5 bg-tv-green/10 border border-tv-green/30 text-tv-green px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-tv-green/20 transition-colors';
-            dot.className = 'w-2 h-2 rounded-full bg-tv-green live-dot';
-            btn.querySelector('span:last-child').textContent = 'Marché Ouvert';
-        } else {
-            btn.className = 'flex items-center gap-1.5 bg-tv-hover border border-tv-border text-tv-muted px-2.5 py-1.5 rounded-lg text-xs font-medium hover:text-white transition-colors';
-            dot.className = 'w-2 h-2 rounded-full bg-tv-muted';
-            btn.querySelector('span:last-child').textContent = 'Flux en Pause';
-        }
-    });
-
-    // 6. Onglets du panneau inférieur (Positions / Alertes)
+    // 5. Onglets du panneau inférieur (Positions / Alertes)
     document.querySelectorAll('.bottom-tab-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             const targetTab = e.currentTarget.getAttribute('data-tab');
@@ -166,7 +103,7 @@ function bindUIEvents(signal) {
         });
     });
 
-    // 7. Formulaire d'ajout d'alerte
+    // 6. Formulaire d'ajout d'alerte
     document.getElementById('add-alert-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const symbol = document.getElementById('alert-symbol').value;
@@ -185,7 +122,7 @@ function bindUIEvents(signal) {
         setTimeout(() => feedback.classList.add('hidden'), 2200);
     });
 
-    // 8. Écouteurs du simulateur de position (Entrée, SL, TP)
+    // 7. Écouteurs du simulateur de position (Entrée, SL, TP)
     ['sim-entry', 'sim-sl', 'sim-tp'].forEach(id => {
         document.getElementById(id).addEventListener('input', calculateRiskReward);
     });
@@ -196,22 +133,39 @@ function bindUIEvents(signal) {
  * Démarre le dashboard à l'affichage de la page et le nettoie quand Turbo la quitte
  */
 export default class extends Controller {
+    static values = { quotesUrl: String };
+
     connect() {
         this.abortController = new AbortController();
 
         resetState();
-        initAllMarketData();
         initChart();
+        this.start(this.abortController.signal);
+    }
+
+    /**
+     * Affiche le dashboard une fois les cours téléchargés
+     */
+    async start(signal) {
+        showChartMessage('Chargement des cours…');
+        try {
+            await loadMarketData(this.quotesUrlValue, signal);
+        } catch (error) {
+            if (!signal.aborted) showChartMessage(error.message);
+            return;
+        }
+        // La page a été quittée pendant le téléchargement
+        if (signal.aborted) return;
+
+        showChartMessage(null);
         renderWatchlist(selectAsset);
         renderActiveChart(true);
         renderPositionsTable(selectAsset);
         renderAlertsList();
-        bindUIEvents(this.abortController.signal);
-        this.simulation = startRealtimeSimulation();
+        bindUIEvents(signal);
     }
 
     disconnect() {
-        clearInterval(this.simulation);
         this.abortController.abort();
         destroyChart();
     }
