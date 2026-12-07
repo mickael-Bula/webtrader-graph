@@ -12,6 +12,7 @@ export function updateHeaderUI() {
     document.getElementById('asset-selector').value = symbol;
     document.getElementById('header-price').textContent = quote.price.toFixed(config.decimals);
     document.getElementById('header-currency').textContent = config.currency;
+    document.getElementById('header-date').textContent = `Clôture du ${quote.date.split('-').reverse().join('/')}`;
 
     const isPos = quote.change >= 0;
     const badge = document.getElementById('header-change-badge');
@@ -106,7 +107,7 @@ export function updateTechnicalPanel() {
 
     document.getElementById('tech-resistance').textContent = `${resistance.toFixed(config.decimals)} ${config.currencySymbol}`;
     document.getElementById('tech-support').textContent = `${support.toFixed(config.decimals)} ${config.currencySymbol}`;
-    document.getElementById('tech-volatility').textContent = `${(config.volatilityAnnual * 100).toFixed(1)} %`;
+    document.getElementById('tech-volatility').textContent = `${quote.volatility.toFixed(1)} %`;
     document.getElementById('tech-range').textContent = `${quote.low.toFixed(config.decimals)} - ${quote.high.toFixed(config.decimals)}`;
 
     // Signal global basé sur SMA 20 et RSI
@@ -130,6 +131,11 @@ export function updateTechnicalPanel() {
 export function renderPositionsTable(onSelect) {
     const tbody = document.getElementById('positions-tbody');
     tbody.innerHTML = '';
+
+    if (PORTFOLIO_POSITIONS.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-6 px-4 text-center text-tv-muted">Aucune position en cours</td></tr>';
+        return;
+    }
 
     let totalVal = 0;
     let totalCost = 0;

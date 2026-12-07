@@ -5,11 +5,11 @@
         <div class="flex items-center gap-1">
             <button data-tab="positions" class="bottom-tab-btn px-3 py-2.5 text-xs font-semibold text-white border-b-2 border-tv-blue transition-colors flex items-center gap-2">
                 <span>Positions en cours</span>
-                <span class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums">2</span>
+                <span class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums">0</span>
             </button>
             <button data-tab="alerts" class="bottom-tab-btn px-3 py-2.5 text-xs font-semibold text-tv-muted hover:text-white border-b-2 border-transparent transition-colors flex items-center gap-2">
                 <span>Alertes de prix</span>
-                <span id="alerts-count-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums">2</span>
+                <span id="alerts-count-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums">0</span>
             </button>
         </div>
 
@@ -44,10 +44,8 @@
         <!-- Formulaire d'ajout d'alerte rapide -->
         <form id="add-alert-form" class="flex flex-wrap items-center gap-2 bg-tv-bg p-2 rounded-lg border border-tv-border">
             <select id="alert-symbol" class="bg-tv-panel border border-tv-border rounded-md px-2.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:border-tv-blue">
-                <option value="LQQ.PA">LQQ.PA</option>
-                <option value="PUST.PA">PUST.PA</option>
                 <option value="^FCHI">^FCHI</option>
-                <option value="NVDA">NVDA</option>
+                <option value="LVC.PA">LVC.PA</option>
             </select>
             <select id="alert-condition" class="bg-tv-panel border border-tv-border rounded-md px-2.5 py-1.5 text-xs text-tv-text focus:outline-none focus:border-tv-blue">
                 <option value="above">Franchit à la hausse (≥)</option>

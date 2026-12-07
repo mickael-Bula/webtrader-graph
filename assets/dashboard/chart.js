@@ -2,6 +2,9 @@ import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
 import { formatCompactNumber } from './format.js';
 import { ASSETS_CONFIG, state } from './state.js';
 
+// Nombre de bougies affichées par défaut : l'historique complet serait illisible
+const VISIBLE_CANDLES = 180;
+
 // Références instances TradingView Lightweight Charts
 let chart = null;
 let resizeObserver = null;
@@ -53,8 +56,7 @@ export function initChart() {
         },
         timeScale: {
             borderColor: '#2A2E39',
-            timeVisible: true,
-            secondsVisible: false,
+            timeVisible: false,
             rightOffset: 6,
         },
         handleScroll: {
@@ -202,7 +204,7 @@ export function drawChart(fitContent = true) {
     document.getElementById('legend-bb-wrap').classList.toggle('hidden', !state.indicators.bb);
 
     if (fitContent) {
-        chart.timeScale().fitContent();
+        fitChart();
     }
 
     // Mise à jour de la légende sur la dernière bougie
@@ -222,19 +224,26 @@ function toVolumeBar(candle) {
 }
 
 /**
- * Actualise la dernière bougie affichée et son volume
+ * Cadre le graphique sur les dernières bougies
  */
-export function updateLastCandle(candle) {
-    candleSeries.update(candle);
-    volumeSeries.update(toVolumeBar(candle));
-    updateOHLCLegend(candle);
+export function fitChart() {
+    const count = state.marketData[state.currentSymbol]?.candles.length;
+    if (!chart || !count) return;
+
+    if (count <= VISIBLE_CANDLES) {
+        chart.timeScale().fitContent();
+    } else {
+        chart.timeScale().setVisibleLogicalRange({ from: count - VISIBLE_CANDLES, to: count + 5 });
+    }
 }
 
 /**
- * Ajuste l'échelle de temps à l'ensemble des bougies
+ * Affiche un message à la place du graphique, ou le retire si aucun n'est donné
  */
-export function fitChart() {
-    if (chart) chart.timeScale().fitContent();
+export function showChartMessage(message) {
+    const element = document.getElementById('chart-message');
+    element.textContent = message ?? '';
+    element.classList.toggle('hidden', message === null);
 }
 
 /**

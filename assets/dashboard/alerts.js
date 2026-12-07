@@ -1,12 +1,6 @@
 import { ASSETS_CONFIG } from './state.js';
 
-/**
- * Alertes de prix actives initiales
- */
-let PRICE_ALERTS = [
-    { id: 1, symbol: 'LQQ.PA', condition: 'above', target: 11.00, active: true },
-    { id: 2, symbol: 'PUST.PA', condition: 'below', target: 85.00, active: true }
-];
+let PRICE_ALERTS = [];
 
 /**
  * Ajoute une alerte en tête de liste

@@ -1,119 +1,114 @@
 import { ASSETS_CONFIG, state } from './state.js';
 import { calculateIndicators } from './indicators.js';
 
+const TRADING_DAYS_PER_YEAR = 252;
+
 /**
- * Générateur pseudo-aléatoire déterministe (Mulberry32)
- * Garantit des graphiques réalistes et cohérents à chaque rechargement
+ * Télécharge l'historique quotidien de tous les actifs
+ *
+ * @param {string} urlTemplate Adresse des cotations, où SYMBOL est à remplacer par le symbole de l'actif
+ * @param {AbortSignal} signal Interrompt le téléchargement quand on quitte la page
  */
-function createPRNG(seed) {
-    return function() {
-        let t = seed += 0x6D2B79F5;
-        t = Math.imul(t ^ t >>> 15, t | 1);
-        t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+export async function loadMarketData(urlTemplate, signal) {
+    await Promise.all(Object.keys(ASSETS_CONFIG).map(async symbol => {
+        const response = await fetch(urlTemplate.replace('SYMBOL', encodeURIComponent(symbol)), { signal });
+
+        // Session expirée : le serveur redirige vers la page de connexion
+        if (response.redirected) {
+            window.location.reload();
+            throw new Error('Votre session a expiré.');
+        }
+        if (response.status === 404) {
+            throw new Error(`${symbol} n'existe pas encore : lancez app:instruments:init, puis app:quotes:import.`);
+        }
+        if (!response.ok) {
+            throw new Error(`Les cours de ${symbol} sont indisponibles (erreur ${response.status}).`);
+        }
+
+        const { candles } = await response.json();
+        if (candles.length < 2) {
+            throw new Error(`Aucun cours de ${symbol} : lancez app:quotes:import.`);
+        }
+        state.dailyCandles[symbol] = candles;
+    }));
+
+    Object.keys(ASSETS_CONFIG).forEach(symbol => {
+        state.latestQuotes[symbol] = createLatestQuote(state.dailyCandles[symbol]);
+    });
+    applyTimeframe();
+}
+
+/**
+ * Prépare les bougies et les indicateurs de tous les actifs pour l'unité de temps sélectionnée
+ */
+export function applyTimeframe() {
+    Object.keys(ASSETS_CONFIG).forEach(symbol => {
+        const candles = groupCandles(state.dailyCandles[symbol], state.timeframe);
+        state.marketData[symbol] = { candles, indicators: calculateIndicators(candles) };
+    });
+}
+
+/**
+ * Dernier cours d'un actif et variation depuis la séance précédente, quelle que soit l'unité de temps
+ */
+function createLatestQuote(candles) {
+    const last = candles[candles.length - 1];
+    const prev = candles[candles.length - 2];
+    const change = last.close - prev.close;
+
+    return {
+        date: last.time,
+        price: last.close,
+        prevClose: prev.close,
+        change,
+        changePct: (change / prev.close) * 100,
+        high: last.high,
+        low: last.low,
+        volume: last.volume,
+        volatility: calculateVolatility(candles.slice(-TRADING_DAYS_PER_YEAR - 1))
     };
 }
 
 /**
- * Génère une distribution normale standard (Box-Muller) pour le mouvement brownien
+ * Volatilité annualisée (%) : écart-type des variations quotidiennes
  */
-function randomNormal(rng) {
-    let u = 0, v = 0;
-    while (u === 0) u = rng();
-    while (v === 0) v = rng();
-    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+function calculateVolatility(candles) {
+    const returns = candles.slice(1).map((candle, i) => Math.log(candle.close / candles[i].close));
+    const mean = returns.reduce((sum, value) => sum + value, 0) / returns.length;
+    const variance = returns.reduce((sum, value) => sum + (value - mean) ** 2, 0) / returns.length;
+
+    return Math.sqrt(variance * TRADING_DAYS_PER_YEAR) * 100;
 }
 
 /**
- * Génère des bougies OHLCV réalistes via un Mouvement Brownien Géométrique
- * Calibré pour atterrir exactement autour du prix actuel de référence
+ * Regroupe les bougies quotidiennes par semaine (1W) ou par mois (1M). Chacune est datée de sa première séance.
  */
-function generateHistoricalCandles(assetKey, timeframe = '1D') {
-    const config = ASSETS_CONFIG[assetKey];
-    const tfMultiplier = timeframe === '1D' ? 1 : (timeframe === '1W' ? 5 : 21);
-    const numCandles = 180;
-    const rng = createPRNG(config.seed + tfMultiplier * 17);
+function groupCandles(candles, timeframe) {
+    if (timeframe === '1D') return candles;
 
-    const dt = tfMultiplier / 252;
-    const sigma = config.volatilityAnnual;
-    const drift = 0.12; // Tendance haussière annuelle modérée
-
-    // On génère d'abord la marche aléatoire brute
-    let rawPrices = [100];
-    for (let i = 1; i <= numCandles; i++) {
-        const shock = randomNormal(rng);
-        const ret = (drift - 0.5 * sigma * sigma) * dt + sigma * Math.sqrt(dt) * shock;
-        rawPrices.push(rawPrices[i - 1] * Math.exp(ret));
-    }
-
-    // Facteur d'échelle pour que la dernière bougie corresponde au basePrice actuel
-    const scaleFactor = config.basePrice / rawPrices[rawPrices.length - 1];
-    const scaledCloses = rawPrices.map(p => p * scaleFactor);
-
-    const candles = [];
-    // Date de départ remontant dans le passé jusqu'au 4 décembre 2026 (vendredi précédant le dimanche 6 déc 2026)
-    let currentDate = new Date('2026-12-04T00:00:00Z');
-
-    // On recule du nombre de périodes nécessaires
-    const dates = [];
-    let d = new Date(currentDate);
-    while (dates.length < numCandles) {
-        const day = d.getUTCDay();
-        if (day !== 0 && day !== 6) { // Uniquement jours ouvrés
-            dates.unshift(d.toISOString().split('T')[0]);
+    const groups = new Map();
+    candles.forEach(candle => {
+        const key = timeframe === '1W' ? mondayOf(candle.time) : candle.time.slice(0, 7);
+        const group = groups.get(key);
+        if (!group) {
+            groups.set(key, { ...candle });
+            return;
         }
-        d.setUTCDate(d.getUTCDate() - (timeframe === '1D' ? 1 : (timeframe === '1W' ? 7 : 30)));
-    }
+        group.high = Math.max(group.high, candle.high);
+        group.low = Math.min(group.low, candle.low);
+        group.close = candle.close;
+        group.volume += candle.volume;
+    });
 
-    for (let i = 0; i < numCandles; i++) {
-        const open = scaledCloses[i];
-        const close = scaledCloses[i + 1];
-        const bodyMax = Math.max(open, close);
-        const bodyMin = Math.min(open, close);
-
-        // Mèches haute et basse proportionnelles à la volatilité
-        const wickScale = sigma * Math.sqrt(dt) * close * 0.65;
-        const high = bodyMax + Math.abs(randomNormal(rng)) * wickScale;
-        const low = Math.max(0.01, bodyMin - Math.abs(randomNormal(rng)) * wickScale);
-
-        // Volume corrélé à l'amplitude de la bougie
-        const moveIntensity = Math.abs(close - open) / open;
-        const volume = Math.round(config.baseVolume * tfMultiplier * (0.6 + rng() * 0.8 + moveIntensity * 18));
-
-        candles.push({
-            time: dates[i],
-            open: Number(open.toFixed(config.decimals)),
-            high: Number(high.toFixed(config.decimals)),
-            low: Number(low.toFixed(config.decimals)),
-            close: Number(close.toFixed(config.decimals)),
-            volume: volume
-        });
-    }
-
-    return candles;
+    return [...groups.values()];
 }
 
 /**
- * Initialisation des données de marché pour tous les actifs
+ * Date du lundi de la semaine
  */
-export function initAllMarketData() {
-    Object.keys(ASSETS_CONFIG).forEach(symbol => {
-        const candles = generateHistoricalCandles(symbol, state.timeframe);
-        const indicators = calculateIndicators(candles);
-        const last = candles[candles.length - 1];
-        const prev = candles[candles.length - 2];
-        const change = last.close - prev.close;
-        const changePct = (change / prev.close) * 100;
+function mondayOf(time) {
+    const date = new Date(`${time}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
 
-        state.marketData[symbol] = { candles, indicators };
-        state.latestQuotes[symbol] = {
-            price: last.close,
-            prevClose: prev.close,
-            change: change,
-            changePct: changePct,
-            high: last.high,
-            low: last.low,
-            volume: last.volume
-        };
-    });
+    return date.toISOString().slice(0, 10);
 }
