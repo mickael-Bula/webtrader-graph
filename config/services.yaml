@@ -21,3 +21,11 @@ services:
 
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
+
+when@test:
+    services:
+        # Pas encore utilisé par l'application : sans cela, Symfony le retire et les tests n'y ont pas accès.
+        # À supprimer quand le moteur l'utilisera (étape 6.6).
+        App\Strategy\Sale\SalesStrategySelector:
+            autowire: true
+            public: true
