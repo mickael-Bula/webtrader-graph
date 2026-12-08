@@ -6,6 +6,7 @@ namespace App\Repository;
 
 use App\Entity\Line;
 use App\Entity\TradingPlan;
+use App\Enum\CycleOrigin;
 use App\Enum\LineStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
@@ -44,5 +45,28 @@ class LineRepository extends ServiceEntityRepository
         }
 
         return $held;
+    }
+
+    /**
+     * Retourne les ordres d'achat en attente de la stratégie, du seuil le plus haut au plus bas. Les ordres saisis
+     * manuellement n'en font pas partie.
+     *
+     * @return list<Line>
+     */
+    public function findPendingOrders(TradingPlan $plan): array
+    {
+        return array_values($this->createQueryBuilder('line')
+            ->addSelect('cycle')
+            ->join('line.cycle', 'cycle')
+            ->where('cycle.tradingPlan = :plan')
+            ->andWhere('cycle.origin = :workflow')
+            ->andWhere('line.status = :waiting')
+            ->setParameter('plan', $plan)
+            ->setParameter('workflow', CycleOrigin::WORKFLOW)
+            ->setParameter('waiting', LineStatus::WAITING)
+            ->orderBy('line.underlyingBuyLimit', 'DESC')
+            ->addOrderBy('line.id', 'ASC')
+            ->getQuery()
+            ->getResult());
     }
 }

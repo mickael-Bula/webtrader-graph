@@ -14,8 +14,6 @@ use App\MarketData\MarketDay;
 use App\Service\PlanValuator;
 use App\Service\TradeLogger;
 use App\Strategy\GridCalculator;
-use App\Strategy\QuantityCalculator;
-use App\Strategy\VehicleLimitCalculator;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -25,8 +23,7 @@ final readonly class CycleOpener
 {
     public function __construct(
         private GridCalculator $gridCalculator,
-        private VehicleLimitCalculator $vehicleLimitCalculator,
-        private QuantityCalculator $quantityCalculator,
+        private PurchaseOrderCalculator $purchaseOrderCalculator,
         private PlanValuator $planValuator,
         private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
@@ -52,7 +49,7 @@ final readonly class CycleOpener
             ->setReferenceHigh($this->decimal($referenceHigh))
             ->setEntrypoint($this->decimal($thresholds[1]));
         foreach ($thresholds as $rank => $threshold) {
-            $cycle->addLine($this->createLine($plan, $vehicle, $marketDay, $rank, $threshold)->setIsCore($isCore));
+            $cycle->addLine($this->createLine($plan, $marketDay, $rank, $threshold)->setIsCore($isCore));
         }
 
         $plan
@@ -78,25 +75,16 @@ final readonly class CycleOpener
         return $valuation->coreValue < $valuation->base * (float) $plan->getCoreTargetPercent() / 100;
     }
 
-    private function createLine(TradingPlan $plan, Instrument $vehicle, MarketDay $marketDay, int $rank, float $threshold): Line
+    private function createLine(TradingPlan $plan, MarketDay $marketDay, int $rank, float $threshold): Line
     {
-        $limit = $this->vehicleLimitCalculator->calculate(
-            $threshold,
-            (float) $marketDay->underlying->close,
-            (float) $marketDay->vehicle->close,
-            (float) $vehicle->getLeverage(),
-        );
-        $quantity = $this->quantityCalculator->calculate((float) $plan->getPositionSize(), $limit);
-        if (0 === $quantity) {
-            throw new \DomainException(sprintf("Une ligne de %s € ne permet pas d'acheter une part de %s à %.2f €.", $plan->getPositionSize(), $vehicle->getSymbol(), $limit));
-        }
+        $order = $this->purchaseOrderCalculator->calculate($plan, $threshold, $marketDay);
 
         // La quantité détenue reste à zéro jusqu'à l'achat
         return (new Line())
             ->setRank($rank)
             ->setUnderlyingBuyLimit($this->decimal($threshold))
-            ->setVehicleBuyLimit($this->decimal($limit))
-            ->setInitialQuantity($quantity);
+            ->setVehicleBuyLimit($order->limit)
+            ->setInitialQuantity($order->quantity);
     }
 
     private function logOrder(Line $line, Instrument $vehicle, MarketDay $marketDay): void

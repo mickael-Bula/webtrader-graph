@@ -7,52 +7,27 @@ namespace App\Tests\Integration\Engine;
 use App\Engine\CycleOpener;
 use App\Entity\Cycle;
 use App\Entity\Execution;
-use App\Entity\Instrument;
 use App\Entity\Line;
-use App\Entity\LogEntry;
-use App\Entity\Portfolio;
-use App\Entity\TradingPlan;
-use App\Entity\User;
-use App\Enum\AccountType;
 use App\Enum\CycleOrigin;
 use App\Enum\CycleStatus;
 use App\Enum\ExecutionSide;
-use App\Enum\InstrumentType;
 use App\Enum\LineStatus;
 use App\Enum\LogAction;
 use App\Enum\LogContext;
-use App\MarketData\MarketDay;
-use App\MarketData\QuoteData;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\TestWith;
-use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
- * Portefeuille de 7 500 €, lignes de 750 €. Séance clôturée à 8 000 pour le CAC et à 22 € pour le LVC.
+ * Séance clôturée à 8 000 pour le CAC et à 22 € pour le LVC.
  */
-final class CycleOpenerTest extends KernelTestCase
+final class CycleOpenerTest extends EngineTestCase
 {
-    private EntityManagerInterface $entityManager;
     private CycleOpener $cycleOpener;
-    private TradingPlan $plan;
 
     protected function setUp(): void
     {
-        $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        parent::setUp();
         $this->cycleOpener = self::getContainer()->get(CycleOpener::class);
-
-        $user = (new User())->setEmail('trader@example.com')->setPassword('inutilisé');
-        $cac = (new Instrument())->setSymbol('^FCHI')->setName('CAC')->setType(InstrumentType::INDEX);
-        $lvc = (new Instrument())->setSymbol('LVC.PA')->setName('LVC')->setType(InstrumentType::ETF)->setLeverage('2.00')->setUnderlying($cac);
-        $this->plan = (new TradingPlan())->setVehicle($lvc)->setPositionSize('750.00');
-        $portfolio = (new Portfolio())->setName('Portefeuille')->setInitialCapital('7500.00')->setAccountType(AccountType::PEA)->addTradingPlan($this->plan);
-        $user->addPortfolio($portfolio);
-
-        foreach ([$user, $cac, $lvc, $portfolio, $this->plan] as $entity) {
-            $this->entityManager->persist($entity);
-        }
-        $this->entityManager->flush();
     }
 
     public function testOuvreUnCycleEnAttente(): void
@@ -113,7 +88,7 @@ final class CycleOpenerTest extends KernelTestCase
     {
         $lines = $this->open()->getLines()->toArray();
 
-        $entries = $this->entityManager->getRepository(LogEntry::class)->findBy([], ['id' => 'ASC']);
+        $entries = $this->logEntries();
         self::assertCount(3, $entries);
         self::assertSame(LogAction::PENDING_ORDER_CREATE, $entries[0]->getAction());
         self::assertSame(LogContext::WAITING, $entries[0]->getContext());
@@ -177,13 +152,6 @@ final class CycleOpenerTest extends KernelTestCase
         return $saved;
     }
 
-    private function marketDay(): MarketDay
-    {
-        $date = new \DateTimeImmutable('2026-12-04');
-
-        return new MarketDay($date, new QuoteData($date, 7950, 8010, 7940, 8000), new QuoteData($date, 21.8, 22.1, 21.7, 22));
-    }
-
     private function hold(int $quantity, bool $isCore): void
     {
         $line = (new Line())->setRank(1)->setUnderlyingBuyLimit('7900')->setStatus(LineStatus::RUNNING)->setIsCore($isCore)->setInitialQuantity($quantity)->setQuantity($quantity);
@@ -192,15 +160,5 @@ final class CycleOpenerTest extends KernelTestCase
         $execution = (new Execution())->setLine($line)->setSide(ExecutionSide::BUY)->setQuantity($quantity)->setPrice('22')->setTradeDate(new \DateTimeImmutable('2026-12-01'));
         $this->entityManager->persist($execution);
         $this->entityManager->flush();
-    }
-
-    /**
-     * @param array<Line> $lines
-     *
-     * @return list<mixed>
-     */
-    private function each(array $lines, callable $getter): array
-    {
-        return array_values(array_map($getter, $lines));
     }
 }
