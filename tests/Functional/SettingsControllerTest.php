@@ -9,6 +9,7 @@ use App\Entity\Instrument;
 use App\Entity\TradingPlan;
 use App\Entity\User;
 use App\Enum\AccountType;
+use App\Enum\CycleStatus;
 use App\Enum\InstrumentType;
 use App\MarketData\QuoteData;
 use App\Repository\PortfolioRepository;
@@ -103,12 +104,13 @@ final class SettingsControllerTest extends WebTestCase
         self::assertSame(0, self::getContainer()->get(PortfolioRepository::class)->count());
     }
 
-    public function testNeModifiePlusLesReglagesUneFoisLaStrategieCommencee(): void
+    public function testNeModifiePlusLesReglagesApresUnAchat(): void
     {
         $this->createQuotes();
         $this->submit(['capital' => '7500', 'positionSize' => '750']);
-        $cycle = (new Cycle())->setEntrypoint('7896')->setReferenceHigh('8400');
-        $this->savedPlan()->addCycle($cycle);
+        $cycle = $this->savedPlan()->getCycles()->first();
+        self::assertInstanceOf(Cycle::class, $cycle);
+        $cycle->setStatus(CycleStatus::RUNNING);
         $this->entityManager()->flush();
 
         $this->client->request('GET', '/configuration');

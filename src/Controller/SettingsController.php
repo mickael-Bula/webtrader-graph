@@ -42,7 +42,7 @@ final class SettingsController extends AbstractController
             return $this->render('settings/unavailable.html.twig');
         }
 
-        $isStarted = null !== $plan && !$plan->getCycles()->isEmpty();
+        $isStarted = null !== $plan && $plan->hasStarted();
         $settings = null === $plan ? new PortfolioSettings() : PortfolioSettings::fromPlan($plan);
 
         $form = $this->createForm(SettingsType::class, $settings, ['disabled' => $isStarted]);
