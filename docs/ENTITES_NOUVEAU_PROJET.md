@@ -441,6 +441,10 @@ Les lignes CORE sont conservées à long terme. Elles ne sont vendues que dans d
 - **en phase 4**, pour ramener l'exposition du plan sous 75 % : `Execution(sell)` avec `origin = workflow` et `phase = 4` ;
 - **hors stratégie**, par une action manuelle toujours possible : `Execution(sell)` avec `origin = user` et `phase` à `NULL`.
 
+`isCore` est fixé à l'ouverture du cycle, selon que le CORE atteint ou non `coreTargetPercent`, puis revérifié à l'achat : une
+ligne prévue CORE peut devenir une ligne de trading. Le reliquat d'une vente en phase 2 devient toujours CORE, sans tenir compte
+de `coreTargetPercent`. La phase est déterminée au moment de la vente, jamais à l'achat.
+
 Un cycle contenant du CORE est clôturé **dès qu'il n'a plus de ligne de trading en attente ou en cours**. Une ligne `waiting`
 compte comme ligne de trading même si elle est destinée au CORE : sinon, un cycle de phase 1, dont les lignes sont toutes CORE,
 serait clôturé avant d'avoir été acheté.

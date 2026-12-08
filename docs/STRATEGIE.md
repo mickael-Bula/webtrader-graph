@@ -121,11 +121,25 @@ Les lignes CORE n'ont pas de cible de revente.
 
 ## Revente par phase
 
+La cible de revente est fixée à l'achat, mais **la phase est déterminée au moment de la vente**, d'après l'exposition du jour.
+Une ligne achetée en phase 2 peut ainsi être vendue selon les règles de la phase 3.
+Si la cible est atteinte en phase 1, la ligne est conservée, et pourra être vendue plus tard si la cible est atteinte dans une autre phase.
+
 Quatre phases de revente sont possibles en fonction de l'exposition du portefeuille :
 - phase 1 (exposition < 25 %) : pas de revente. Il s'agit de la phase d'investissement CORE.
-- phase 2 (25 % < exposition < 50 %) : la revente vise à récupérer le capital mobilisé. La plus-value reste investie.
+- phase 2 (25 % < exposition < 50 %) : la revente vise à récupérer le capital mobilisé. La plus-value reste investie : les parts non vendues deviennent CORE, quelle que soit la part déjà atteinte par le CORE.
 - phase 3 (50 % < exposition < 75 %) : la revente concerne la quantité de LVC achetés. On récupère donc la plus-value.
 - phase 4 (75 % < exposition) : La revente d'une ligne est identique à la phase 3, au besoin complétée de positions CORE pour ramener l'exposition sous 75 %. 
+
+## Lignes CORE
+
+Les lignes CORE sont conservées à long terme. Le CORE se constitue de deux façons :
+- **à l'achat** : une ligne est CORE si le CORE vaut moins de 25 % du portefeuille. Le choix est fait à l'ouverture du cycle, 
+puis revérifié au moment de l'achat : une ligne prévue CORE devient une ligne de trading si les 25 % sont déjà atteints.
+- **à la vente en phase 2** : les parts non vendues deviennent toujours CORE, même au-delà de 25 %. 
+On ne récupère que le capital, pour continuer à accumuler.
+
+Le CORE n'est vendu qu'en phase 4, ou manuellement.
 
 ## Plus haut local
 
