@@ -46,6 +46,7 @@ Plan 1 (LVC.PA) : 1 séance traitée (08/12/2026)
 | 3. Clôturer les cycles terminés | `CycleCloser` |
 | 4. Remonter les seuils si le CAC atteint un nouveau plus haut | `TrailingProcessor` |
 | 5. Recalculer les ordres en attente | `LimitRefresher` |
+| 6. Enregistrer la valeur du plan et du portefeuille | `SnapshotRecorder` (dans `src/Service/`) |
 
 Chaque séance est traitée en une seule transaction par `DailyStrategyEngine` : en cas d'erreur, rien n'est enregistré, et elle
 sera reprise au lancement suivant.

@@ -9,6 +9,8 @@ use App\Engine\DailyStrategyEngine;
 use App\Entity\CashMovement;
 use App\Entity\Cycle;
 use App\Entity\LogEntry;
+use App\Entity\PortfolioSnapshot;
+use App\Entity\TradingPlanSnapshot;
 use App\Enum\CashMovementType;
 use App\Enum\CycleStatus;
 use App\Enum\LogAction;
@@ -170,6 +172,28 @@ final class DailyStrategyEngineTest extends EngineTestCase
 
         self::assertNotEmpty($oneByOne);
         self::assertSame($oneByOne, $this->journal());
+    }
+
+    public function testEnregistreLaValeurDuPortefeuilleAChaqueSeance(): void
+    {
+        $this->importUntil(self::LAST_DAY);
+        $this->engine->run($this->plan);
+
+        $snapshots = $this->entityManager->getRepository(PortfolioSnapshot::class)->findBy([], ['snapshotDate' => 'ASC']);
+        self::assertSame($this->dates(), array_map(static fn (PortfolioSnapshot $snapshot): ?string => $snapshot->getSnapshotDate()?->format('Y-m-d'), $snapshots));
+        // Chaque valeur est celle du jour, même si toutes les séances sont traitées ensemble
+        self::assertSame('7500.00', $snapshots[0]->getTotalEquity());
+        self::assertSame('0.00', $snapshots[0]->getExposurePercent());
+        self::assertSame('8657.93', $snapshots[21]->getTotalEquity());
+        self::assertSame('572.05', $snapshots[21]->getRealizedPnlCumulative());
+        self::assertSame('585.88', $snapshots[21]->getUnrealizedPnl());
+
+        $planSnapshots = $this->entityManager->getRepository(TradingPlanSnapshot::class)->findBy([], ['snapshotDate' => 'ASC']);
+        self::assertCount(22, $planSnapshots);
+        self::assertSame(Phase::ONE, $planSnapshots[0]->getPhase());
+        self::assertSame(Phase::FOUR, $planSnapshots[10]->getPhase());
+        self::assertSame(Phase::TWO, $planSnapshots[21]->getPhase());
+        self::assertSame('38.10', $planSnapshots[21]->getExposurePercent());
     }
 
     public function testRelancerLeMoteurNeChangeRien(): void

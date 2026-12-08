@@ -8,6 +8,7 @@ use App\Entity\TradingPlan;
 use App\MarketData\MarketDay;
 use App\Repository\CycleRepository;
 use App\Repository\QuoteRepository;
+use App\Service\SnapshotRecorder;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -24,6 +25,7 @@ final readonly class DailyStrategyEngine
         private CycleOpener $cycleOpener,
         private TrailingProcessor $trailingProcessor,
         private LimitRefresher $limitRefresher,
+        private SnapshotRecorder $snapshotRecorder,
         private EntityManagerInterface $entityManager,
     ) {
     }
@@ -73,6 +75,9 @@ final readonly class DailyStrategyEngine
 
             $this->limitRefresher->refresh($plan, $marketDay, $raisedCycle);
             $plan->setLastProcessedDate($marketDay->date);
+            $this->entityManager->flush();
+
+            $this->snapshotRecorder->record($plan, $marketDay);
         });
     }
 
