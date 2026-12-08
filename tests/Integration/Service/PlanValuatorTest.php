@@ -1,0 +1,293 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Service;
+
+use App\Entity\CashMovement;
+use App\Entity\Cycle;
+use App\Entity\Execution;
+use App\Entity\Instrument;
+use App\Entity\Line;
+use App\Entity\Portfolio;
+use App\Entity\TradingPlan;
+use App\Entity\User;
+use App\Enum\AccountType;
+use App\Enum\CashMovementType;
+use App\Enum\CycleStatus;
+use App\Enum\ExecutionSide;
+use App\Enum\InstrumentType;
+use App\Enum\LineStatus;
+use App\Enum\Phase;
+use App\MarketData\QuoteData;
+use App\Repository\CashMovementRepository;
+use App\Repository\ExecutionRepository;
+use App\Repository\LineRepository;
+use App\Repository\QuoteRepository;
+use App\Service\PlanValuation;
+use App\Service\PlanValuator;
+use App\Strategy\HoldingCalculator;
+use App\Strategy\PhaseResolver;
+use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+
+/**
+ * Portefeuille de 10 000 €, avec un plan LVC à 100 %.
+ */
+final class PlanValuatorTest extends KernelTestCase
+{
+    private EntityManagerInterface $entityManager;
+    private QuoteRepository $quoteRepository;
+    private PlanValuator $planValuator;
+    private Portfolio $portfolio;
+    private TradingPlan $plan;
+    private Cycle $cycle;
+    private int $rank = 0;
+
+    protected function setUp(): void
+    {
+        $container = self::getContainer();
+        $this->entityManager = $container->get(EntityManagerInterface::class);
+        $this->quoteRepository = $container->get(QuoteRepository::class);
+        $this->planValuator = new PlanValuator(
+            $container->get(ExecutionRepository::class),
+            $container->get(LineRepository::class),
+            $container->get(CashMovementRepository::class),
+            $this->quoteRepository,
+            new HoldingCalculator(),
+            new PhaseResolver(),
+        );
+
+        $user = (new User())->setEmail('trader@example.com')->setPassword('inutilisé');
+        $this->portfolio = (new Portfolio())->setName('Portefeuille')->setInitialCapital('10000.00')->setAccountType(AccountType::PEA);
+        $user->addPortfolio($this->portfolio);
+        $this->entityManager->persist($user);
+        $this->entityManager->persist($this->portfolio);
+
+        $this->plan = $this->addPlan('LVC.PA');
+        $this->cycle = $this->addCycle($this->plan);
+    }
+
+    public function testPlanSansOperation(): void
+    {
+        $valuation = $this->valuate(40);
+
+        self::assertSame(10000.0, $valuation->cash);
+        self::assertSame(10000.0, $valuation->equity);
+        self::assertSame(10000.0, $valuation->base);
+        self::assertSame(0, $valuation->quantity);
+        self::assertNull($valuation->pru);
+        self::assertSame(0.0, $valuation->exposurePercent);
+        self::assertSame(Phase::ONE, $valuation->phase);
+        self::assertSame(0.0, $valuation->unrealizedPnl);
+    }
+
+    public function testPlanAvecAchatsEtVenteEtCore(): void
+    {
+        // 100 parts à 40 €, dont 60 de trading et 40 de CORE, puis 60 vendues à 48 € avec 5 € de frais
+        $core = $this->addLine(40, isCore: true);
+        $this->execute($core, ExecutionSide::BUY, 40, 40, '2026-12-01');
+        $trading = $this->addLine(0, status: LineStatus::CLOSED);
+        $this->execute($trading, ExecutionSide::BUY, 60, 40, '2026-12-01');
+        $this->execute($trading, ExecutionSide::SELL, 60, 48, '2026-12-03', fees: '5.00');
+
+        $valuation = $this->valuate(50);
+
+        self::assertEqualsWithDelta(10000 - 4000 + 2880 - 5, $valuation->cash, 1e-6);
+        self::assertSame(40, $valuation->quantity);
+        self::assertSame(40, $valuation->coreQuantity);
+        self::assertEqualsWithDelta(40, $valuation->pru, 1e-6);
+        self::assertEqualsWithDelta(2000, $valuation->exposureValue, 1e-6);
+        self::assertEqualsWithDelta(2000, $valuation->coreValue, 1e-6);
+        self::assertEqualsWithDelta(10875, $valuation->equity, 1e-6);
+        self::assertEqualsWithDelta(475, $valuation->realizedPnl, 1e-6);
+        self::assertEqualsWithDelta(400, $valuation->unrealizedPnl, 1e-6);
+    }
+
+    public function testLaValeurEstLeCapitalPlusLesPlusValues(): void
+    {
+        $line = $this->addLine(17);
+        $this->execute($line, ExecutionSide::BUY, 18, 40.83, '2026-12-01', fees: '1.99');
+        $this->execute($line, ExecutionSide::SELL, 8, 49, '2026-12-02', fees: '1.99');
+        $this->execute($line, ExecutionSide::BUY, 7, 38.37, '2026-12-03', fees: '1.99');
+
+        $valuation = $this->valuate(43.21);
+
+        self::assertEqualsWithDelta(10000 + $valuation->realizedPnl + $valuation->unrealizedPnl, $valuation->equity, 1e-6);
+    }
+
+    public function testLesOperationsSontRejoueesParDateEtNonParOrdreDeSaisie(): void
+    {
+        // Achat à 60 € saisi en premier, mais postérieur à la vente
+        $line = $this->addLine(10);
+        $this->execute($line, ExecutionSide::BUY, 5, 60, '2026-12-03');
+        $this->execute($line, ExecutionSide::BUY, 10, 40, '2026-12-01');
+        $this->execute($line, ExecutionSide::SELL, 5, 50, '2026-12-02');
+
+        $valuation = $this->valuate(50);
+
+        self::assertEqualsWithDelta(50, $valuation->realizedPnl, 1e-6);
+        self::assertEqualsWithDelta(50, $valuation->pru, 1e-6);
+    }
+
+    public function testLesLignesCoreDUnCycleClotureComptent(): void
+    {
+        $this->cycle->setStatus(CycleStatus::CLOSED)->setIsActive(false);
+        $this->execute($this->addLine(10, isCore: true), ExecutionSide::BUY, 10, 40, '2026-12-01');
+
+        self::assertSame(10, $this->valuate(40)->coreQuantity);
+    }
+
+    public function testLesLignesEnAttenteNeComptentPas(): void
+    {
+        $this->addLine(18, status: LineStatus::WAITING);
+
+        self::assertSame(0, $this->valuate(40)->quantity);
+    }
+
+    /**
+     * L'achat se fait au cours de valorisation : la valeur du portefeuille reste de 10 000 €.
+     */
+    #[TestWith([24, Phase::ONE])]
+    #[TestWith([25, Phase::TWO])]
+    #[TestWith([49, Phase::TWO])]
+    #[TestWith([50, Phase::THREE])]
+    #[TestWith([75, Phase::FOUR])]
+    public function testLaPhaseDependDeLExposition(int $quantity, Phase $expected): void
+    {
+        $this->execute($this->addLine($quantity), ExecutionSide::BUY, $quantity, 100, '2026-12-01');
+
+        $valuation = $this->valuate(100);
+
+        self::assertEqualsWithDelta($quantity, $valuation->exposurePercent, 1e-6);
+        self::assertSame($expected, $valuation->phase);
+    }
+
+    public function testLesApportsEtRetraitsComptentAPartirDeLeurDate(): void
+    {
+        $this->move(CashMovementType::DEPOSIT, '2000.00', '2026-12-01');
+        $this->move(CashMovementType::WITHDRAWAL, '500.00', '2026-12-04');
+        $this->move(CashMovementType::DEPOSIT, '9999.00', '2026-12-05');
+
+        self::assertSame(11500.0, $this->valuate(40)->cash);
+    }
+
+    /**
+     * 90 parts de LVC à 100 € pour un portefeuille de 15 000 €, réparti entre deux plans (§ 8.2 de la doc des entités).
+     */
+    public function testUnPlanNeDisposeQueDeSaPartDuPortefeuille(): void
+    {
+        $this->portfolio->setInitialCapital('15000.00');
+        $this->plan->setAllocationPercent('50.00');
+        $other = $this->addPlan('LQQ.PA')->setAllocationPercent('50.00');
+        $this->execute($this->addLine(90), ExecutionSide::BUY, 90, 100, '2026-12-01');
+
+        $valuation = $this->valuate(100);
+        self::assertEqualsWithDelta(7500, $valuation->base, 1e-6);
+        self::assertEqualsWithDelta(120, $valuation->exposurePercent, 1e-6);
+        self::assertSame(Phase::FOUR, $valuation->phase);
+
+        // L'autre plan valorise le LVC à sa dernière clôture connue le 4 décembre
+        $vehicle = $this->plan->getVehicle();
+        self::assertNotNull($vehicle);
+        $this->quoteRepository->upsert($vehicle, [
+            new QuoteData(new \DateTimeImmutable('2026-12-02'), 90, 90, 90, 90),
+            new QuoteData(new \DateTimeImmutable('2026-12-03'), 110, 110, 110, 110),
+            new QuoteData(new \DateTimeImmutable('2026-12-05'), 130, 130, 130, 130),
+        ]);
+        $valuation = $this->valuate(20, $other);
+        self::assertEqualsWithDelta(6000, $valuation->cash, 1e-6);
+        self::assertEqualsWithDelta(6000 + 90 * 110, $valuation->equity, 1e-6);
+        self::assertSame(0, $valuation->quantity);
+        self::assertNull($valuation->pru);
+        self::assertSame(Phase::ONE, $valuation->phase);
+    }
+
+    public function testRefuseDeValoriserUnAutrePlanSansCotation(): void
+    {
+        $other = $this->addPlan('LQQ.PA');
+        $this->execute($this->addLine(10), ExecutionSide::BUY, 10, 100, '2026-12-01');
+        $this->expectException(\DomainException::class);
+
+        $this->valuate(20, $other);
+    }
+
+    public function testSignaleUnEcartEntreLesLignesEtLesOperations(): void
+    {
+        $this->execute($this->addLine(9), ExecutionSide::BUY, 10, 100, '2026-12-01');
+        $this->expectException(\DomainException::class);
+
+        $this->valuate(100);
+    }
+
+    public function testRefuseUnCoursNul(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->valuate(0);
+    }
+
+    private function valuate(float $price, ?TradingPlan $plan = null): PlanValuation
+    {
+        $this->entityManager->flush();
+
+        return $this->planValuator->valuate($plan ?? $this->plan, $price, new \DateTimeImmutable('2026-12-04'));
+    }
+
+    private function addPlan(string $symbol): TradingPlan
+    {
+        $vehicle = (new Instrument())->setSymbol($symbol)->setName($symbol)->setType(InstrumentType::ETF);
+        $plan = (new TradingPlan())->setVehicle($vehicle)->setPositionSize('750.00');
+        $this->portfolio->addTradingPlan($plan);
+        $this->entityManager->persist($vehicle);
+        $this->entityManager->persist($plan);
+
+        return $plan;
+    }
+
+    private function addCycle(TradingPlan $plan): Cycle
+    {
+        $cycle = (new Cycle())->setTradingPlan($plan)->setEntrypoint('7896')->setReferenceHigh('8400');
+        $this->entityManager->persist($cycle);
+
+        return $cycle;
+    }
+
+    private function addLine(int $quantity, bool $isCore = false, LineStatus $status = LineStatus::RUNNING): Line
+    {
+        $line = (new Line())
+            ->setCycle($this->cycle)
+            ->setRank(++$this->rank)
+            ->setUnderlyingBuyLimit('7896')
+            ->setQuantity($quantity)
+            ->setIsCore($isCore)
+            ->setStatus($status);
+        $this->entityManager->persist($line);
+
+        return $line;
+    }
+
+    private function execute(Line $line, ExecutionSide $side, int $quantity, float $price, string $date, string $fees = '0.00'): void
+    {
+        $execution = (new Execution())
+            ->setLine($line)
+            ->setSide($side)
+            ->setQuantity($quantity)
+            ->setPrice(number_format($price, 4, '.', ''))
+            ->setTradeDate(new \DateTimeImmutable($date))
+            ->setFees($fees);
+        if (ExecutionSide::SELL === $side) {
+            $execution->setPruBefore('0')->setRealizedPnl('0');
+        }
+
+        $this->entityManager->persist($execution);
+    }
+
+    private function move(CashMovementType $type, string $amount, string $date): void
+    {
+        $this->entityManager->persist(
+            (new CashMovement())->setPortfolio($this->portfolio)->setType($type)->setAmount($amount)->setValueDate(new \DateTimeImmutable($date)),
+        );
+    }
+}

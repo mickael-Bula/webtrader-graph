@@ -118,6 +118,25 @@ class QuoteRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne la dernière clôture connue à une date, incluse.
+     */
+    public function findLastClose(Instrument $instrument, \DateTimeImmutable $date): ?float
+    {
+        $rows = $this->createQueryBuilder('quote')
+            ->select('quote.close')
+            ->where('quote.instrument = :instrument')
+            ->andWhere('quote.tradingDate <= :date')
+            ->setParameter('instrument', $instrument)
+            ->setParameter('date', $date, Types::DATE_IMMUTABLE)
+            ->orderBy('quote.tradingDate', 'DESC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getArrayResult();
+
+        return [] === $rows ? null : (float) $rows[0]['close'];
+    }
+
+    /**
      * Retourne tout l'historique d'un instrument, au format attendu par le graphique, du plus ancien au plus récent.
      *
      * @return list<array{time: string, open: float, high: float, low: float, close: float, volume: int}>
