@@ -40,4 +40,12 @@ final readonly class PlanValuation
         public float $unrealizedPnl,
     ) {
     }
+
+    /**
+     * Indique si le CORE n'a pas encore atteint la part du plan qui lui est réservée (%).
+     */
+    public function isCoreBelow(float $targetPercent): bool
+    {
+        return $this->coreValue < $this->base * $targetPercent / 100;
+    }
 }

@@ -70,9 +70,9 @@ final readonly class CycleOpener
      */
     private function isCoreIncomplete(TradingPlan $plan, MarketDay $marketDay): bool
     {
-        $valuation = $this->planValuator->valuate($plan, (float) $marketDay->vehicle->close, $marketDay->date);
-
-        return $valuation->coreValue < $valuation->base * (float) $plan->getCoreTargetPercent() / 100;
+        return $this->planValuator
+            ->valuate($plan, (float) $marketDay->vehicle->close, $marketDay->date)
+            ->isCoreBelow((float) $plan->getCoreTargetPercent());
     }
 
     private function createLine(TradingPlan $plan, MarketDay $marketDay, int $rank, float $threshold): Line

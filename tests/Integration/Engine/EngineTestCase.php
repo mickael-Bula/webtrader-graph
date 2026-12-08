@@ -43,9 +43,9 @@ abstract class EngineTestCase extends KernelTestCase
     }
 
     /**
-     * Séance dont seuls comptent les clôtures et le plus haut du sous-jacent.
+     * Les cours non précisés sont égaux à la clôture.
      */
-    protected function marketDay(float $underlyingClose = 8000, float $vehicleClose = 22, ?float $underlyingHigh = null, string $date = '2026-12-04'): MarketDay
+    protected function marketDay(float $underlyingClose = 8000, float $vehicleClose = 22, ?float $underlyingHigh = null, string $date = '2026-12-04', ?float $vehicleOpen = null, ?float $vehicleHigh = null, ?float $vehicleLow = null): MarketDay
     {
         $date = new \DateTimeImmutable($date);
         $underlyingHigh ??= $underlyingClose;
@@ -53,7 +53,7 @@ abstract class EngineTestCase extends KernelTestCase
         return new MarketDay(
             $date,
             new QuoteData($date, $underlyingClose, $underlyingHigh, $underlyingClose, $underlyingClose),
-            new QuoteData($date, $vehicleClose, $vehicleClose, $vehicleClose, $vehicleClose),
+            new QuoteData($date, $vehicleOpen ?? $vehicleClose, $vehicleHigh ?? $vehicleClose, $vehicleLow ?? $vehicleClose, $vehicleClose),
         );
     }
 
