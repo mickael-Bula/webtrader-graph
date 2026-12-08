@@ -27,7 +27,7 @@ services:
 when@test:
     services:
         # Pas encore utilisé par l'application : sans cela, Symfony le retire et les tests n'y ont pas accès.
-        # À supprimer quand le moteur l'utilisera (étape 6.8).
-        App\Strategy\Sale\SalesStrategySelector:
+        # À supprimer quand une commande lancera le moteur (étape 6.9).
+        App\Engine\DailyStrategyEngine:
             autowire: true
             public: true
