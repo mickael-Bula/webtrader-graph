@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Engine;
+
+use App\Entity\Cycle;
+use App\Entity\Line;
+use App\Entity\TradingPlan;
+use App\Enum\LogAction;
+use App\Enum\LogContext;
+use App\MarketData\MarketDay;
+use App\Repository\LineRepository;
+use App\Service\TradeLogger;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+
+/**
+ * Recalcule après la clôture les ordres d'achat en attente, à modifier chez le courtier pour la séance suivante.
+ *
+ * Un ordre n'est modifié que si ses seuils viennent de remonter, ou si sa limite a trop dérivé à cause du levier quotidien.
+ */
+final readonly class LimitRefresher
+{
+    /**
+     * @param float $tolerancePercent Écart à partir duquel un ordre est modifié (%)
+     */
+    public function __construct(
+        private LineRepository $lineRepository,
+        private PurchaseOrderCalculator $purchaseOrderCalculator,
+        private TradeLogger $tradeLogger,
+        #[Autowire(param: 'app.order_tolerance_percent')]
+        private float $tolerancePercent,
+    ) {
+    }
+
+    /**
+     * Appeler flush() avant, pour tenir compte des achats et des ventes de la séance, et après, pour enregistrer les ordres.
+     *
+     * @param Cycle|null $raisedCycle Cycle dont les seuils viennent de remonter
+     *
+     * @return list<Line> Lignes dont l'ordre est à modifier
+     */
+    public function refresh(TradingPlan $plan, MarketDay $marketDay, ?Cycle $raisedCycle = null): array
+    {
+        $changedLines = [];
+        foreach ($this->lineRepository->findPendingOrders($plan) as $line) {
+            $order = $this->purchaseOrderCalculator->calculate($plan, (float) $line->getUnderlyingBuyLimit(), $marketDay);
+            $isRaised = null !== $raisedCycle && $line->getCycle() === $raisedCycle;
+            if ($order->limit === $line->getVehicleBuyLimit() || (!$isRaised && !$this->hasDrifted($line, $order))) {
+                continue;
+            }
+
+            $this->change($line, $order, $plan, $marketDay);
+            $changedLines[] = $line;
+        }
+
+        return $changedLines;
+    }
+
+    private function hasDrifted(Line $line, PurchaseOrder $order): bool
+    {
+        $currentLimit = (float) $line->getVehicleBuyLimit();
+        if ($currentLimit <= 0) {
+            return true;
+        }
+
+        // L'arrondi évite qu'une imprécision de calcul fasse manquer un écart exactement égal à la tolérance
+        return round(abs((float) $order->limit / $currentLimit - 1) * 100, 6) >= $this->tolerancePercent;
+    }
+
+    private function change(Line $line, PurchaseOrder $order, TradingPlan $plan, MarketDay $marketDay): void
+    {
+        $formerLimit = $line->getVehicleBuyLimit();
+        $formerQuantity = $line->getInitialQuantity();
+        $line
+            ->setVehicleBuyLimit($order->limit)
+            ->setInitialQuantity($order->quantity);
+
+        $message = sprintf(
+            "Ordre d'achat à modifier : %d %s à %s € (au lieu de %d à %s €)",
+            $order->quantity,
+            $plan->getVehicle()?->getSymbol(),
+            $this->format($order->limit),
+            $formerQuantity,
+            $this->format($formerLimit),
+        );
+        $this->tradeLogger->log(LogAction::TRAILING_ADJUSTMENT, $message, $line, LogContext::WAITING, $marketDay->date, [
+            'rank' => $line->getRank(),
+            'underlyingBuyLimit' => $line->getUnderlyingBuyLimit(),
+            'formerVehicleBuyLimit' => $formerLimit,
+            'vehicleBuyLimit' => $order->limit,
+            'formerQuantity' => $formerQuantity,
+            'quantity' => $order->quantity,
+        ]);
+    }
+
+    private function format(?string $value): string
+    {
+        return number_format((float) $value, 2, ',', ' ');
+    }
+}

@@ -1,0 +1,117 @@
+# Moteur de la stratégie
+
+Le moteur applique la stratégie (`docs/STRATEGIE.md`) aux séances importées : il enregistre les achats et les ventes, et indique
+les ordres à saisir chez le courtier. **Il ne passe aucun ordre lui-même.**
+
+## En bref
+
+| Action | Commande |
+|---|---|
+| Importer les nouveaux cours, puis appliquer la stratégie | `php bin/console app:quotes:import && php bin/console app:strategy:run` |
+| Appliquer la stratégie seulement | `php bin/console app:strategy:run` |
+| Lancer l'automatisation dans un terminal | `php bin/console messenger:consume scheduler_default -v` |
+| Voir les prochains lancements automatiques | `php bin/console debug:scheduler` |
+| Tester le moteur | `bin/phpunit tests/Integration/Engine` |
+
+À lancer chaque soir de bourse, ou à [automatiser](#automatisation), **après 18 h 30**, heure à partir de laquelle la séance du jour est importée.
+
+La commande écrit dans la base de développement. Elle peut être relancée sans risque : une séance n'est traitée qu'une fois.
+En revanche, **une séance traitée ne peut pas être annulée**.
+
+## Utilisation
+
+La commande affiche les séances traitées et ce qui a changé :
+
+```
+Plan 1 (LVC.PA) : 1 séance traitée (08/12/2026)
+  08/12/2026  Achat de 39 LVC.PA à 19,36 €
+  08/12/2026  Ordre d'achat à saisir : 44 LVC.PA à 17,12 €
+```
+
+| Message | À faire chez le courtier, pour la séance suivante |
+|---|---|
+| `Ordre d'achat à saisir` | Saisir l'ordre |
+| `Ordre d'achat à modifier` | Modifier l'ordre existant |
+| `Ordre d'achat à annuler` | Annuler l'ordre |
+| `Achat` | Saisir l'ordre de vente à la cible, sauf pour une ligne CORE |
+| `Achat impossible` | Rien : la trésorerie est insuffisante, l'ordre reste en attente |
+
+- **Séances manquées :** elles sont toutes traitées au lancement suivant, dans l'ordre.
+- **Plusieurs plans :** si l'un échoue, les suivants sont quand même traités. La commande renvoie alors un code d'erreur.
+
+## Automatisation
+
+`src/Schedule.php` planifie l'import à 18 h 40 et la stratégie à 18 h 45, du lundi au vendredi, à l'heure de Paris. Un second
+passage, à 21 h 40 et 21 h 45, rattrape un éventuel échec de Yahoo.
+
+Un processus doit tourner en permanence. S'il était arrêté à l'heure prévue, le dernier passage manqué a lieu à son redémarrage.
+
+### Installer le service
+
+Sous WSL, systemd peut le démarrer à l'ouverture d'une session. Créer `~/.config/systemd/user/webtrader.service` :
+
+```ini
+[Unit]
+Description=Automatisation de WebTrader
+
+[Service]
+WorkingDirectory=%h/projects/webtrader-graph
+Environment=XDEBUG_MODE=off
+ExecStart=/usr/bin/php bin/console messenger:consume scheduler_default --time-limit=3600 -v
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+```
+
+Puis l'activer :
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now webtrader
+```
+
+Le service redémarre toutes les heures, pour libérer la mémoire et prendre en compte les modifications du code.
+
+| Action | Commande |
+|---|---|
+| Vérifier qu'il tourne | `systemctl --user status webtrader` |
+| Consulter ses messages | `journalctl --user -u webtrader -n 50` |
+| Le redémarrer, après une modification du code | `systemctl --user restart webtrader` |
+| L'arrêter et le désactiver | `systemctl --user disable --now webtrader` |
+
+**Windows arrête WSL quand plus rien ne l'utilise**, par exemple une fois tous les terminaux fermés. Le rattrapage a lieu à la
+prochaine ouverture.
+
+## Déroulement d'une séance
+
+| Étape | Classe (`src/Engine/`) |
+|---|---|
+| 1. Vendre les lignes qui ont atteint leur cible | `SaleProcessor` |
+| 2. Acheter les lignes qui ont atteint leur limite, et ouvrir le cycle suivant | `PurchaseProcessor`, `CycleOpener` |
+| 3. Clôturer les cycles terminés | `CycleCloser` |
+| 4. Remonter les seuils si le CAC atteint un nouveau plus haut | `TrailingProcessor` |
+| 5. Recalculer les ordres en attente | `LimitRefresher` |
+| 6. Enregistrer la valeur du plan et du portefeuille | `SnapshotRecorder` (dans `src/Service/`) |
+
+Chaque séance est traitée en une seule transaction par `DailyStrategyEngine` : en cas d'erreur, rien n'est enregistré, et elle
+sera reprise au lancement suivant.
+
+## En cas de problème
+
+| Message | Cause probable | Solution |
+|---|---|---|
+| `Aucun plan actif` | Portefeuille non configuré | Remplir la page Configuration |
+| `aucune nouvelle séance` | Cours non importés, ou séance non terminée | Lancer `app:quotes:import`, après 18 h 30 |
+| `Le plan n'a pas de date de départ` | Plan créé sans passer par la page Configuration | Enregistrer la configuration |
+| `Une ligne de … € ne permet pas d'acheter une part` | Montant d'une ligne trop faible pour le cours du LVC | Augmenter le montant dans la configuration, si aucun achat n'a eu lieu |
+| `Les lignes du plan détiennent … parts, mais ses achats et ses ventes en donnent …` | Données modifiées à la main en base | Corriger les lignes ou les opérations |
+| Rien ne se lance automatiquement | Service arrêté | `systemctl --user status webtrader` |
+| Échec d'un lancement automatique | Yahoo ou la base indisponible | `php bin/console messenger:failed:show`, puis relancer la commande à la main |
+
+Consulter le journal :
+
+```bash
+php bin/console dbal:run-sql "SELECT market_date, action, message FROM log_entry ORDER BY id DESC LIMIT 20"
+```

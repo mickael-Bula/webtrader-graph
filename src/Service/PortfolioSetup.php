@@ -4,17 +4,21 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Engine\CycleOpener;
 use App\Entity\Instrument;
 use App\Entity\Portfolio;
 use App\Entity\TradingPlan;
 use App\Entity\User;
+use App\Enum\LogAction;
+use App\Enum\LogContext;
+use App\Enum\LogOrigin;
 use App\MarketData\MarketDay;
 use App\Repository\QuoteRepository;
 use App\Strategy\GridCalculator;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Crée le portefeuille d'un utilisateur et le plan qui applique la stratégie à un véhicule.
+ * Crée le portefeuille d'un utilisateur, le plan qui applique la stratégie à un véhicule et son premier cycle d'achat.
  */
 final readonly class PortfolioSetup
 {
@@ -23,6 +27,8 @@ final readonly class PortfolioSetup
     public function __construct(
         private QuoteRepository $quoteRepository,
         private GridCalculator $gridCalculator,
+        private CycleOpener $cycleOpener,
+        private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
     ) {
     }
@@ -40,7 +46,7 @@ final readonly class PortfolioSetup
     }
 
     /**
-     * La stratégie commencera à la séance qui suit la dernière cotation connue.
+     * Les premiers achats pourront avoir lieu à la séance qui suit la dernière cotation connue.
      *
      * @throws \DomainException          si l'utilisateur a déjà un portefeuille, ou si le véhicule n'a pas encore de cotation
      * @throws \InvalidArgumentException si un réglage est refusé
@@ -55,25 +61,27 @@ final readonly class PortfolioSetup
         $portfolio = (new Portfolio())
             ->setName(self::PORTFOLIO_NAME)
             ->addTradingPlan($plan);
-        $this->apply($settings, $portfolio, $plan, $vehicle);
+        $marketDay = $this->apply($settings, $portfolio, $plan, $vehicle);
 
-        $owner->addPortfolio($portfolio);
-        $this->entityManager->persist($portfolio);
-        $this->entityManager->flush();
+        $this->entityManager->wrapInTransaction(function () use ($owner, $portfolio, $plan, $settings, $marketDay): void {
+            $owner->addPortfolio($portfolio);
+            $this->entityManager->persist($portfolio);
+            $this->start($plan, $settings, $marketDay);
+        });
 
         return $portfolio;
     }
 
     /**
-     * Remplace les réglages d'un plan qui n'a pas encore commencé à appliquer la stratégie.
+     * Remplace les réglages d'un plan qui n'a encore rien acheté, ainsi que ses ordres en attente.
      *
-     * @throws \DomainException          si le plan a déjà un cycle d'achat, ou si le véhicule n'a pas encore de cotation
+     * @throws \DomainException          si un achat a déjà eu lieu, ou si le véhicule n'a pas encore de cotation
      * @throws \InvalidArgumentException si un réglage est refusé
      */
     public function update(TradingPlan $plan, PortfolioSettings $settings): void
     {
-        if (!$plan->getCycles()->isEmpty()) {
-            throw new \DomainException('La stratégie a déjà commencé : les réglages ne sont plus modifiables.');
+        if ($plan->hasStarted()) {
+            throw new \DomainException('Un achat a déjà eu lieu : les réglages ne sont plus modifiables.');
         }
 
         $portfolio = $plan->getPortfolio();
@@ -82,11 +90,46 @@ final readonly class PortfolioSetup
             throw new \LogicException('Le plan doit avoir un portefeuille et un véhicule.');
         }
 
-        $this->apply($settings, $portfolio, $plan, $vehicle);
+        $marketDay = $this->apply($settings, $portfolio, $plan, $vehicle);
+
+        $this->entityManager->wrapInTransaction(function () use ($plan, $settings, $marketDay): void {
+            $this->removeCycles($plan, $marketDay);
+            $this->start($plan, $settings, $marketDay);
+        });
+    }
+
+    private function start(TradingPlan $plan, PortfolioSettings $settings, MarketDay $marketDay): void
+    {
+        $this->tradeLogger->log(LogAction::SETUP, 'Configuration enregistrée', $plan, LogContext::PARAM, $marketDay->date, [
+            'capital' => $settings->capital,
+            'positionSize' => $settings->positionSize,
+            'spread' => $settings->spread,
+            'referenceHigh' => $this->referenceHigh($settings, $marketDay),
+        ], LogOrigin::USER);
+
+        // L'ouverture du cycle relit le plan en base
+        $this->entityManager->flush();
+        $this->cycleOpener->open($plan, $this->referenceHigh($settings, $marketDay), $marketDay);
         $this->entityManager->flush();
     }
 
-    private function apply(PortfolioSettings $settings, Portfolio $portfolio, TradingPlan $plan, Instrument $vehicle): void
+    private function removeCycles(TradingPlan $plan, MarketDay $marketDay): void
+    {
+        foreach ($plan->getCycles()->toArray() as $cycle) {
+            foreach ($cycle->getLines() as $line) {
+                $this->entityManager->remove($line);
+            }
+            $plan->removeCycle($cycle);
+            $this->entityManager->remove($cycle);
+
+            $this->tradeLogger->log(LogAction::POSITION_CLEANUP, 'Ordres en attente supprimés par la nouvelle configuration', $plan, LogContext::WAITING, $marketDay->date, origin: LogOrigin::USER);
+        }
+    }
+
+    /**
+     * @return MarketDay Dernière séance, à partir de laquelle la stratégie commence
+     */
+    private function apply(PortfolioSettings $settings, Portfolio $portfolio, TradingPlan $plan, Instrument $vehicle): MarketDay
     {
         if (null === $settings->capital || null === $settings->positionSize || null === $settings->accountType) {
             throw new \InvalidArgumentException('Les réglages sont incomplets.');
@@ -98,8 +141,6 @@ final readonly class PortfolioSetup
             throw new \InvalidArgumentException(implode(' ', $errors));
         }
 
-        $referenceHigh = $this->referenceHigh($settings, $marketDay);
-
         $portfolio
             ->setInitialCapital(number_format($settings->capital, 2, '.', ''))
             ->setAccountType($settings->accountType);
@@ -107,9 +148,9 @@ final readonly class PortfolioSetup
         $plan
             ->setSpread($settings->spread)
             ->setPositionSize(number_format($settings->positionSize, 2, '.', ''))
-            ->setUpperRange(number_format($referenceHigh, 4, '.', ''))
-            ->setBuyLimit(number_format($this->firstThreshold($settings, $referenceHigh), 4, '.', ''))
             ->setLastProcessedDate($marketDay->date);
+
+        return $marketDay;
     }
 
     /**

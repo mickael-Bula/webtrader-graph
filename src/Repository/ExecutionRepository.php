@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\Execution;
+use App\Entity\Portfolio;
+use App\Entity\TradingPlan;
+use App\Enum\ExecutionSide;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -16,5 +19,53 @@ class ExecutionRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Execution::class);
+    }
+
+    /**
+     * Retourne les achats et les ventes d'un plan, par ordre chronologique.
+     *
+     * @return list<array{side: ExecutionSide, quantity: int, price: float, fees: float}>
+     */
+    public function findTrades(TradingPlan $plan): array
+    {
+        $rows = $this->createQueryBuilder('execution')
+            ->select('execution.side, execution.quantity, execution.price, execution.fees')
+            ->join('execution.line', 'line')
+            ->join('line.cycle', 'cycle')
+            ->where('cycle.tradingPlan = :plan')
+            ->setParameter('plan', $plan)
+            ->orderBy('execution.tradeDate', 'ASC')
+            ->addOrderBy('execution.id', 'ASC')
+            ->getQuery()
+            ->getArrayResult();
+
+        $trades = [];
+        foreach ($rows as $row) {
+            $trades[] = [
+                'side' => $row['side'],
+                'quantity' => $row['quantity'],
+                'price' => (float) $row['price'],
+                'fees' => (float) $row['fees'],
+            ];
+        }
+
+        return $trades;
+    }
+
+    /**
+     * Retourne l'effet des achats et des ventes sur la trésorerie : ventes − achats − frais (€).
+     */
+    public function sumCashFlows(Portfolio $portfolio): float
+    {
+        return (float) $this->createQueryBuilder('execution')
+            ->select('SUM(CASE WHEN execution.side = :buy THEN -execution.quantity * execution.price ELSE execution.quantity * execution.price END - execution.fees)')
+            ->join('execution.line', 'line')
+            ->join('line.cycle', 'cycle')
+            ->join('cycle.tradingPlan', 'plan')
+            ->where('plan.portfolio = :portfolio')
+            ->setParameter('portfolio', $portfolio)
+            ->setParameter('buy', ExecutionSide::BUY)
+            ->getQuery()
+            ->getSingleScalarResult();
     }
 }

@@ -88,6 +88,7 @@ Le sous-jacent (CAC, Nasdaq...) fixe les seuils d'achat. Chaque seuil est conver
 Par exemple, avec un CAC à 8 000, un LVC à 22 € et un seuil à 7 520 (-6 %), la limite est de 22 x (1 - 2 x 6 %) = 19,36 €.
 
 L'achat a lieu quand le véhicule atteint sa limite, à ce prix ou à l'ouverture si elle est plus basse.
+Si la trésorerie est insuffisante, l'achat n'a pas lieu et l'ordre reste en attente.
 
 Les limites sont recalculées après chaque clôture. Un ordre en attente est à modifier, pour la séance suivante, dans deux cas :
 - le sous-jacent a atteint un nouveau plus haut, ce qui remonte les seuils ;
@@ -107,6 +108,10 @@ Chaque *trade* étant lié à un plus haut particulier,
 et chaque entrée dans un *trade* se caractérisant par la définition d'un nouveau plus haut avec ses lignes, 
 plusieurs *trades* peuvent coexister.
 
+Lorsque la première ligne d'un nouveau cycle est achetée, les ordres encore **en attente** des cycles précédents sont supprimés.
+Comme un cycle en attente suit les hausses, ses niveaux peuvent en effet rejoindre ceux de ces ordres : on évite ainsi de cumuler
+des achats sur des niveaux équivalents. Les lignes déjà achetées sont conservées jusqu'à leur revente.
+
 ## Seuil de revente
 
 Une fois achetée, une ligne suit le cours de son propre véhicule, indépendamment du sous-jacent.
@@ -121,11 +126,25 @@ Les lignes CORE n'ont pas de cible de revente.
 
 ## Revente par phase
 
+La cible de revente est fixée à l'achat, mais **la phase est déterminée au moment de la vente**, d'après l'exposition du jour.
+Une ligne achetée en phase 2 peut ainsi être vendue selon les règles de la phase 3.
+Une ligne de trading dont la cible est atteinte en phase 1 (après un apport, par exemple) est conservée. Elle pourra être vendue plus tard si la cible est atteinte dans une autre phase.
+
 Quatre phases de revente sont possibles en fonction de l'exposition du portefeuille :
 - phase 1 (exposition < 25 %) : pas de revente. Il s'agit de la phase d'investissement CORE.
-- phase 2 (25 % < exposition < 50 %) : la revente vise à récupérer le capital mobilisé. La plus-value reste investie.
+- phase 2 (25 % < exposition < 50 %) : la revente vise à récupérer le capital mobilisé. La plus-value reste investie : les parts non vendues deviennent CORE, quelle que soit la part déjà atteinte par le CORE.
 - phase 3 (50 % < exposition < 75 %) : la revente concerne la quantité de LVC achetés. On récupère donc la plus-value.
 - phase 4 (75 % < exposition) : La revente d'une ligne est identique à la phase 3, au besoin complétée de positions CORE pour ramener l'exposition sous 75 %. 
+
+## Lignes CORE
+
+Les lignes CORE sont conservées à long terme. Le CORE se constitue de deux façons :
+- **à l'achat** : une ligne est CORE si le CORE vaut moins de 25 % du portefeuille. Le choix est fait à l'ouverture du cycle, 
+puis revérifié au moment de l'achat : une ligne prévue CORE devient une ligne de trading si les 25 % sont déjà atteints.
+- **à la vente en phase 2** : les parts non vendues deviennent toujours CORE, même au-delà de 25 %. 
+On ne récupère que le capital, pour continuer à accumuler.
+
+Le CORE n'est vendu qu'en phase 4, ou manuellement.
 
 ## Plus haut local
 

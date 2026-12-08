@@ -17,4 +17,19 @@ class TradingPlanRepository extends ServiceEntityRepository
     {
         parent::__construct($registry, TradingPlan::class);
     }
+
+    /**
+     * @return list<int>
+     */
+    public function findEnabledIds(): array
+    {
+        $rows = $this->createQueryBuilder('plan')
+            ->select('plan.id')
+            ->where('plan.isEnabled = true')
+            ->orderBy('plan.id', 'ASC')
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_column($rows, 'id');
+    }
 }

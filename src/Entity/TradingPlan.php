@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Entity;
 
+use App\Enum\CycleStatus;
 use App\Repository\TradingPlanRepository;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
@@ -316,6 +317,14 @@ class TradingPlan
     }
 
     /**
+     * Indique si un achat a déjà eu lieu : au moins un cycle n'est plus en attente.
+     */
+    public function hasStarted(): bool
+    {
+        return $this->cycles->exists(static fn (int $key, Cycle $cycle): bool => CycleStatus::WAITING !== $cycle->getStatus());
+    }
+
+    /**
      * @return Collection<int, Cycle>
      */
     public function getCycles(): Collection
@@ -329,6 +338,13 @@ class TradingPlan
             $this->cycles->add($cycle);
             $cycle->setTradingPlan($this);
         }
+
+        return $this;
+    }
+
+    public function removeCycle(Cycle $cycle): static
+    {
+        $this->cycles->removeElement($cycle);
 
         return $this;
     }

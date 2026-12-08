@@ -218,4 +218,11 @@ class Cycle
 
         return $this;
     }
+
+    public function removeLine(Line $line): static
+    {
+        $this->lines->removeElement($line);
+
+        return $this;
+    }
 }

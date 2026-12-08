@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Entity;
 
-use App\Enum\Phase;
 use App\Repository\PortfolioSnapshotRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
@@ -12,7 +11,7 @@ use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
- * Valorisation quotidienne d'un portefeuille.
+ * Valorisation quotidienne d'un portefeuille, tous plans confondus.
  */
 #[ORM\Entity(repositoryClass: PortfolioSnapshotRepository::class)]
 #[ORM\Table(name: 'portfolio_snapshot')]
@@ -61,10 +60,6 @@ class PortfolioSnapshot
     #[ORM\Column(type: Types::DECIMAL, precision: 14, scale: 2)]
     #[Assert\NotNull]
     private ?string $coreValue = null;
-
-    #[ORM\Column(type: Types::SMALLINT, enumType: Phase::class)]
-    #[Assert\NotNull]
-    private ?Phase $phase = null;
 
     #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
     private \DateTimeImmutable $createdAt;
@@ -183,18 +178,6 @@ class PortfolioSnapshot
     public function setCoreValue(string $coreValue): static
     {
         $this->coreValue = $coreValue;
-
-        return $this;
-    }
-
-    public function getPhase(): ?Phase
-    {
-        return $this->phase;
-    }
-
-    public function setPhase(Phase $phase): static
-    {
-        $this->phase = $phase;
 
         return $this;
     }

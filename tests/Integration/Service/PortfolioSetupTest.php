@@ -6,15 +6,18 @@ namespace App\Tests\Integration\Service;
 
 use App\Entity\Cycle;
 use App\Entity\Instrument;
+use App\Entity\Line;
+use App\Entity\LogEntry;
 use App\Entity\User;
 use App\Enum\AccountType;
+use App\Enum\CycleStatus;
 use App\Enum\InstrumentType;
+use App\Enum\LogAction;
 use App\MarketData\QuoteData;
 use App\Repository\PortfolioRepository;
 use App\Repository\QuoteRepository;
 use App\Service\PortfolioSettings;
 use App\Service\PortfolioSetup;
-use App\Strategy\GridCalculator;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -37,7 +40,7 @@ final class PortfolioSetupTest extends KernelTestCase
         $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
         $this->quoteRepository = self::getContainer()->get(QuoteRepository::class);
         $this->portfolioRepository = self::getContainer()->get(PortfolioRepository::class);
-        $this->portfolioSetup = new PortfolioSetup($this->quoteRepository, new GridCalculator(), $this->entityManager);
+        $this->portfolioSetup = self::getContainer()->get(PortfolioSetup::class);
 
         $this->user = (new User())->setEmail('trader@example.com')->setPassword('inutilisé');
         $cac = (new Instrument())->setSymbol('^FCHI')->setName('CAC')->setType(InstrumentType::INDEX);
@@ -144,11 +147,59 @@ final class PortfolioSetupTest extends KernelTestCase
         $this->portfolioSetup->create($this->user, $this->lvc, $this->settings());
     }
 
-    public function testRefuseDeModifierUnPlanDontLaStrategieACommence(): void
+    public function testOuvreLePremierCycle(): void
+    {
+        $this->portfolioSetup->create($this->user, $this->lvc, $this->settings());
+
+        $cycle = $this->savedCycle();
+        self::assertSame(CycleStatus::WAITING, $cycle->getStatus());
+        self::assertSame('8400.0000', $cycle->getReferenceHigh());
+        self::assertSame('7896.0000', $cycle->getEntrypoint());
+        self::assertCount(3, $cycle->getLines());
+        self::assertSame([LogAction::SETUP, ...array_fill(0, 3, LogAction::PENDING_ORDER_CREATE)], $this->loggedActions());
+    }
+
+    public function testUneModificationRemplaceLesOrdresEnAttente(): void
+    {
+        $this->portfolioSetup->create($this->user, $this->lvc, $this->settings());
+        $formerCycle = $this->savedCycle();
+        $plan = $formerCycle->getTradingPlan();
+        self::assertNotNull($plan);
+
+        $formerId = $formerCycle->getId();
+        $this->portfolioSetup->update($plan, $this->settings(positionSize: 1500, spread: 1));
+
+        $cycle = $this->savedCycle();
+        self::assertNotSame($formerId, $cycle->getId());
+        self::assertSame('8148.0000', $cycle->getEntrypoint());
+        self::assertSame('8148.0000', $cycle->getTradingPlan()?->getBuyLimit());
+        self::assertSame(3, $this->entityManager->getRepository(Line::class)->count());
+        self::assertContains(LogAction::POSITION_CLEANUP, $this->loggedActions());
+    }
+
+    public function testUneModificationOuvreLeCycleDUnPlanQuiNEnAPas(): void
+    {
+        $this->portfolioSetup->create($this->user, $this->lvc, $this->settings());
+        $cycle = $this->savedCycle();
+        $plan = $cycle->getTradingPlan();
+        self::assertNotNull($plan);
+        foreach ($cycle->getLines() as $line) {
+            $this->entityManager->remove($line);
+        }
+        $plan->removeCycle($cycle);
+        $this->entityManager->remove($cycle);
+        $this->entityManager->flush();
+
+        $this->portfolioSetup->update($plan, $this->settings());
+
+        self::assertCount(3, $this->savedCycle()->getLines());
+    }
+
+    public function testRefuseDeModifierUnPlanQuiADejaAchete(): void
     {
         $plan = $this->portfolioSetup->create($this->user, $this->lvc, $this->settings())->getTradingPlans()->first();
         self::assertNotFalse($plan);
-        $plan->addCycle(new Cycle());
+        $plan->addCycle((new Cycle())->setStatus(CycleStatus::CLOSED));
 
         $this->expectException(\DomainException::class);
 
@@ -184,6 +235,28 @@ final class PortfolioSetupTest extends KernelTestCase
             $properties[] = $violation->getPropertyPath();
         }
         self::assertSame($expected, array_values(array_unique($properties)));
+    }
+
+    /**
+     * Relit en base l'unique cycle.
+     */
+    private function savedCycle(): Cycle
+    {
+        $this->entityManager->clear();
+        $cycles = $this->entityManager->getRepository(Cycle::class)->findAll();
+        self::assertCount(1, $cycles);
+
+        return $cycles[0];
+    }
+
+    /**
+     * @return list<LogAction|null>
+     */
+    private function loggedActions(): array
+    {
+        $entries = $this->entityManager->getRepository(LogEntry::class)->findBy([], ['id' => 'ASC']);
+
+        return array_map(static fn (LogEntry $entry): ?LogAction => $entry->getAction(), $entries);
     }
 
     private function settings(?float $capital = 7500, ?float $positionSize = 750, int $spread = 2, ?float $referenceHigh = null): PortfolioSettings

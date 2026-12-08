@@ -42,6 +42,7 @@ erDiagram
     INSTRUMENT ||--o{ TRADING_PLAN : véhicule
     INSTRUMENT ||--o{ QUOTE_IMPORT : importé
     TRADING_PLAN ||--o{ CYCLE : génère
+    TRADING_PLAN ||--o{ TRADING_PLAN_SNAPSHOT : historise
     CYCLE ||--o{ LINE : "3 lignes + CORE"
     LINE ||--o{ EXECUTION : "achats / ventes"
     LINE |o--o{ LINE : "reliquat CORE"
@@ -65,6 +66,7 @@ erDiagram
 | 10 | `Execution` | `execution` | Exécution d'achat ou de vente (trace fiscale) | *(nouveau)* |
 | 11 | `PortfolioSnapshot` | `portfolio_snapshot` | Valorisation quotidienne | `PortfolioSnapshot` |
 | 12 | `LogEntry` | `log_entry` | Journal métier | `LogEntry` |
+| 13 | `TradingPlanSnapshot` | `trading_plan_snapshot` | Valorisation quotidienne d'un plan | *(nouveau)* |
 
 `Portfolio` et `TradingPlan` sont séparés pour permettre l'usage de plusieurs véhicules dans un même portefeuille,
 prévu par la spec (§ « Utilisation de plusieurs véhicules d'investissement ») : chaque plan dispose d'une fraction
@@ -85,7 +87,7 @@ du portefeuille (`allocation_percent`), sur laquelle les phases sont calculées.
 | `CycleOrigin` | `workflow`, `manual` | `Cycle.origin` |
 | `LineStatus` | `waiting`, `running`, `closed`, `cancelled` | `Line.status` (`cancelled` remplace la suppression physique si on veut garder l'historique) |
 | `ExecutionSide` | `buy`, `sell` | `Execution.side` |
-| `Phase` | `1`, `2`, `3`, `4` (`int` backed) | `Execution.phase`, `PortfolioSnapshot.phase`. À compléter par `label()`, `color()`, `description()` (dans `PortfolioService` de l'ancien projet) |
+| `Phase` | `1`, `2`, `3`, `4` (`int` backed) | `Execution.phase`, `TradingPlanSnapshot.phase`. À compléter par `label()`, `color()`, `description()` (dans `PortfolioService` de l'ancien projet) |
 | `CashMovementType` | `deposit`, `withdrawal` | `CashMovement.type` |
 | `ImportStatus` | `running`, `success`, `partial`, `failed` | `QuoteImport.status` |
 | `LogAction` | `pending_order_create`, `buy`, `sell`, `trailing_adjustment`, `position_cleanup`, `setup` | `LogEntry.action` (repris de l'ancien projet) |
@@ -361,10 +363,11 @@ reçoit une `Execution(sell)` et le reliquat devient une nouvelle `Line` CORE (`
 | `unrealizedPnl` | `string` | `NUMERIC(14,2)` | |
 | `realizedPnlCumulative` | `string` | `NUMERIC(14,2)` | `Σ execution.realized_pnl` jusqu'à cette date |
 | `coreValue` | `string` | `NUMERIC(14,2)` | |
-| `phase` | `Phase` | `SMALLINT` | `CHECK (phase BETWEEN 1 AND 4)` |
 | `createdAt` | `DateTimeImmutable` | `TIMESTAMPTZ` | |
 
 Contrainte : `UNIQUE (portfolio_id, snapshot_date)`, ce qui rend la commande de snapshot idempotente et rejouable (backtest).
+
+La phase n'y figure pas : elle dépend de chaque plan (§ 4.13).
 
 ### 4.12 `LogEntry` — table `log_entry`
 
@@ -387,6 +390,24 @@ Index :
 - `(portfolio_id, created_at)` ;
 - `(action)` ;
 - index GIN sur `payload` : non créé, à ajouter si l'on filtre dessus.
+
+### 4.13 `TradingPlanSnapshot` — table `trading_plan_snapshot`
+
+| Champ | PHP | PostgreSQL | Contraintes / notes |
+|---|---|---|---|
+| `id` | `int` | `INTEGER IDENTITY` | PK |
+| `tradingPlan` | `TradingPlan` | `trading_plan_id INTEGER` | FK, `NOT NULL`, `ON DELETE CASCADE` |
+| `snapshotDate` | `DateTimeImmutable` | `DATE` | `NOT NULL` ; date de cotation valorisée |
+| `allocationPercent` | `string` | `NUMERIC(5,2)` | part du portefeuille allouée au plan ce jour-là |
+| `exposureValue` | `string` | `NUMERIC(14,2)` | |
+| `exposurePercent` | `string` | `NUMERIC(5,2)` | peut dépasser 100 (§ 8.2) |
+| `unrealizedPnl` | `string` | `NUMERIC(14,2)` | |
+| `realizedPnlCumulative` | `string` | `NUMERIC(14,2)` | depuis la création du plan |
+| `coreValue` | `string` | `NUMERIC(14,2)` | |
+| `phase` | `Phase` | `SMALLINT` | `CHECK (phase BETWEEN 1 AND 4)` |
+| `createdAt` | `DateTimeImmutable` | `TIMESTAMPTZ` | |
+
+Contrainte : `UNIQUE (trading_plan_id, snapshot_date)`.
 
 ---
 
@@ -441,6 +462,10 @@ Les lignes CORE sont conservées à long terme. Elles ne sont vendues que dans d
 - **en phase 4**, pour ramener l'exposition du plan sous 75 % : `Execution(sell)` avec `origin = workflow` et `phase = 4` ;
 - **hors stratégie**, par une action manuelle toujours possible : `Execution(sell)` avec `origin = user` et `phase` à `NULL`.
 
+`isCore` est fixé à l'ouverture du cycle, selon que le CORE atteint ou non `coreTargetPercent`, puis revérifié à l'achat : une
+ligne prévue CORE peut devenir une ligne de trading. Le reliquat d'une vente en phase 2 devient toujours CORE, sans tenir compte
+de `coreTargetPercent`. La phase est déterminée au moment de la vente, jamais à l'achat.
+
 Un cycle contenant du CORE est clôturé **dès qu'il n'a plus de ligne de trading en attente ou en cours**. Une ligne `waiting`
 compte comme ligne de trading même si elle est destinée au CORE : sinon, un cycle de phase 1, dont les lignes sont toutes CORE,
 serait clôturé avant d'avoir été acheté.
@@ -467,9 +492,8 @@ Exemple pour une equity de 15 000 €, dont 9 000 € de LVC, lors de l'ajout du
 L'exposition d'un plan peut donc dépasser 100 %. Dans cet exemple, repasser sous 75 % suppose de vendre plus de 3 375 € de LVC,
 et le LQQ ne dispose que de 6 000 € de trésorerie pour une base de 7 500 €.
 
-Évolutions **à implémenter** :
-- ajouter une entité `TradingPlanSnapshot` (exposition, phase, valeur CORE, plus-values et `allocationPercent` du jour), unique par plan et par date. L'allocation doit être historisée, puisqu'elle change à chaque ajout de véhicule ;
-- retirer `phase` de `PortfolioSnapshot`, qui garde les totaux du portefeuille.
+L'exposition, la phase et l'allocation de chaque plan sont historisées chaque jour dans `TradingPlanSnapshot` (§ 4.13), l'allocation
+changeant à chaque ajout de véhicule. `PortfolioSnapshot` garde les totaux du portefeuille.
 
 ### 8.3 Questions ouvertes
 
