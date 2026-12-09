@@ -6,6 +6,7 @@ namespace App\Service\Dashboard;
 
 use App\Entity\Line;
 use App\Entity\TradingPlan;
+use App\Enum\Phase;
 use App\MarketData\MarketDay;
 use App\Service\PlanValuation;
 
@@ -34,6 +35,68 @@ final readonly class Dashboard
     }
 
     /**
+     * Seuils d'exposition qui séparent les phases (%).
+     *
+     * @return list<int>
+     */
+    public function phaseThresholds(): array
+    {
+        return $this->plan->getPhaseThresholds();
+    }
+
+    /**
+     * Seuil d'exposition de la phase suivante (%), ou null en dernière phase.
+     */
+    public function nextThreshold(): ?int
+    {
+        return Phase::FOUR === $this->valuation->phase ? null : $this->phaseThresholds()[$this->valuation->phase->value - 1];
+    }
+
+    /**
+     * Exposition supplémentaire qui ferait passer le plan à la phase suivante (€), ou null en dernière phase.
+     */
+    public function exposureToNextPhase(): ?float
+    {
+        $threshold = $this->nextThreshold();
+
+        return null === $threshold ? null : max(0.0, $this->amountAt($threshold) - $this->valuation->exposureValue);
+    }
+
+    /**
+     * Exposition au-delà du dernier seuil (€), que les ventes de la phase 4 cherchent à alléger ; null avant cette phase.
+     */
+    public function exposureAboveLastThreshold(): ?float
+    {
+        if (Phase::FOUR !== $this->valuation->phase) {
+            return null;
+        }
+        $thresholds = $this->phaseThresholds();
+
+        return $this->valuation->exposureValue - $this->amountAt($thresholds[\count($thresholds) - 1]);
+    }
+
+    /**
+     * Part de la base du plan occupée par le CORE (%).
+     */
+    public function corePercent(): float
+    {
+        return $this->valuation->base > 0 ? $this->valuation->coreValue / $this->valuation->base * 100 : 0.0;
+    }
+
+    public function coreTargetPercent(): float
+    {
+        return (float) $this->plan->getCoreTargetPercent();
+    }
+
+    /**
+     * Indique si les prochains achats iront au CORE.
+     */
+    public function isCoreBelowTarget(): bool
+    {
+        return $this->valuation->isCoreBelow($this->coreTargetPercent());
+    }
+
+    /**
      * Plus-value latente rapportée au coût des parts détenues, au PRU du plan (%).
      */
     public function unrealizedPnlPercent(): ?float
@@ -41,5 +104,10 @@ final readonly class Dashboard
         $cost = $this->valuation->quantity * ($this->valuation->pru ?? 0.0);
 
         return $cost > 0 ? $this->valuation->unrealizedPnl / $cost * 100 : null;
+    }
+
+    private function amountAt(int $thresholdPercent): float
+    {
+        return $this->valuation->base * $thresholdPercent / 100;
     }
 }

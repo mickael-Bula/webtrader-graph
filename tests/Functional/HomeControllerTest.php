@@ -125,14 +125,75 @@ final class HomeControllerTest extends WebTestCase
         return $user;
     }
 
-    private function createPortfolio(): void
+    /**
+     * Exposition de 1 750 € sur 7 790 € : 22,46 %, en phase 1.
+     */
+    public function testAfficheLExpositionEtLaPhase(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextContains('#exposure-card', 'au 04/12/2026');
+        self::assertSelectorTextSame('#exposure-phase', 'Phase 1 · Investissement');
+        self::assertSelectorTextSame('#exposure-rule', 'Pas de vente : les lignes qui atteignent leur cible sont conservées.');
+        self::assertSelectorTextSame('#exposure-value', '22,46 % (1 750,00 € sur 7 790,00 €)');
+        self::assertSelectorTextSame('#exposure-next', "Phase 2 à 25 % : encore 197,50 € d'exposition");
+        self::assertSame('width: 22.46%', $this->client->getCrawler()->filter('#exposure-bar')->attr('style'));
+        // CORE : 1 000 € sur 7 790 €
+        self::assertSelectorTextSame('#core-percent', '12,84 % du plan, pour une cible de 25 %');
+        self::assertSelectorTextSame('#core-next-buys', 'Cible non atteinte : les prochains achats seront des lignes CORE.');
+    }
+
+    /**
+     * Seuils à 5, 10 et 15 % : 1 750 € dépassent de 581,50 € les 1 168,50 € du dernier seuil.
+     */
+    public function testEnPhase4IndiqueLExpositionAAlleger(): void
+    {
+        $this->createPortfolio(phaseThresholds: [5, 10, 15]);
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#exposure-phase', "Phase 4 · Allègement de l'exposition");
+        self::assertSelectorTextSame('#exposure-next', '581,50 € au-delà de 15 %, à alléger par les prochaines ventes');
+    }
+
+    /**
+     * Plan doté de 10 % du portefeuille : 1 750 € pour une base de 779 €.
+     */
+    public function testUneExpositionAuDelaDe100PourcentRemplitLaJauge(): void
+    {
+        $this->createPortfolio(allocationPercent: '10.00');
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#exposure-value', '224,65 % (1 750,00 € sur 779,00 €)');
+        self::assertSame('width: 100%', $this->client->getCrawler()->filter('#exposure-bar')->attr('style'));
+        // CORE : 1 000 € pour une base de 779 €
+        self::assertSelectorTextSame('#core-percent', '128,37 % du plan, pour une cible de 25 %');
+        self::assertSelectorTextSame('#core-next-buys', 'Cible atteinte : les prochains achats seront des lignes de trading.');
+    }
+
+    public function testSansPortefeuilleLaCarteDExpositionEstAbsente(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorNotExists('#exposure-card');
+    }
+
+    /**
+     * @param list<int> $phaseThresholds
+     */
+    private function createPortfolio(array $phaseThresholds = [25, 50, 75], string $allocationPercent = '100.00'): void
     {
         $entityManager = self::getContainer()->get(EntityManagerInterface::class);
         $user = $this->logIn();
 
         $cac = (new Instrument())->setSymbol('^FCHI')->setName('CAC')->setType(InstrumentType::INDEX);
         $lvc = (new Instrument())->setSymbol('LVC.PA')->setName('LVC')->setType(InstrumentType::ETF)->setLeverage('2.00')->setUnderlying($cac);
-        $plan = (new TradingPlan())->setVehicle($lvc)->setPositionSize('750.00')->setLastProcessedDate(new \DateTimeImmutable('2026-12-04'));
+        $plan = (new TradingPlan())->setVehicle($lvc)->setPositionSize('750.00')->setPhaseThresholds($phaseThresholds)->setAllocationPercent($allocationPercent)->setLastProcessedDate(new \DateTimeImmutable('2026-12-04'));
         $portfolio = (new Portfolio())->setName('Portefeuille')->setInitialCapital('7500.00')->setAccountType(AccountType::PEA)->addTradingPlan($plan);
         $user->addPortfolio($portfolio);
         $cycle = (new Cycle())->setEntrypoint('7520')->setReferenceHigh('8000')->setStatus(CycleStatus::RUNNING)->setIsActive(false);
