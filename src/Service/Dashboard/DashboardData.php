@@ -10,6 +10,7 @@ use App\Entity\TradingPlan;
 use App\Entity\User;
 use App\Enum\ExecutionSide;
 use App\Repository\LineRepository;
+use App\Repository\LogEntryRepository;
 use App\Repository\QuoteRepository;
 use App\Service\PlanValuator;
 
@@ -22,6 +23,7 @@ final readonly class DashboardData
         private QuoteRepository $quoteRepository,
         private LineRepository $lineRepository,
         private PlanValuator $planValuator,
+        private LogEntryRepository $logEntryRepository,
     ) {
     }
 
@@ -56,6 +58,7 @@ final readonly class DashboardData
             new CoreSummary($coreLines),
             $tradingLines,
             $this->lineRepository->findPendingOrders($plan),
+            $this->logEntryRepository->findRecentSessions($plan),
         );
     }
 

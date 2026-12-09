@@ -16,8 +16,12 @@ use App\Enum\CycleStatus;
 use App\Enum\ExecutionSide;
 use App\Enum\InstrumentType;
 use App\Enum\LineStatus;
+use App\Enum\LogAction;
+use App\Enum\LogContext;
+use App\Enum\LogOrigin;
 use App\MarketData\QuoteData;
 use App\Repository\QuoteRepository;
+use App\Service\TradeLogger;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -230,10 +234,45 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorNotExists('#strategy-levels');
     }
 
+    public function testAfficheLeJournalParSeance(): void
+    {
+        $plan = $this->createPortfolio();
+        $logger = self::getContainer()->get(TradeLogger::class);
+        $cycle = $plan->getCycles()->first();
+        $line = $cycle instanceof Cycle ? $cycle->getLines()->first() : null;
+        self::assertInstanceOf(Line::class, $line);
+        $logger->log(LogAction::SETUP, 'Configuration enregistrée', $plan, LogContext::PARAM, new \DateTimeImmutable('2026-12-01'), origin: LogOrigin::USER);
+        $logger->log(LogAction::BUY, 'Achat de 40 LVC.PA à 20,00 €', $line, LogContext::RUNNING, new \DateTimeImmutable('2026-12-03'), ['rank' => 1]);
+        $logger->log(LogAction::TRAILING_ADJUSTMENT, 'Nouveau plus haut : 8 000,00', $plan, LogContext::ENTRYPOINT, new \DateTimeImmutable('2026-12-03'));
+        self::getContainer()->get(EntityManagerInterface::class)->flush();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#journal-badge', '03/12');
+        $crawler = $this->client->getCrawler();
+        self::assertSame(['Jeudi 03/12/2026', 'Mardi 01/12/2026'], $crawler->filter('#tab-journal .journal-date')->each(static fn ($cell): string => trim($cell->text())));
+        $rows = $crawler->filter('#tab-journal .journal-entry')->each(static fn ($row): string => trim(preg_replace('/\s+/', ' ', $row->text()) ?? ''));
+        self::assertSame([
+            'Ajustement Nouveau plus haut : 8 000,00',
+            'Achat R1 Achat de 40 LVC.PA à 20,00 €',
+            'Configuration Configuration enregistrée Manuel',
+        ], $rows);
+    }
+
+    public function testUnJournalVideInviteAAttendreLaPremiereSeance(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#journal-badge', '—');
+        self::assertSelectorTextContains('#tab-journal', 'Aucune entrée');
+    }
+
     /**
      * @param list<int> $phaseThresholds
      */
-    private function createPortfolio(array $phaseThresholds = [25, 50, 75], string $allocationPercent = '100.00', bool $withPendingOrder = true): void
+    private function createPortfolio(array $phaseThresholds = [25, 50, 75], string $allocationPercent = '100.00', bool $withPendingOrder = true): TradingPlan
     {
         $entityManager = self::getContainer()->get(EntityManagerInterface::class);
         $user = $this->logIn();
@@ -263,5 +302,7 @@ final class HomeControllerTest extends WebTestCase
         $quoteRepository = self::getContainer()->get(QuoteRepository::class);
         $quoteRepository->upsert($cac, [new QuoteData($date, 8000, 8000, 8000, 8000)]);
         $quoteRepository->upsert($lvc, [new QuoteData($date, 25, 25, 25, 25)]);
+
+        return $plan;
     }
 }

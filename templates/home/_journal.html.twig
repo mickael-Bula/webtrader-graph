@@ -1,0 +1,44 @@
+{% import 'home/_money.html.twig' as money %}
+{# Couleur de chaque action : classes écrites en entier pour que Tailwind les génère #}
+{% set actionClasses = {
+    pending_order_create: 'bg-tv-blue/15 text-tv-blue',
+    buy: 'bg-tv-green/15 text-tv-green',
+    sell: 'bg-tv-red/15 text-tv-red',
+    trailing_adjustment: 'bg-tv-hover text-tv-muted',
+    position_cleanup: 'bg-tv-hover text-tv-muted',
+    setup: 'bg-tv-amber/15 text-tv-amber',
+} %}
+{% set weekdays = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'] %}
+
+<!-- Contenu Onglet 3 : Journal de la stratégie -->
+<div id="tab-journal" class="bottom-tab-content hidden flex-1 overflow-auto p-0">
+    <table class="w-full text-left border-collapse">
+        {% for entry in dashboard.journal %}
+            {% set date = entry.marketDate %}
+            {% if loop.first or date|date('Y-m-d') != dashboard.journal[loop.index0 - 1].marketDate|date('Y-m-d') %}
+                {% if not loop.first %}</tbody>{% endif %}
+                <tbody class="journal-session text-xs">
+                    <tr class="sticky top-0 bg-tv-panel">
+                        <th colspan="3" class="journal-date py-1.5 px-4 text-[11px] font-semibold uppercase tracking-wider text-tv-muted border-b border-tv-border">
+                            {{ weekdays[date|date('w')] }} {{ date|date('d/m/Y') }}
+                        </th>
+                    </tr>
+            {% endif %}
+                    <tr class="journal-entry hover:bg-tv-hover/60 transition-colors border-b border-tv-border/40">
+                        <td class="py-1.5 pl-4 pr-2 w-28">
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold {{ actionClasses[entry.action.value] }}">{{ entry.action.label }}</span>
+                        </td>
+                        <td class="py-1.5 px-2 text-tv-text">
+                            {% if entry.payload.rank is defined and entry.payload.rank is not null %}<span class="mr-1.5 font-semibold text-white">R{{ entry.payload.rank }}</span>{% endif %}
+                            {{ entry.message }}
+                        </td>
+                        <td class="py-1.5 pl-2 pr-4 text-right text-[10px] text-tv-amber">{{ entry.origin.value == 'user' ? 'Manuel' }}</td>
+                    </tr>
+            {% if loop.last %}</tbody>{% endif %}
+        {% else %}
+            <tbody class="text-xs">
+                <tr><td class="py-6 px-4 text-center text-tv-muted">Aucune entrée : le journal se remplit à chaque séance traitée par la stratégie</td></tr>
+            </tbody>
+        {% endfor %}
+    </table>
+</div>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\Dashboard;
 
 use App\Entity\Line;
+use App\Entity\LogEntry;
 use App\Entity\TradingPlan;
 use App\Enum\Phase;
 use App\MarketData\MarketDay;
@@ -18,6 +19,7 @@ final readonly class Dashboard
     /**
      * @param list<HeldLine> $tradingLines  Lignes de trading détenues, des plus récentes aux plus anciennes
      * @param list<Line>     $pendingOrders Ordres d'achat en attente, du seuil le plus haut au plus bas
+     * @param list<LogEntry> $journal       Entrées des dernières séances journalisées, des plus récentes aux plus anciennes
      */
     public function __construct(
         public TradingPlan $plan,
@@ -26,6 +28,7 @@ final readonly class Dashboard
         public CoreSummary $core,
         public array $tradingLines,
         public array $pendingOrders,
+        public array $journal = [],
     ) {
     }
 

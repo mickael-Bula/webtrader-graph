@@ -96,15 +96,20 @@ function bindUIEvents(signal) {
         fitChart();
     });
 
-    // 5. Onglets du panneau inférieur (Positions / Ordres / Alertes)
+    // 5. Onglets du panneau inférieur (Positions / Ordres / Journal / Alertes)
     document.querySelectorAll('.bottom-tab-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             const targetTab = e.currentTarget.getAttribute('data-tab');
 
+            // Seules les classes d'état changent : les autres (dont whitespace-nowrap) restent celles du template
             document.querySelectorAll('.bottom-tab-btn').forEach(b => {
-                b.className = 'bottom-tab-btn px-3 py-2.5 text-xs font-semibold text-tv-muted hover:text-white border-b-2 border-transparent transition-colors flex items-center gap-2';
+                const isActive = b === e.currentTarget;
+                b.classList.toggle('text-white', isActive);
+                b.classList.toggle('border-tv-blue', isActive);
+                b.classList.toggle('text-tv-muted', !isActive);
+                b.classList.toggle('hover:text-white', !isActive);
+                b.classList.toggle('border-transparent', !isActive);
             });
-            e.currentTarget.className = 'bottom-tab-btn px-3 py-2.5 text-xs font-semibold text-white border-b-2 border-tv-blue transition-colors flex items-center gap-2';
 
             document.querySelectorAll('.bottom-tab-content').forEach(c => c.classList.add('hidden'));
             document.getElementById(`tab-${targetTab}`).classList.remove('hidden');
