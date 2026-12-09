@@ -1,0 +1,34 @@
+{% import 'home/_money.html.twig' as money %}
+
+<!-- Contenu Onglet 2 : Ordres d'achat en attente -->
+<div id="tab-orders" class="bottom-tab-content hidden flex-1 overflow-auto p-0">
+    <table class="w-full text-left border-collapse">
+        <thead>
+            <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border bg-tv-panel sticky top-0">
+                <th class="py-2 px-4 font-medium">Ligne</th>
+                <th class="py-2 px-3 font-medium text-right" title="Plus haut du CAC à partir duquel les seuils du cycle sont calculés">Plus haut du cycle</th>
+                <th class="py-2 px-3 font-medium text-right">Seuil CAC</th>
+                <th class="py-2 px-3 font-medium text-right">Limite LVC</th>
+                <th class="py-2 px-3 font-medium text-right">Qté</th>
+                <th class="py-2 px-4 font-medium text-right">Montant</th>
+            </tr>
+        </thead>
+        <tbody id="orders-tbody" class="divide-y divide-tv-border/60 text-xs tabular-nums">
+            {% for line in dashboard.pendingOrders %}
+                <tr class="hover:bg-tv-hover/60 transition-colors">
+                    <td class="py-2 px-4">
+                        <span class="font-bold text-white">Rang {{ line.rank }}</span>
+                        <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold {{ line.core ? 'bg-tv-blue/15 text-tv-blue' : 'bg-tv-hover text-tv-muted' }}">{{ line.core ? 'CORE' : 'Trading' }}</span>
+                    </td>
+                    <td class="py-2 px-3 text-right text-tv-muted">{{ money.amount(line.cycle.referenceHigh, null) }}</td>
+                    <td class="py-2 px-3 text-right text-tv-text">{{ money.amount(line.underlyingBuyLimit, null) }}</td>
+                    <td class="py-2 px-3 text-right font-semibold text-white">{{ money.amount(line.vehicleBuyLimit) }}</td>
+                    <td class="py-2 px-3 text-right text-tv-text">{{ line.initialQuantity }}</td>
+                    <td class="py-2 px-4 text-right text-tv-muted">{{ money.amount(line.initialQuantity * line.vehicleBuyLimit) }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="6" class="py-6 px-4 text-center text-tv-muted">Aucun ordre en attente</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

@@ -4,7 +4,20 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
+use App\Entity\Cycle;
+use App\Entity\Execution;
+use App\Entity\Instrument;
+use App\Entity\Line;
+use App\Entity\Portfolio;
+use App\Entity\TradingPlan;
 use App\Entity\User;
+use App\Enum\AccountType;
+use App\Enum\CycleStatus;
+use App\Enum\ExecutionSide;
+use App\Enum\InstrumentType;
+use App\Enum\LineStatus;
+use App\MarketData\QuoteData;
+use App\Repository\QuoteRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -44,13 +57,62 @@ final class HomeControllerTest extends WebTestCase
 
         self::assertSelectorExists('header #asset-selector', "L'en-tête est absent.");
         self::assertSelectorExists('main #tv-chart-container', 'Le graphique est absent.');
-        self::assertSelectorExists('main #positions-tbody', 'Le panneau inférieur est absent.');
+        self::assertSelectorExists('main #tab-positions', 'Le panneau inférieur est absent.');
         self::assertSelectorExists('aside #watchlist-container', 'La watchlist est absente.');
         self::assertSelectorExists('aside #rsi-value', "L'analyse technique est absente.");
         self::assertSelectorExists('aside #sim-entry', 'Le simulateur est absent.');
     }
 
-    private function logIn(): void
+    public function testInviteAConfigurerLePortefeuille(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextContains('#tab-positions', 'Aucun portefeuille');
+        self::assertSelectorExists('#tab-positions a[href="/configuration"]');
+        self::assertSelectorNotExists('#portfolio-summary');
+    }
+
+    /**
+     * Portefeuille de 7 500 € : 40 parts CORE achetées 20 €, 30 parts de trading achetées 22 €, LVC à 25 €.
+     */
+    public function testAfficheLesLignesDuPortefeuille(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#positions-count-badge', '2');
+        self::assertSelectorTextContains('#portfolio-summary', 'Portefeuille au 04/12/2026 : 7 790,00 €');
+        self::assertSelectorTextContains('#portfolio-summary', 'Trésorerie : 6 040,00 €');
+        self::assertSelectorTextContains('#portfolio-summary', '+/- latente : +290,00 €');
+
+        $core = $this->client->getCrawler()->filter('#core-summary td');
+        self::assertSame(['▸ CORE (1 ligne)', '40', '20,00 €', '25,00 €', '1 000,00 €', '+200,00 € (+25,00 %)', '—'], $core->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSelectorExists('#core-details.hidden');
+        self::assertSelectorTextContains('#core-details', 'Rang 1 · 01/12/2026');
+
+        $trading = $this->client->getCrawler()->filter('#trading-lines td');
+        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+
+        // PRU fiscal : (800 + 660) / 70 = 20,86 €
+        self::assertSelectorTextContains('#plan-total', '20,86 € PRU');
+        self::assertSelectorTextContains('#plan-total', '1 750,00 €');
+    }
+
+    public function testAfficheLesOrdresEnAttente(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#orders-count-badge', '1');
+        $cells = $this->client->getCrawler()->filter('#orders-tbody td');
+        self::assertSame(['Rang 3 CORE', '8 000,00', '7 360,00', '18,48 €', '41', '757,68 €'], $cells->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+    }
+
+    private function logIn(): User
     {
         $user = (new User())->setEmail('trader@example.com')->setPassword('inutilisé');
 
@@ -59,5 +121,37 @@ final class HomeControllerTest extends WebTestCase
         $entityManager->flush();
 
         $this->client->loginUser($user);
+
+        return $user;
+    }
+
+    private function createPortfolio(): void
+    {
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        $user = $this->logIn();
+
+        $cac = (new Instrument())->setSymbol('^FCHI')->setName('CAC')->setType(InstrumentType::INDEX);
+        $lvc = (new Instrument())->setSymbol('LVC.PA')->setName('LVC')->setType(InstrumentType::ETF)->setLeverage('2.00')->setUnderlying($cac);
+        $plan = (new TradingPlan())->setVehicle($lvc)->setPositionSize('750.00')->setLastProcessedDate(new \DateTimeImmutable('2026-12-04'));
+        $portfolio = (new Portfolio())->setName('Portefeuille')->setInitialCapital('7500.00')->setAccountType(AccountType::PEA)->addTradingPlan($plan);
+        $user->addPortfolio($portfolio);
+        $cycle = (new Cycle())->setEntrypoint('7520')->setReferenceHigh('8000')->setStatus(CycleStatus::RUNNING)->setIsActive(false);
+        $plan->addCycle($cycle);
+        foreach ([[1, 40, '20', '2026-12-01', true], [2, 30, '22', '2026-12-02', false]] as [$rank, $quantity, $price, $date, $isCore]) {
+            $line = (new Line())->setRank($rank)->setUnderlyingBuyLimit('7520')->setStatus(LineStatus::RUNNING)->setIsCore($isCore)
+                ->setInitialQuantity($quantity)->setQuantity($quantity)->setVehicleSellTarget($isCore ? null : '26.4000');
+            $line->addExecution((new Execution())->setSide(ExecutionSide::BUY)->setQuantity($quantity)->setPrice($price)->setTradeDate(new \DateTimeImmutable($date)));
+            $cycle->addLine($line);
+        }
+        $cycle->addLine((new Line())->setRank(3)->setIsCore(true)->setUnderlyingBuyLimit('7360')->setVehicleBuyLimit('18.4800')->setInitialQuantity(41));
+        foreach ([$cac, $lvc, $portfolio, $plan, $cycle] as $entity) {
+            $entityManager->persist($entity);
+        }
+        $entityManager->flush();
+
+        $date = new \DateTimeImmutable('2026-12-04');
+        $quoteRepository = self::getContainer()->get(QuoteRepository::class);
+        $quoteRepository->upsert($cac, [new QuoteData($date, 8000, 8000, 8000, 8000)]);
+        $quoteRepository->upsert($lvc, [new QuoteData($date, 25, 25, 25, 25)]);
     }
 }

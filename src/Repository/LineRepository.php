@@ -119,4 +119,27 @@ class LineRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult());
     }
+
+    /**
+     * Retourne les lignes détenues par un plan, avec leur achat, des plus récentes aux plus anciennes.
+     *
+     * @return list<Line>
+     */
+    public function findHeld(TradingPlan $plan): array
+    {
+        return array_values($this->createQueryBuilder('line')
+            ->addSelect('cycle', 'execution', 'parent', 'parentExecution')
+            ->join('line.cycle', 'cycle')
+            ->leftJoin('line.executions', 'execution')
+            ->leftJoin('line.parentLine', 'parent')
+            ->leftJoin('parent.executions', 'parentExecution')
+            ->where('cycle.tradingPlan = :plan')
+            ->andWhere('line.status = :running')
+            ->setParameter('plan', $plan)
+            ->setParameter('running', LineStatus::RUNNING)
+            ->orderBy('cycle.id', 'DESC')
+            ->addOrderBy('line.id', 'DESC')
+            ->getQuery()
+            ->getResult());
+    }
 }

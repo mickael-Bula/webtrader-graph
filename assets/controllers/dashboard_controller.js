@@ -2,7 +2,7 @@ import { Controller } from '@hotwired/stimulus';
 import { addAlert, renderAlertsList } from '../dashboard/alerts.js';
 import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
-import { renderPositionsTable, renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
+import { renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
 import { calculateRiskReward, initPositionSimulator } from '../dashboard/simulator.js';
 import { ASSETS_CONFIG, resetState, state } from '../dashboard/state.js';
 
@@ -88,7 +88,7 @@ function bindUIEvents(signal) {
         fitChart();
     });
 
-    // 5. Onglets du panneau inférieur (Positions / Alertes)
+    // 5. Onglets du panneau inférieur (Positions / Ordres / Alertes)
     document.querySelectorAll('.bottom-tab-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             const targetTab = e.currentTarget.getAttribute('data-tab');
@@ -103,7 +103,16 @@ function bindUIEvents(signal) {
         });
     });
 
-    // 6. Formulaire d'ajout d'alerte
+    // 6. Détail des lignes CORE, replié par défaut
+    const coreToggle = document.getElementById('core-toggle');
+    coreToggle?.addEventListener('click', () => {
+        const isExpanded = coreToggle.getAttribute('aria-expanded') === 'true';
+        coreToggle.setAttribute('aria-expanded', String(!isExpanded));
+        coreToggle.querySelector('.core-toggle-icon').classList.toggle('rotate-90', !isExpanded);
+        document.getElementById('core-details').classList.toggle('hidden', isExpanded);
+    });
+
+    // 7. Formulaire d'ajout d'alerte
     document.getElementById('add-alert-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const symbol = document.getElementById('alert-symbol').value;
@@ -122,7 +131,7 @@ function bindUIEvents(signal) {
         setTimeout(() => feedback.classList.add('hidden'), 2200);
     });
 
-    // 7. Écouteurs du simulateur de position (Entrée, SL, TP)
+    // 8. Écouteurs du simulateur de position (Entrée, SL, TP)
     ['sim-entry', 'sim-sl', 'sim-tp'].forEach(id => {
         document.getElementById(id).addEventListener('input', calculateRiskReward);
     });
@@ -160,7 +169,6 @@ export default class extends Controller {
         showChartMessage(null);
         renderWatchlist(selectAsset);
         renderActiveChart(true);
-        renderPositionsTable(selectAsset);
         renderAlertsList();
         bindUIEvents(signal);
     }

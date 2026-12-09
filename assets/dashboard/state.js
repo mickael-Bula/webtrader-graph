@@ -18,11 +18,6 @@ export const ASSETS_CONFIG = {
     }
 };
 
-/**
- * Lignes du portefeuille : vide en attendant le moteur de la stratégie
- */
-export const PORTFOLIO_POSITIONS = [];
-
 // État global de l'application
 export const state = {};
 

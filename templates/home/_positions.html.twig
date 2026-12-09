@@ -1,0 +1,77 @@
+{% import 'home/_money.html.twig' as money %}
+{% set core = dashboard.core %}
+{% set valuation = dashboard.valuation %}
+{% set close = dashboard.marketDay.vehicle.close %}
+
+<!-- Contenu Onglet 1 : Positions en cours -->
+<div id="tab-positions" class="bottom-tab-content flex-1 overflow-auto p-0">
+    <table class="w-full text-left border-collapse">
+        <thead>
+            <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border bg-tv-panel sticky top-0">
+                <th class="py-2 px-4 font-medium">Ligne</th>
+                <th class="py-2 px-3 font-medium text-right">Qté</th>
+                <th class="py-2 px-3 font-medium text-right">Prix d'achat</th>
+                <th class="py-2 px-3 font-medium text-right">Cours</th>
+                <th class="py-2 px-3 font-medium text-right">Valeur</th>
+                <th class="py-2 px-3 font-medium text-right">+/- latente</th>
+                <th class="py-2 px-4 font-medium text-right">Cible</th>
+            </tr>
+        </thead>
+
+        {% if dashboard.heldLineCount == 0 %}
+            <tbody class="text-xs">
+                <tr><td colspan="7" class="py-6 px-4 text-center text-tv-muted">Aucune position en cours</td></tr>
+            </tbody>
+        {% else %}
+            {% if not core.empty %}
+                <!-- Lot CORE : synthèse, puis détail replié -->
+                <tbody id="core-summary" class="text-xs tabular-nums border-b border-tv-border/60">
+                    <tr class="hover:bg-tv-hover/60 transition-colors">
+                        <td class="py-2 px-4">
+                            <button type="button" id="core-toggle" aria-expanded="false" aria-controls="core-details" class="flex items-center gap-1.5 font-bold text-white">
+                                <span class="core-toggle-icon inline-block transition-transform" aria-hidden="true">▸</span>
+                                <span>CORE</span>
+                                <span class="font-normal text-tv-muted">({{ core.lines|length }} ligne{{ core.lines|length > 1 ? 's' }})</span>
+                            </button>
+                        </td>
+                        <td class="py-2 px-3 text-right text-tv-text">{{ core.quantity }}</td>
+                        <td class="py-2 px-3 text-right text-tv-muted" title="Moyenne des prix d'achat des parts CORE détenues">{{ money.amount(core.pru) }}</td>
+                        <td class="py-2 px-3 text-right text-white">{{ money.amount(close) }}</td>
+                        <td class="py-2 px-3 text-right font-semibold text-white">{{ money.amount(core.value) }}</td>
+                        <td class="py-2 px-3 text-right font-semibold {{ money.trend(core.unrealizedPnl) }}">
+                            {{ money.signed(core.unrealizedPnl) }} <span class="text-[10px]">({{ money.signed(core.unrealizedPnlPercent, '%') }})</span>
+                        </td>
+                        <td class="py-2 px-4 text-right text-tv-muted">—</td>
+                    </tr>
+                </tbody>
+                <tbody id="core-details" class="hidden text-[11px] tabular-nums bg-tv-bg/40 divide-y divide-tv-border/40">
+                    {% for held in core.lines %}
+                        {{ include('home/_held_line.html.twig', {held: held, indent: true}) }}
+                    {% endfor %}
+                </tbody>
+            {% endif %}
+
+            <tbody id="trading-lines" class="divide-y divide-tv-border/60 text-xs tabular-nums">
+                {% for held in dashboard.tradingLines %}
+                    {{ include('home/_held_line.html.twig', {held: held, indent: false}) }}
+                {% endfor %}
+            </tbody>
+
+            <!-- Total du plan, au PRU fiscal -->
+            <tfoot id="plan-total" class="text-xs tabular-nums border-t border-tv-border bg-tv-panel">
+                <tr>
+                    <td class="py-2 px-4 font-bold text-white">Total</td>
+                    <td class="py-2 px-3 text-right text-tv-text">{{ valuation.quantity }}</td>
+                    <td class="py-2 px-3 text-right text-tv-muted" title="PRU fiscal : moyenne de tous les achats, que les ventes ne modifient pas">{{ money.amount(valuation.pru) }} <span class="text-[10px]">PRU</span></td>
+                    <td class="py-2 px-3 text-right text-white">{{ money.amount(close) }}</td>
+                    <td class="py-2 px-3 text-right font-semibold text-white">{{ money.amount(valuation.exposureValue) }}</td>
+                    <td class="py-2 px-3 text-right font-semibold {{ money.trend(valuation.unrealizedPnl) }}">
+                        {{ money.signed(valuation.unrealizedPnl) }}
+                        {% if dashboard.unrealizedPnlPercent is not null %}<span class="text-[10px]">({{ money.signed(dashboard.unrealizedPnlPercent, '%') }})</span>{% endif %}
+                    </td>
+                    <td class="py-2 px-4"></td>
+                </tr>
+            </tfoot>
+        {% endif %}
+    </table>
+</div>

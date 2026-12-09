@@ -1,0 +1,13 @@
+{% import 'home/_money.html.twig' as money %}
+{% set line = held.line %}
+<tr class="hover:bg-tv-hover/60 transition-colors">
+    <td class="py-2 {{ indent ? 'pl-9 pr-4 text-tv-text' : 'px-4 font-bold text-white' }}">{{ money.line_label(held) }}</td>
+    <td class="py-2 px-3 text-right text-tv-text">{{ held.quantity }}</td>
+    <td class="py-2 px-3 text-right text-tv-muted">{{ money.amount(held.buyPrice) }}</td>
+    <td class="py-2 px-3 text-right text-white">{{ money.amount(held.close) }}</td>
+    <td class="py-2 px-3 text-right {{ indent ? 'text-tv-text' : 'font-semibold text-white' }}">{{ money.amount(held.value) }}</td>
+    <td class="py-2 px-3 text-right {{ indent ? '' : 'font-semibold' }} {{ money.trend(held.unrealizedPnl) }}">
+        {{ money.signed(held.unrealizedPnl) }} <span class="text-[10px]">({{ money.signed(held.unrealizedPnlPercent, '%') }})</span>
+    </td>
+    <td class="py-2 px-4 text-right text-tv-muted">{{ line.vehicleSellTarget is null ? '—' : money.amount(line.vehicleSellTarget) }}</td>
+</tr>
