@@ -198,6 +198,39 @@ final class HomeControllerTest extends WebTestCase
     }
 
     /**
+     * Ordre R3 en attente (7 360 / 18,48 €), ligne de trading R2 achetée 22 € (seuil de 7 520, cible de 26,40 €).
+     */
+    public function testTransmetLesNiveauxDeLaStrategieAuGraphique(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        $levels = json_decode($this->client->getCrawler()->filter('[data-dashboard-levels-value]')->attr('data-dashboard-levels-value') ?? '', true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($levels);
+        self::assertSame([['price' => 7360, 'title' => 'Achat R3', 'style' => 'trigger']], $levels['pending']['^FCHI']);
+        self::assertSame(['Achat R3', 'PRU'], array_column($levels['pending']['LVC.PA'], 'title'));
+        self::assertSame([['price' => 7520, 'title' => 'Achat R2', 'style' => 'reference']], $levels['held']['^FCHI']);
+        self::assertSame(['Achat R2', 'Cible R2', 'PRU'], array_column($levels['held']['LVC.PA'], 'title'));
+        self::assertEqualsWithDelta(26.4, $levels['held']['LVC.PA'][1]['price'], 1e-9);
+        // PRU fiscal : (800 + 660) / 70
+        self::assertEqualsWithDelta(1460 / 70, $levels['held']['LVC.PA'][2]['price'], 1e-9);
+
+        self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="pending"][checked]');
+        self::assertCount(3, $this->client->getCrawler()->filter('#strategy-levels input[type="radio"]'));
+    }
+
+    public function testSansPortefeuilleAucunNiveauNiSelecteur(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorNotExists('[data-dashboard-levels-value]');
+        self::assertSelectorNotExists('#strategy-levels');
+    }
+
+    /**
      * @param list<int> $phaseThresholds
      */
     private function createPortfolio(array $phaseThresholds = [25, 50, 75], string $allocationPercent = '100.00', bool $withPendingOrder = true): void

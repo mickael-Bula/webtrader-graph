@@ -33,6 +33,8 @@ export function resetState() {
             sma50: true,
             bb: false
         },
+        strategyLevels: 'pending', // 'hidden', 'pending' (ordres en attente), 'held' (positions en cours)
+        levels: {}, // Niveaux de la stratégie, par mode puis par symbole
         dailyCandles: {}, // Historique quotidien de chaque actif
         marketData: {}, // Bougies et indicateurs de chaque actif, dans l'unité de temps sélectionnée
         latestQuotes: {} // Dernier cours et variation de chaque actif

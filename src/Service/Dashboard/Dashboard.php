@@ -35,6 +35,14 @@ final readonly class Dashboard
     }
 
     /**
+     * Niveaux de la stratégie à tracer sur les graphiques.
+     */
+    public function chartLevels(): ChartLevels
+    {
+        return new ChartLevels($this);
+    }
+
+    /**
      * Valeur des titres détenus, tous plans confondus (€).
      */
     public function securitiesValue(): float

@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block body %}
-    <div data-controller="dashboard" data-dashboard-quotes-url-value="{{ path('app_quotes', {symbol: 'SYMBOL'}) }}" class="contents">
+    <div data-controller="dashboard" data-dashboard-quotes-url-value="{{ path('app_quotes', {symbol: 'SYMBOL'}) }}"{% if dashboard %} data-dashboard-levels-value="{{ dashboard.chartLevels|json_encode }}"{% endif %} class="contents">
         {{ include('home/_header.html.twig') }}
 
         <!-- ==================== 2. CORPS PRINCIPAL (GRAPHIQUE + PANNEAU DROIT) ==================== -->

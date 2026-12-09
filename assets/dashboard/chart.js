@@ -15,6 +15,17 @@ let sma50Series = null;
 let bbUpperSeries = null;
 let bbLowerSeries = null;
 
+// Niveaux de la stratégie tracés sur l'actif affiché
+let strategyLines = [];
+let strategyPrices = [];
+
+// Gris pointillé : point de départ ; bleu tirets : niveau déclencheur ; ambre : PRU fiscal
+const LEVEL_STYLES = {
+    reference: { color: '#787B86', lineStyle: LineStyle.Dotted },
+    trigger: { color: '#2962FF', lineStyle: LineStyle.Dashed },
+    pru: { color: '#F59E0B', lineStyle: LineStyle.Solid },
+};
+
 /**
  * Initialisation du graphique TradingView Lightweight Charts
  */
@@ -77,6 +88,7 @@ export function initChart() {
         borderVisible: false,
         wickUpColor: '#089981',
         wickDownColor: '#F23645',
+        autoscaleInfoProvider: includeStrategyLevels,
     });
 
     // 2. Série Histogramme des Volumes (intégrée en bas)
@@ -175,6 +187,8 @@ export function destroyChart() {
     resizeObserver.disconnect();
     chart.remove();
     chart = null;
+    strategyLines = [];
+    strategyPrices = [];
 }
 
 /**
@@ -198,6 +212,8 @@ export function drawChart(fitContent = true) {
     bbUpperSeries.setData(state.indicators.bb ? data.indicators.bbUpper : []);
     bbLowerSeries.setData(state.indicators.bb ? data.indicators.bbLower : []);
 
+    drawStrategyLevels(symbol);
+
     // Visibilité des légendes indicateurs
     document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
     document.getElementById('legend-sma50-wrap').classList.toggle('hidden', !state.indicators.sma50);
@@ -210,6 +226,42 @@ export function drawChart(fitContent = true) {
     // Mise à jour de la légende sur la dernière bougie
     const lastCandle = data.candles[data.candles.length - 1];
     updateOHLCLegend(lastCandle);
+}
+
+/**
+ * Étend l'échelle aux niveaux de la stratégie, pour qu'aucun ne sorte du graphique
+ */
+function includeStrategyLevels(original) {
+    const info = original();
+    if (!info || strategyPrices.length === 0) return info;
+
+    return {
+        ...info,
+        priceRange: {
+            minValue: Math.min(info.priceRange.minValue, ...strategyPrices),
+            maxValue: Math.max(info.priceRange.maxValue, ...strategyPrices),
+        },
+    };
+}
+
+/**
+ * Trace les niveaux de la stratégie du mode choisi, pour l'actif affiché
+ */
+function drawStrategyLevels(symbol) {
+    strategyLines.forEach((line) => candleSeries.removePriceLine(line));
+
+    const levels = state.strategyLevels === 'hidden' ? [] : (state.levels[state.strategyLevels]?.[symbol] ?? []);
+    strategyPrices = levels.map((level) => level.price);
+    strategyLines = levels.map((level) => candleSeries.createPriceLine({
+        price: level.price,
+        title: level.title,
+        lineWidth: 1,
+        axisLabelVisible: true,
+        ...LEVEL_STYLES[level.style],
+    }));
+
+    // Réappliquer l'option force le recalcul de l'échelle, qui ignore sinon le changement de niveaux
+    candleSeries.applyOptions({ autoscaleInfoProvider: includeStrategyLevels });
 }
 
 /**

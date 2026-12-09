@@ -83,6 +83,14 @@ function bindUIEvents(signal) {
     document.getElementById('chk-sma50').addEventListener('change', updateIndicatorState);
     document.getElementById('chk-bb').addEventListener('change', updateIndicatorState);
 
+    // Niveaux de la stratégie : masqués, ordres en attente ou positions en cours
+    document.querySelectorAll('input[name="strategy-levels"]').forEach((radio) => {
+        radio.addEventListener('change', () => {
+            state.strategyLevels = radio.value;
+            renderActiveChart(false);
+        });
+    });
+
     // 4. Bouton Reset Zoom
     document.getElementById('reset-chart-btn').addEventListener('click', () => {
         fitChart();
@@ -142,12 +150,13 @@ function bindUIEvents(signal) {
  * Démarre le dashboard à l'affichage de la page et le nettoie quand Turbo la quitte
  */
 export default class extends Controller {
-    static values = { quotesUrl: String };
+    static values = { quotesUrl: String, levels: Object };
 
     connect() {
         this.abortController = new AbortController();
 
         resetState();
+        state.levels = this.levelsValue;
         initChart();
         this.start(this.abortController.signal);
     }

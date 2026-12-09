@@ -92,6 +92,22 @@
                         <input type="checkbox" id="chk-bb" class="accent-tv-blue w-4 h-4 rounded cursor-pointer">
                     </label>
                 </div>
+
+                {% if dashboard %}
+                    <!-- Niveaux de la stratégie : un seul jeu de lignes à la fois -->
+                    <fieldset id="strategy-levels" class="mt-3 pt-2 border-t border-tv-border">
+                        <legend class="text-[11px] font-semibold uppercase tracking-wider text-tv-muted mb-1.5">Stratégie</legend>
+                        {% for value, label in {hidden: 'Masquée', pending: 'Ordres en attente', held: 'Positions en cours'} %}
+                            <label class="flex items-center justify-between p-1.5 rounded-lg hover:bg-tv-hover cursor-pointer">
+                                <span class="text-xs font-medium text-white">{{ label }}</span>
+                                <input type="radio" name="strategy-levels" value="{{ value }}"{{ value == 'pending' ? ' checked' }} class="accent-tv-blue w-4 h-4 cursor-pointer">
+                            </label>
+                        {% endfor %}
+                        <p class="mt-1.5 px-1.5 text-[10px] leading-snug text-tv-muted">
+                            Pointillés gris : plus haut ou achat · tirets bleus : seuil d'achat ou cible · trait ambre : PRU
+                        </p>
+                    </fieldset>
+                {% endif %}
             </div>
         </div>
 
