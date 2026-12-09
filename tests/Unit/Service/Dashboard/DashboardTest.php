@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Service\Dashboard;
 
+use App\Entity\Line;
 use App\Entity\TradingPlan;
 use App\Enum\Phase;
 use App\MarketData\MarketDay;
@@ -78,7 +79,32 @@ final class DashboardTest extends TestCase
         self::assertSame(0.0, $this->dashboard(exposureValue: 0, phase: Phase::ONE, base: 0)->corePercent());
     }
 
-    private function dashboard(float $exposureValue, Phase $phase, float $coreValue = 0, float $base = 10000, ?TradingPlan $plan = null): Dashboard
+    public function testLeDisponibleDeduitLesOrdresEnAttente(): void
+    {
+        $orders = [
+            (new Line())->setInitialQuantity(35)->setVehicleBuyLimit('21.2500'),
+            (new Line())->setInitialQuantity(37)->setVehicleBuyLimit('20.2400'),
+        ];
+
+        $dashboard = $this->dashboard(exposureValue: 3000, phase: Phase::TWO, pendingOrders: $orders);
+
+        self::assertEqualsWithDelta(3000, $dashboard->securitiesValue(), 1e-9);
+        self::assertEqualsWithDelta(1492.63, $dashboard->pendingOrdersAmount(), 1e-9);
+        self::assertEqualsWithDelta(7000 - 1492.63, $dashboard->availableCash(), 1e-9);
+    }
+
+    public function testSansOrdreToutesLesEspecesSontDisponibles(): void
+    {
+        $dashboard = $this->dashboard(exposureValue: 3000, phase: Phase::TWO);
+
+        self::assertSame(0.0, $dashboard->pendingOrdersAmount());
+        self::assertEqualsWithDelta(7000, $dashboard->availableCash(), 1e-9);
+    }
+
+    /**
+     * @param list<Line> $pendingOrders
+     */
+    private function dashboard(float $exposureValue, Phase $phase, float $coreValue = 0, float $base = 10000, ?TradingPlan $plan = null, array $pendingOrders = []): Dashboard
     {
         $date = new \DateTimeImmutable('2026-12-04');
         $quote = new QuoteData($date, 25, 25, 25, 25);
@@ -97,6 +123,6 @@ final class DashboardTest extends TestCase
             unrealizedPnl: 0,
         );
 
-        return new Dashboard($plan ?? new TradingPlan(), new MarketDay($date, $quote, $quote), $valuation, new CoreSummary([]), [], []);
+        return new Dashboard($plan ?? new TradingPlan(), new MarketDay($date, $quote, $quote), $valuation, new CoreSummary([]), [], $pendingOrders);
     }
 }

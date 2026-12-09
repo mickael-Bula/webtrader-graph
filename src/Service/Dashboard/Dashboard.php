@@ -35,6 +35,33 @@ final readonly class Dashboard
     }
 
     /**
+     * Valeur des titres détenus, tous plans confondus (€).
+     */
+    public function securitiesValue(): float
+    {
+        return $this->valuation->equity - $this->valuation->cash;
+    }
+
+    /**
+     * Montant bloqué par les ordres d'achat en attente (€).
+     */
+    public function pendingOrdersAmount(): float
+    {
+        return array_sum(array_map(
+            static fn (Line $order): float => $order->getInitialQuantity() * (float) $order->getVehicleBuyLimit(),
+            $this->pendingOrders,
+        ));
+    }
+
+    /**
+     * Espèces non bloquées par un ordre en attente (€), comme le « disponible » d'un courtier.
+     */
+    public function availableCash(): float
+    {
+        return $this->valuation->cash - $this->pendingOrdersAmount();
+    }
+
+    /**
      * Seuils d'exposition qui séparent les phases (%).
      *
      * @return list<int>

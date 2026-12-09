@@ -84,8 +84,12 @@ final class HomeControllerTest extends WebTestCase
         $this->client->request('GET', '/');
 
         self::assertSelectorTextSame('#positions-count-badge', '2');
-        self::assertSelectorTextContains('#portfolio-summary', 'Portefeuille au 04/12/2026 : 7 790,00 €');
-        self::assertSelectorTextContains('#portfolio-summary', 'Trésorerie : 6 040,00 €');
+        self::assertSelectorTextContains('#portfolio-summary', 'Compte au 04/12/2026 : 7 790,00 €');
+        self::assertSelectorTextContains('#portfolio-summary', 'Titres : 1 750,00 €');
+        // Espèces de 6 040 €, moins 757,68 € bloqués par l'ordre en attente
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 282,32 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 757,68 € bloqués par 1 ordre en attente', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+        self::assertSelectorExists('#available-cash svg', "L'icône qui invite au survol est absente.");
         self::assertSelectorTextContains('#portfolio-summary', '+/- latente : +290,00 €');
 
         $core = $this->client->getCrawler()->filter('#core-summary td');
@@ -99,6 +103,16 @@ final class HomeControllerTest extends WebTestCase
         // PRU fiscal : (800 + 660) / 70 = 20,86 €
         self::assertSelectorTextContains('#plan-total', '20,86 € PRU');
         self::assertSelectorTextContains('#plan-total', '1 750,00 €');
+    }
+
+    public function testSansOrdreEnAttenteToutesLesEspecesSontDisponibles(): void
+    {
+        $this->createPortfolio(withPendingOrder: false);
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 6 040,00 €');
+        self::assertSame('Espèces : 6 040,00 €', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
     }
 
     public function testAfficheLesOrdresEnAttente(): void
@@ -186,7 +200,7 @@ final class HomeControllerTest extends WebTestCase
     /**
      * @param list<int> $phaseThresholds
      */
-    private function createPortfolio(array $phaseThresholds = [25, 50, 75], string $allocationPercent = '100.00'): void
+    private function createPortfolio(array $phaseThresholds = [25, 50, 75], string $allocationPercent = '100.00', bool $withPendingOrder = true): void
     {
         $entityManager = self::getContainer()->get(EntityManagerInterface::class);
         $user = $this->logIn();
@@ -204,7 +218,9 @@ final class HomeControllerTest extends WebTestCase
             $line->addExecution((new Execution())->setSide(ExecutionSide::BUY)->setQuantity($quantity)->setPrice($price)->setTradeDate(new \DateTimeImmutable($date)));
             $cycle->addLine($line);
         }
-        $cycle->addLine((new Line())->setRank(3)->setIsCore(true)->setUnderlyingBuyLimit('7360')->setVehicleBuyLimit('18.4800')->setInitialQuantity(41));
+        if ($withPendingOrder) {
+            $cycle->addLine((new Line())->setRank(3)->setIsCore(true)->setUnderlyingBuyLimit('7360')->setVehicleBuyLimit('18.4800')->setInitialQuantity(41));
+        }
         foreach ([$cac, $lvc, $portfolio, $plan, $cycle] as $entity) {
             $entityManager->persist($entity);
         }
