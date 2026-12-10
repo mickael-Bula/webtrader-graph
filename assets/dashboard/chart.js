@@ -95,6 +95,9 @@ export function initChart() {
     volumeSeries = chart.addHistogramSeries({
         priceFormat: { type: 'volume' },
         priceScaleId: '', // Échelle séparée superposée
+        // Ni étiquette ni ligne de dernière valeur : elles s'affichaient sur l'échelle des prix (« 0 » sans volume)
+        lastValueVisible: false,
+        priceLineVisible: false,
     });
     volumeSeries.priceScale().applyOptions({
         scaleMargins: {
@@ -105,7 +108,7 @@ export function initChart() {
 
     // 3. Courbe SMA 20
     sma20Series = chart.addLineSeries({
-        color: '#2962FF',
+        color: '#00BCD4',
         lineWidth: 2,
         crosshairMarkerVisible: false,
         priceLineVisible: false,
@@ -114,7 +117,7 @@ export function initChart() {
 
     // 4. Courbe SMA 50
     sma50Series = chart.addLineSeries({
-        color: '#F59E0B',
+        color: '#EC407A',
         lineWidth: 2,
         crosshairMarkerVisible: false,
         priceLineVisible: false,

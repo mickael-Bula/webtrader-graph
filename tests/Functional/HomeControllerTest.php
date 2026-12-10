@@ -93,7 +93,7 @@ final class HomeControllerTest extends WebTestCase
         // Espèces de 6 040 €, moins 757,68 € bloqués par l'ordre en attente
         self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 282,32 €');
         self::assertSame('Espèces : 6 040,00 €, dont 757,68 € bloqués par 1 ordre en attente', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
-        self::assertSelectorExists('#available-cash svg', "L'icône qui invite au survol est absente.");
+        self::assertSelectorExists('#available-cash .decoration-dotted', 'Le soulignement qui invite au survol est absent.');
         self::assertSelectorTextContains('#portfolio-summary', '+/- latente : +290,00 €');
 
         $core = $this->client->getCrawler()->filter('#core-summary td');

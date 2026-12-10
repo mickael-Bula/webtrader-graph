@@ -70,7 +70,7 @@
                 <div class="space-y-2">
                     <label class="flex items-center justify-between p-1.5 rounded-lg hover:bg-tv-hover cursor-pointer">
                         <div class="flex items-center gap-2">
-                            <span class="w-2.5 h-2.5 rounded-full bg-[#2962FF]"></span>
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#00BCD4]"></span>
                             <span class="text-xs font-medium text-white">SMA 20 (Court terme)</span>
                         </div>
                         <input type="checkbox" id="chk-sma20" checked class="accent-tv-blue w-4 h-4 rounded cursor-pointer">
@@ -78,7 +78,7 @@
 
                     <label class="flex items-center justify-between p-1.5 rounded-lg hover:bg-tv-hover cursor-pointer">
                         <div class="flex items-center gap-2">
-                            <span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B]"></span>
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#EC407A]"></span>
                             <span class="text-xs font-medium text-white">SMA 50 (Moyen terme)</span>
                         </div>
                         <input type="checkbox" id="chk-sma50" checked class="accent-tv-blue w-4 h-4 rounded cursor-pointer">
@@ -103,9 +103,12 @@
                                 <input type="radio" name="strategy-levels" value="{{ value }}"{{ value == 'pending' ? ' checked' }} class="accent-tv-blue w-4 h-4 cursor-pointer">
                             </label>
                         {% endfor %}
-                        <p class="mt-1.5 px-1.5 text-[10px] leading-snug text-tv-muted">
-                            Pointillés gris : plus haut ou achat · tirets bleus : seuil d'achat ou cible · trait ambre : PRU
-                        </p>
+                        <!-- Légende : un échantillon de chaque trait -->
+                        <ul id="strategy-legend" class="mt-1.5 px-1.5 space-y-1 text-[10px] text-tv-muted">
+                            <li class="flex items-center gap-2"><span class="w-6 border-t-2 border-dotted border-tv-muted"></span>Plus haut ou achat</li>
+                            <li class="flex items-center gap-2"><span class="w-6 border-t-2 border-dashed border-tv-blue"></span>Seuil d'achat ou cible</li>
+                            <li class="flex items-center gap-2"><span class="w-6 border-t border-tv-amber"></span>PRU</li>
+                        </ul>
                     </fieldset>
                 {% endif %}
             </div>
