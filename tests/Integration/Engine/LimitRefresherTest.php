@@ -9,6 +9,7 @@ use App\Engine\LimitRefresher;
 use App\Engine\PurchaseOrderCalculator;
 use App\Entity\Cycle;
 use App\Entity\Line;
+use App\Entity\LogEntry;
 use App\Enum\CycleOrigin;
 use App\Enum\CycleStatus;
 use App\Enum\LineStatus;
@@ -120,7 +121,7 @@ final class LimitRefresherTest extends EngineTestCase
         self::assertSame([], $this->refresh($this->marketDay(vehicleClose: 20)));
     }
 
-    public function testJournaliseLesOrdresAModifier(): void
+    public function testJournaliseUnOrdreRecalculeQuiNAPasEteSaisi(): void
     {
         $lines = $this->refresh($this->marketDay(vehicleClose: 20, date: '2026-12-07'));
 
@@ -129,11 +130,68 @@ final class LimitRefresherTest extends EngineTestCase
         $entry = $entries[3];
         self::assertSame(LogAction::TRAILING_ADJUSTMENT, $entry->getAction());
         self::assertSame(LogContext::WAITING, $entry->getContext());
-        self::assertSame("Ordre d'achat à modifier : 43 LVC.PA à 17,60 € (au lieu de 39 à 19,36 €)", $entry->getMessage());
+        self::assertSame("Ordre d'achat recalculé, à saisir : 43 LVC.PA à 17,60 € (au lieu de 39 à 19,36 €)", $entry->getMessage());
         self::assertSame('2026-12-07', $entry->getMarketDate()?->format('Y-m-d'));
         self::assertSame($lines[0], $entry->getLine());
         self::assertSame('19.3600', $entry->getPayload()['formerVehicleBuyLimit'] ?? null);
         self::assertSame('17.6000', $entry->getPayload()['vehicleBuyLimit'] ?? null);
+        self::assertFalse($entry->getPayload()['placed'] ?? null);
+    }
+
+    public function testUnOrdreSaisiEstAModifierChezLeCourtier(): void
+    {
+        $this->firstLine()->markPlaced(new \DateTimeImmutable('2027-03-04'));
+
+        $this->refresh($this->marketDay(vehicleClose: 20, date: '2026-12-07'));
+
+        $entry = $this->firstLineEntry();
+        self::assertSame("Ordre d'achat à modifier chez le courtier : 43 LVC.PA à 17,60 € (saisi : 39 à 19,36 €)", $entry->getMessage());
+        self::assertTrue($entry->getPayload()['placed'] ?? null);
+    }
+
+    public function testUnOrdreSaisiPuisExpireEstASaisirDeNouveau(): void
+    {
+        // Valable jusqu'au 4 décembre : le courtier l'a supprimé avant la séance du 7
+        $this->firstLine()->markPlaced(new \DateTimeImmutable('2026-12-04'));
+
+        $this->refresh($this->marketDay(vehicleClose: 20, date: '2026-12-07'));
+
+        self::assertSame("Ordre d'achat recalculé, à saisir : 43 LVC.PA à 17,60 € (au lieu de 39 à 19,36 €)", $this->firstLineEntry()->getMessage());
+    }
+
+    /**
+     * Le LVC baisse à 20 €, puis revient à 22 € : l'ordre recalculé retrouve les valeurs saisies.
+     */
+    public function testUnOrdreRevenuALOrdreSaisiNEstPlusAModifier(): void
+    {
+        $this->firstLine()->markPlaced(new \DateTimeImmutable('2027-03-04'));
+        $this->refresh($this->marketDay(vehicleClose: 20, date: '2026-12-07'));
+
+        $this->refresh($this->marketDay(vehicleClose: 22, date: '2026-12-08'));
+
+        self::assertSame("Ordre d'achat revenu à l'ordre saisi : 39 LVC.PA à 19,36 €, rien à modifier chez le courtier", $this->firstLineEntry()->getMessage());
+        self::assertFalse($this->firstLine()->differsFromPlacement());
+    }
+
+    private function firstLine(): Line
+    {
+        foreach ($this->cycle->getLines() as $line) {
+            if (1 === $line->getRank()) {
+                return $line;
+            }
+        }
+
+        self::fail('La ligne 1 est absente.');
+    }
+
+    /**
+     * Dernière entrée du journal portant sur la ligne 1.
+     */
+    private function firstLineEntry(): LogEntry
+    {
+        $entries = array_values(array_filter($this->logEntries(), fn (LogEntry $entry): bool => $entry->getLine() === $this->firstLine() && LogAction::TRAILING_ADJUSTMENT === $entry->getAction()));
+
+        return $entries[\count($entries) - 1] ?? self::fail("La ligne 1 n'a pas été recalculée.");
     }
 
     /**

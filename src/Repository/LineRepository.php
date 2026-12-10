@@ -75,6 +75,27 @@ class LineRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne les ordres d'un plan dont la saisie chez le courtier a été confirmée : en attente, ou annulés par la
+     * stratégie mais pas encore chez le courtier.
+     *
+     * @return list<Line>
+     */
+    public function findPlacedOrders(TradingPlan $plan): array
+    {
+        return array_values($this->createQueryBuilder('line')
+            ->join('line.cycle', 'cycle')
+            ->where('cycle.tradingPlan = :plan')
+            ->andWhere('line.status IN (:statuses)')
+            ->andWhere('line.placedQuantity IS NOT NULL')
+            ->setParameter('plan', $plan)
+            ->setParameter('statuses', [LineStatus::WAITING, LineStatus::CANCELLED])
+            ->orderBy('line.underlyingBuyLimit', 'DESC')
+            ->addOrderBy('line.id', 'ASC')
+            ->getQuery()
+            ->getResult());
+    }
+
+    /**
      * Retourne les lignes de trading dont la cible de revente a été atteinte pendant la séance, de la plus basse à la plus haute.
      *
      * Les lignes achetées le jour même sont exclues : on ignore si le plus haut de la séance a précédé l'achat.

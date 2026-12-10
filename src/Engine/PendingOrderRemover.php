@@ -14,7 +14,10 @@ use App\Service\TradeLogger;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Supprime les ordres d'achat en attente d'un cycle, à annuler chez le courtier. Les lignes achetées sont conservées.
+ * Retire les ordres d'achat en attente d'un cycle. Les lignes achetées sont conservées.
+ *
+ * Un ordre jamais saisi chez le courtier est supprimé. Un ordre saisi passe au statut annulé : il reste affiché, à
+ * annuler chez le courtier, jusqu'à ce que l'utilisateur le confirme ou que sa validité expire.
  */
 final readonly class PendingOrderRemover
 {
@@ -30,7 +33,7 @@ final readonly class PendingOrderRemover
      *
      * @param string $reason Motif de la suppression, affiché dans le journal
      *
-     * @return int Nombre d'ordres supprimés
+     * @return int Nombre d'ordres retirés, supprimés ou annulés
      */
     public function remove(Cycle $cycle, MarketDay $marketDay, string $reason): int
     {
@@ -40,8 +43,10 @@ final readonly class PendingOrderRemover
                 continue;
             }
 
+            // Un ordre saisi chez le courtier est conservé, annulé, jusqu'à ce que son annulation y soit confirmée
+            $isPlaced = $line->isPlacedOn($marketDay->date);
             $message = sprintf(
-                "Ordre d'achat à annuler : %d %s à %s € (%s)",
+                $isPlaced ? "Ordre d'achat à annuler chez le courtier : %d %s à %s € (%s)" : "Ordre d'achat supprimé : %d %s à %s € (%s)",
                 $line->getInitialQuantity(),
                 $cycle->getTradingPlan()?->getVehicle()?->getSymbol(),
                 number_format((float) $line->getVehicleBuyLimit(), 2, ',', ' '),
@@ -52,7 +57,14 @@ final readonly class PendingOrderRemover
                 'quantity' => $line->getInitialQuantity(),
                 'underlyingBuyLimit' => $line->getUnderlyingBuyLimit(),
                 'vehicleBuyLimit' => $line->getVehicleBuyLimit(),
+                'placed' => $isPlaced,
             ]);
+            ++$count;
+
+            if ($isPlaced) {
+                $line->setStatus(LineStatus::CANCELLED);
+                continue;
+            }
 
             // La base délierait ces entrées elle-même, mais Doctrine échoue si elles sont chargées et pointent vers une ligne disparue
             foreach ($this->logEntryRepository->findBy(['line' => $line]) as $entry) {
@@ -61,7 +73,6 @@ final readonly class PendingOrderRemover
 
             $cycle->removeLine($line);
             $this->entityManager->remove($line);
-            ++$count;
         }
 
         return $count;

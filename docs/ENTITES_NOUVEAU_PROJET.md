@@ -288,7 +288,9 @@ cycle en `running` et inactif, puis persister le nouveau, le tout dans une même
 | `initialQuantity` | `int` | `INTEGER` | défaut `0`, `CHECK (>= 0)` |
 | `quantity` | `int` | `INTEGER` | quantité **encore détenue**, défaut `0`, `CHECK (quantity >= 0)` |
 | `soldQuantity` | `int` | `INTEGER` | défaut `0`, `CHECK (sold_quantity >= 0)` |
-| `expiresAt` | `?DateTimeImmutable` | `DATE` | validité des ordres manuels (3 mois) |
+| `placedVehicleLimit` | `?string` | `NUMERIC(14,4)` | `CHECK (> 0)` ; limite de l'ordre saisi chez le courtier, `NULL` tant que la saisie n'est pas confirmée |
+| `placedQuantity` | `?int` | `INTEGER` | `CHECK (> 0)` ; quantité de l'ordre saisi ; `NULL` en même temps que la limite (`chk_line_placement`) |
+| `expiresAt` | `?DateTimeImmutable` | `DATE` | dernier jour de validité de l'ordre saisi chez le courtier (3 mois proposés), qui le supprime ensuite |
 | `createdAt` / `updatedAt` | `DateTimeImmutable` | `TIMESTAMPTZ` | |
 
 Contraintes :

@@ -93,7 +93,26 @@ prochaine ouverture.
 | 3. Clôturer les cycles terminés | `CycleCloser` |
 | 4. Remonter les seuils si le CAC atteint un nouveau plus haut | `TrailingProcessor` |
 | 5. Recalculer les ordres en attente | `LimitRefresher` |
-| 6. Enregistrer la valeur du plan et du portefeuille | `SnapshotRecorder` (dans `src/Service/`) |
+| 6. Signaler les ordres saisis à renouveler ou expirés | `OrderExpiryWatcher` |
+| 7. Enregistrer la valeur du plan et du portefeuille | `SnapshotRecorder` (dans `src/Service/`) |
+
+## Suivi des ordres chez le courtier
+
+Le moteur ne passe aucun ordre : l'utilisateur confirme dans l'application ceux qu'il a saisis chez le courtier
+(`src/Broker/OrderPlacement.php`). La ligne mémorise alors la limite, la quantité et la date de validité de l'ordre saisi.
+`BrokerOrderStateResolver` compare cet ordre à l'ordre calculé :
+
+| État | Condition |
+|---|---|
+| À saisir | Jamais confirmé |
+| À modifier | Confirmé, mais recalculé depuis (trailing) |
+| À jour | Confirmé, identique au calcul |
+| À renouveler | Confirmé, mais sa validité finit dans moins de `app.order_renewal_notice_months` mois (1) |
+| Expiré | Validité dépassée : le courtier l'a supprimé, il est à saisir de nouveau |
+| À annuler | Purgé par la stratégie alors qu'il était saisi : la ligne reste `cancelled` jusqu'à la confirmation |
+
+La validité proposée à la saisie est de `app.order_validity_months` mois (3). Un ordre jamais saisi est simplement
+supprimé par la purge. Les achats restent déclenchés par le cours, que l'ordre ait été confirmé ou non.
 
 Chaque séance est traitée en une seule transaction par `DailyStrategyEngine` : en cas d'erreur, rien n'est enregistré, et elle
 sera reprise au lancement suivant.

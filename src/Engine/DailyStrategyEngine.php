@@ -25,6 +25,7 @@ final readonly class DailyStrategyEngine
         private CycleOpener $cycleOpener,
         private TrailingProcessor $trailingProcessor,
         private LimitRefresher $limitRefresher,
+        private OrderExpiryWatcher $orderExpiryWatcher,
         private SnapshotRecorder $snapshotRecorder,
         private EntityManagerInterface $entityManager,
     ) {
@@ -74,6 +75,7 @@ final readonly class DailyStrategyEngine
             $this->entityManager->flush();
 
             $this->limitRefresher->refresh($plan, $marketDay, $raisedCycle);
+            $this->orderExpiryWatcher->watch($plan, $marketDay, $this->lastProcessedDate($plan));
             $plan->setLastProcessedDate($marketDay->date);
             $this->entityManager->flush();
 

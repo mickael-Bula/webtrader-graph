@@ -177,6 +177,27 @@ final class PortfolioSetupTest extends KernelTestCase
         self::assertContains(LogAction::POSITION_CLEANUP, $this->loggedActions());
     }
 
+    public function testUneModificationSignaleLesOrdresSaisisAAnnulerChezLeCourtier(): void
+    {
+        $this->portfolioSetup->create($this->user, $this->lvc, $this->settings());
+        $cycle = $this->savedCycle();
+        $plan = $cycle->getTradingPlan();
+        self::assertNotNull($plan);
+        foreach ($cycle->getLines() as $line) {
+            if (1 === $line->getRank()) {
+                $line->markPlaced(new \DateTimeImmutable('2099-12-31'));
+                $placed = sprintf('R1 : %d à %s €', $line->getPlacedQuantity(), number_format((float) $line->getPlacedVehicleLimit(), 2, ',', ' '));
+            }
+        }
+        $this->entityManager->flush();
+        self::assertTrue(isset($placed));
+
+        $this->portfolioSetup->update($plan, $this->settings(positionSize: 1500, spread: 1));
+
+        $cleanup = $this->entityManager->getRepository(LogEntry::class)->findOneBy(['action' => LogAction::POSITION_CLEANUP]);
+        self::assertSame('Ordres en attente supprimés par la nouvelle configuration ; à annuler chez le courtier : '.$placed, $cleanup?->getMessage());
+    }
+
     public function testUneModificationOuvreLeCycleDUnPlanQuiNEnAPas(): void
     {
         $this->portfolioSetup->create($this->user, $this->lvc, $this->settings());

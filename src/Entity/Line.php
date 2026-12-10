@@ -79,7 +79,17 @@ class Line
     #[Assert\PositiveOrZero]
     private int $soldQuantity = 0;
 
-    /** Fin de validité d'un ordre manuel */
+    /** Limite de l'ordre d'achat saisi chez le courtier ; null tant que la saisie n'a pas été confirmée */
+    #[ORM\Column(type: Types::DECIMAL, precision: 14, scale: 4, nullable: true)]
+    #[Assert\Positive]
+    private ?string $placedVehicleLimit = null;
+
+    /** Quantité de l'ordre d'achat saisi chez le courtier */
+    #[ORM\Column(nullable: true)]
+    #[Assert\Positive]
+    private ?int $placedQuantity = null;
+
+    /** Dernier jour de validité de l'ordre saisi chez le courtier, qui le supprime ensuite */
     #[ORM\Column(type: Types::DATE_IMMUTABLE, nullable: true)]
     private ?\DateTimeImmutable $expiresAt = null;
 
@@ -248,6 +258,56 @@ class Line
         $this->soldQuantity = $soldQuantity;
 
         return $this;
+    }
+
+    public function getPlacedVehicleLimit(): ?string
+    {
+        return $this->placedVehicleLimit;
+    }
+
+    public function getPlacedQuantity(): ?int
+    {
+        return $this->placedQuantity;
+    }
+
+    /**
+     * Enregistre l'ordre saisi chez le courtier : la limite et la quantité actuelles, valables jusqu'à une date.
+     */
+    public function markPlaced(\DateTimeImmutable $expiresAt): static
+    {
+        $this->placedVehicleLimit = $this->vehicleBuyLimit;
+        $this->placedQuantity = $this->initialQuantity;
+        $this->expiresAt = $expiresAt;
+
+        return $this;
+    }
+
+    /**
+     * Oublie l'ordre saisi chez le courtier, une fois son annulation confirmée.
+     */
+    public function clearPlacement(): static
+    {
+        $this->placedVehicleLimit = null;
+        $this->placedQuantity = null;
+        $this->expiresAt = null;
+
+        return $this;
+    }
+
+    /**
+     * Indique si un ordre saisi chez le courtier y existe encore à une date, c'est-à-dire s'il n'a pas expiré.
+     */
+    public function isPlacedOn(\DateTimeImmutable $date): bool
+    {
+        return null !== $this->placedQuantity && (null === $this->expiresAt || $date <= $this->expiresAt);
+    }
+
+    /**
+     * Indique si l'ordre saisi diffère de l'ordre calculé, en limite ou en quantité.
+     */
+    public function differsFromPlacement(): bool
+    {
+        return (float) $this->placedVehicleLimit !== (float) $this->vehicleBuyLimit || $this->placedQuantity !== $this->initialQuantity;
     }
 
     public function getExpiresAt(): ?\DateTimeImmutable

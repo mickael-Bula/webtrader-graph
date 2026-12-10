@@ -9,6 +9,10 @@
 parameters:
     # Écart (%) à partir duquel la limite d'un ordre d'achat en attente est à modifier chez le courtier
     app.order_tolerance_percent: 1
+    # Validité proposée (mois) pour un ordre saisi chez le courtier
+    app.order_validity_months: 3
+    # Délai (mois) avant la fin de validité à partir duquel un ordre saisi est à renouveler
+    app.order_renewal_notice_months: 1
 
 services:
     # default configuration for services in *this* file

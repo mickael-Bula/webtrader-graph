@@ -166,8 +166,37 @@ final class PurchaseProcessorTest extends EngineTestCase
             $messages[] = $entry->getMessage();
         }
         self::assertSame([
-            "Ordre d'achat à annuler : 41 LVC.PA à 18,48 € (nouveau cycle acheté)",
-            "Ordre d'achat à annuler : 43 LVC.PA à 17,60 € (nouveau cycle acheté)",
+            "Ordre d'achat supprimé : 41 LVC.PA à 18,48 € (nouveau cycle acheté)",
+            "Ordre d'achat supprimé : 43 LVC.PA à 17,60 € (nouveau cycle acheté)",
+        ], $messages);
+    }
+
+    /**
+     * L'ordre de la ligne 2 du premier cycle a été saisi chez le courtier : il est annulé, mais conservé jusqu'à ce que
+     * son annulation y soit confirmée.
+     */
+    public function testUnOrdreSaisiDUnCyclePrecedentEstAAnnulerChezLeCourtier(): void
+    {
+        $this->raiseSecondCycle();
+        foreach ($this->cycle->getLines() as $line) {
+            if (2 === $line->getRank()) {
+                $line->markPlaced(new \DateTimeImmutable('2027-03-04'));
+            }
+        }
+        $this->entityManager->flush();
+
+        $this->process($this->day(open: 19.2, low: 18.9, close: 19, underlyingClose: 7420, date: '2026-12-09'));
+
+        $this->entityManager->clear();
+        [$first] = $this->cycles();
+        self::assertSame([[1, LineStatus::RUNNING], [2, LineStatus::CANCELLED]], $this->each($first->getLines(), static fn (Line $line) => [$line->getRank(), $line->getStatus()]));
+        $messages = array_map(
+            static fn (LogEntry $entry): ?string => $entry->getMessage(),
+            $this->entityManager->getRepository(LogEntry::class)->findBy(['action' => LogAction::POSITION_CLEANUP], ['id' => 'ASC']),
+        );
+        self::assertSame([
+            "Ordre d'achat à annuler chez le courtier : 41 LVC.PA à 18,48 € (nouveau cycle acheté)",
+            "Ordre d'achat supprimé : 43 LVC.PA à 17,60 € (nouveau cycle acheté)",
         ], $messages);
     }
 

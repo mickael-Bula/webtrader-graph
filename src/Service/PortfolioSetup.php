@@ -116,13 +116,22 @@ final readonly class PortfolioSetup
     private function removeCycles(TradingPlan $plan, MarketDay $marketDay): void
     {
         foreach ($plan->getCycles()->toArray() as $cycle) {
+            // Les ordres saisis chez le courtier disparaissent avec leur cycle : le journal dit lesquels y annuler
+            $placedOrders = [];
             foreach ($cycle->getLines() as $line) {
+                if ($line->isPlacedOn($marketDay->date)) {
+                    $placedOrders[] = sprintf('R%d : %d à %s €', $line->getRank(), $line->getPlacedQuantity(), number_format((float) $line->getPlacedVehicleLimit(), 2, ',', ' '));
+                }
                 $this->entityManager->remove($line);
             }
             $plan->removeCycle($cycle);
             $this->entityManager->remove($cycle);
 
-            $this->tradeLogger->log(LogAction::POSITION_CLEANUP, 'Ordres en attente supprimés par la nouvelle configuration', $plan, LogContext::WAITING, $marketDay->date, origin: LogOrigin::USER);
+            $message = 'Ordres en attente supprimés par la nouvelle configuration';
+            if ([] !== $placedOrders) {
+                $message .= sprintf(' ; à annuler chez le courtier : %s', implode(', ', $placedOrders));
+            }
+            $this->tradeLogger->log(LogAction::POSITION_CLEANUP, $message, $plan, LogContext::WAITING, $marketDay->date, origin: LogOrigin::USER);
         }
     }
 

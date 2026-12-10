@@ -76,14 +76,34 @@ final readonly class LimitRefresher
             ->setVehicleBuyLimit($order->limit)
             ->setInitialQuantity($order->quantity);
 
-        $message = sprintf(
-            "Ordre d'achat à modifier : %d %s à %s € (au lieu de %d à %s €)",
-            $order->quantity,
-            $plan->getVehicle()?->getSymbol(),
-            $this->format($order->limit),
-            $formerQuantity,
-            $this->format($formerLimit),
-        );
+        $symbol = $plan->getVehicle()?->getSymbol();
+        $isPlaced = $line->isPlacedOn($marketDay->date);
+        if (!$isPlaced) {
+            $message = sprintf(
+                "Ordre d'achat recalculé, à saisir : %d %s à %s € (au lieu de %d à %s €)",
+                $order->quantity,
+                $symbol,
+                $this->format($order->limit),
+                $formerQuantity,
+                $this->format($formerLimit),
+            );
+        } elseif ($line->differsFromPlacement()) {
+            $message = sprintf(
+                "Ordre d'achat à modifier chez le courtier : %d %s à %s € (saisi : %d à %s €)",
+                $order->quantity,
+                $symbol,
+                $this->format($order->limit),
+                $line->getPlacedQuantity(),
+                $this->format($line->getPlacedVehicleLimit()),
+            );
+        } else {
+            $message = sprintf(
+                "Ordre d'achat revenu à l'ordre saisi : %d %s à %s €, rien à modifier chez le courtier",
+                $order->quantity,
+                $symbol,
+                $this->format($order->limit),
+            );
+        }
         $this->tradeLogger->log(LogAction::TRAILING_ADJUSTMENT, $message, $line, LogContext::WAITING, $marketDay->date, [
             'rank' => $line->getRank(),
             'underlyingBuyLimit' => $line->getUnderlyingBuyLimit(),
@@ -91,6 +111,7 @@ final readonly class LimitRefresher
             'vehicleBuyLimit' => $order->limit,
             'formerQuantity' => $formerQuantity,
             'quantity' => $order->quantity,
+            'placed' => $isPlaced,
         ]);
     }
 
