@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block body %}
-    <div data-controller="dashboard" data-dashboard-quotes-url-value="{{ path('app_quotes', {symbol: 'SYMBOL'}) }}" class="contents">
+    <div data-controller="dashboard" data-dashboard-quotes-url-value="{{ path('app_quotes', {symbol: 'SYMBOL'}) }}"{% if dashboard %} data-dashboard-levels-value="{{ dashboard.chartLevels|json_encode }}"{% endif %} class="contents">
         {{ include('home/_header.html.twig') }}
 
         <!-- ==================== 2. CORPS PRINCIPAL (GRAPHIQUE + PANNEAU DROIT) ==================== -->
@@ -22,8 +22,12 @@
                 {{ include('home/_bottom_panel.html.twig') }}
             </div>
 
-            <!-- ==================== 3. PANNEAU LATÉRAL DROIT (WATCHLIST & ANALYSE TECHNIQUE) ==================== -->
+            <!-- ==================== 3. PANNEAU LATÉRAL DROIT (EXPOSITION, WATCHLIST & ANALYSE TECHNIQUE) ==================== -->
             <aside class="w-full lg:w-[32%] xl:w-[380px] bg-tv-panel flex flex-col shrink-0 overflow-y-auto">
+
+                {% if dashboard %}
+                    {{ include('home/_exposure.html.twig') }}
+                {% endif %}
 
                 {{ include('home/_watchlist.html.twig') }}
 

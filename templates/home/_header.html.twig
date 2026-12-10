@@ -70,7 +70,7 @@
                 <div class="space-y-2">
                     <label class="flex items-center justify-between p-1.5 rounded-lg hover:bg-tv-hover cursor-pointer">
                         <div class="flex items-center gap-2">
-                            <span class="w-2.5 h-2.5 rounded-full bg-[#2962FF]"></span>
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#00BCD4]"></span>
                             <span class="text-xs font-medium text-white">SMA 20 (Court terme)</span>
                         </div>
                         <input type="checkbox" id="chk-sma20" checked class="accent-tv-blue w-4 h-4 rounded cursor-pointer">
@@ -78,7 +78,7 @@
 
                     <label class="flex items-center justify-between p-1.5 rounded-lg hover:bg-tv-hover cursor-pointer">
                         <div class="flex items-center gap-2">
-                            <span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B]"></span>
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#EC407A]"></span>
                             <span class="text-xs font-medium text-white">SMA 50 (Moyen terme)</span>
                         </div>
                         <input type="checkbox" id="chk-sma50" checked class="accent-tv-blue w-4 h-4 rounded cursor-pointer">
@@ -92,6 +92,25 @@
                         <input type="checkbox" id="chk-bb" class="accent-tv-blue w-4 h-4 rounded cursor-pointer">
                     </label>
                 </div>
+
+                {% if dashboard %}
+                    <!-- Niveaux de la stratégie : un seul jeu de lignes à la fois -->
+                    <fieldset id="strategy-levels" class="mt-3 pt-2 border-t border-tv-border">
+                        <legend class="text-[11px] font-semibold uppercase tracking-wider text-tv-muted mb-1.5">Stratégie</legend>
+                        {% for value, label in {hidden: 'Masquée', pending: 'Ordres en attente', held: 'Positions en cours'} %}
+                            <label class="flex items-center justify-between p-1.5 rounded-lg hover:bg-tv-hover cursor-pointer">
+                                <span class="text-xs font-medium text-white">{{ label }}</span>
+                                <input type="radio" name="strategy-levels" value="{{ value }}"{{ value == 'pending' ? ' checked' }} class="accent-tv-blue w-4 h-4 cursor-pointer">
+                            </label>
+                        {% endfor %}
+                        <!-- Légende : un échantillon de chaque trait -->
+                        <ul id="strategy-legend" class="mt-1.5 px-1.5 space-y-1 text-[10px] text-tv-muted">
+                            <li class="flex items-center gap-2"><span class="w-6 border-t-2 border-dotted border-tv-muted"></span>Plus haut ou achat</li>
+                            <li class="flex items-center gap-2"><span class="w-6 border-t-2 border-dashed border-tv-blue"></span>Seuil d'achat ou cible</li>
+                            <li class="flex items-center gap-2"><span class="w-6 border-t border-tv-amber"></span>PRU</li>
+                        </ul>
+                    </fieldset>
+                {% endif %}
             </div>
         </div>
 

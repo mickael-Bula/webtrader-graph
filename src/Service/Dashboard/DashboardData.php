@@ -1,0 +1,126 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Service\Dashboard;
+
+use App\Broker\BrokerOrderStateResolver;
+use App\Broker\OrderPlacement;
+use App\Entity\Line;
+use App\Entity\Portfolio;
+use App\Entity\TradingPlan;
+use App\Entity\User;
+use App\Enum\BrokerOrderState;
+use App\Enum\ExecutionSide;
+use App\Enum\LineStatus;
+use App\Repository\LineRepository;
+use App\Repository\LogEntryRepository;
+use App\Repository\QuoteRepository;
+use App\Service\PlanValuator;
+use Psr\Clock\ClockInterface;
+
+/**
+ * Rassemble les données du dashboard d'un utilisateur.
+ */
+final readonly class DashboardData
+{
+    public function __construct(
+        private QuoteRepository $quoteRepository,
+        private LineRepository $lineRepository,
+        private PlanValuator $planValuator,
+        private LogEntryRepository $logEntryRepository,
+        private BrokerOrderStateResolver $brokerOrderStateResolver,
+        private OrderPlacement $orderPlacement,
+        private ClockInterface $clock,
+    ) {
+    }
+
+    /**
+     * @return Dashboard|null null si l'utilisateur n'a pas encore configuré son portefeuille, ou si son véhicule n'est pas coté
+     */
+    public function build(User $user): ?Dashboard
+    {
+        $plan = $this->findPlan($user);
+        $vehicle = $plan?->getVehicle();
+        $marketDay = null === $vehicle ? null : $this->quoteRepository->findLastMarketDay($vehicle);
+        if (null === $plan || null === $marketDay) {
+            return null;
+        }
+
+        $close = (float) $marketDay->vehicle->close;
+        $coreLines = [];
+        $tradingLines = [];
+        foreach ($this->lineRepository->findHeld($plan) as $line) {
+            $heldLine = $this->heldLine($line, $close);
+            if ($line->isCore()) {
+                $coreLines[] = $heldLine;
+            } else {
+                $tradingLines[] = $heldLine;
+            }
+        }
+
+        $pendingOrders = $this->lineRepository->findPendingOrders($plan);
+
+        return new Dashboard(
+            $plan,
+            $marketDay,
+            $this->planValuator->valuate($plan, $close, $marketDay->date),
+            new CoreSummary($coreLines),
+            $tradingLines,
+            $pendingOrders,
+            $this->logEntryRepository->findRecentSessions($plan),
+            $this->brokerOrders($plan, $pendingOrders),
+            $this->orderPlacement->defaultExpiry(),
+        );
+    }
+
+    /**
+     * Ordres à annuler chez le courtier, puis ordres en attente, avec leur état au jour d'aujourd'hui.
+     *
+     * @param list<Line> $pendingOrders
+     *
+     * @return list<BrokerOrder>
+     */
+    private function brokerOrders(TradingPlan $plan, array $pendingOrders): array
+    {
+        $today = $this->clock->now()->setTime(0, 0);
+        $orders = [];
+        foreach ($this->lineRepository->findPlacedOrders($plan) as $line) {
+            if (LineStatus::CANCELLED === $line->getStatus() && BrokerOrderState::TO_CANCEL === $this->brokerOrderStateResolver->resolve($line, $today)) {
+                $orders[] = new BrokerOrder($line, BrokerOrderState::TO_CANCEL);
+            }
+        }
+        foreach ($pendingOrders as $line) {
+            $state = $this->brokerOrderStateResolver->resolve($line, $today);
+            if (null !== $state) {
+                $orders[] = new BrokerOrder($line, $state);
+            }
+        }
+
+        return $orders;
+    }
+
+    /**
+     * Plan de l'utilisateur : le premier de son premier portefeuille.
+     */
+    public function findPlan(User $user): ?TradingPlan
+    {
+        $portfolio = $user->getPortfolios()->first();
+        $plan = $portfolio instanceof Portfolio ? $portfolio->getTradingPlans()->first() : null;
+
+        return $plan instanceof TradingPlan ? $plan : null;
+    }
+
+    private function heldLine(Line $line, float $close): HeldLine
+    {
+        // Un reliquat CORE n'a pas d'achat : il a été acheté avec sa ligne d'origine
+        $boughtLine = $line->getParentLine() ?? $line;
+        foreach ($boughtLine->getExecutions() as $execution) {
+            if (ExecutionSide::BUY === $execution->getSide() && null !== $execution->getTradeDate()) {
+                return new HeldLine($line, $execution->getTradeDate(), (float) $execution->getPrice(), $close);
+            }
+        }
+
+        throw new \LogicException(sprintf("L'achat de la ligne %d est introuvable.", $line->getId()));
+    }
+}

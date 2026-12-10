@@ -1,0 +1,11 @@
+{# Montants et pourcentages du dashboard #}
+{% macro amount(value, unit = '€') %}{{ value|number_format(2, ',', ' ') }}{% if unit %} {{ unit }}{% endif %}{% endmacro %}
+
+{% macro signed(value, unit = '€') %}{{ value > 0 ? '+' }}{{ value|number_format(2, ',', ' ') }}{% if unit %} {{ unit }}{% endif %}{% endmacro %}
+
+{% macro trend(value) %}{{ value >= 0 ? 'text-tv-green' : 'text-tv-red' }}{% endmacro %}
+
+{% macro line_label(held) %}
+    {%- set line = held.line -%}
+    {%- if line.rank is not null %}Rang {{ line.rank }}{% else %}Reliquat{% endif %} · {{ held.buyDate|date('d/m/Y') -}}
+{% endmacro %}

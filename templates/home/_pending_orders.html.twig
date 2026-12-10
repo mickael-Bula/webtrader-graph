@@ -1,0 +1,101 @@
+{% import 'home/_money.html.twig' as money %}
+{# Couleur de chaque état chez le courtier : classes écrites en entier pour que Tailwind les génère #}
+{% set stateClasses = {
+    to_place: 'bg-tv-amber/15 text-tv-amber',
+    to_modify: 'bg-tv-amber/15 text-tv-amber',
+    to_renew: 'bg-tv-amber/15 text-tv-amber',
+    expired: 'bg-tv-amber/15 text-tv-amber',
+    up_to_date: 'bg-tv-green/15 text-tv-green',
+    to_cancel: 'bg-tv-red/15 text-tv-red',
+} %}
+{% set today = 'today'|date('Y-m-d') %}
+{% set defaultExpiry = dashboard.defaultExpiry|date('Y-m-d') %}
+
+<!-- Contenu Onglet 2 : Ordres d'achat en attente, et leur état chez le courtier -->
+<div id="tab-orders" class="bottom-tab-content {{ activeTab == 'orders' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
+    {% for type, messages in {success: app.flashes('broker_success'), error: app.flashes('broker_error')} %}
+        {% for message in messages %}
+            <p class="broker-flash-{{ type }} px-4 py-1.5 text-xs border-b border-tv-border {{ type == 'success' ? 'text-tv-green bg-tv-green/10' : 'text-tv-red bg-tv-red/10' }}">{{ message }}</p>
+        {% endfor %}
+    {% endfor %}
+
+    {% if dashboard.hasOrdersToPlace %}
+        <!-- Confirmation groupée des ordres à saisir, à modifier, à renouveler ou expirés -->
+        <details id="all-orders-placed" class="px-4 py-1.5 border-b border-tv-border text-xs">
+            <summary class="cursor-pointer text-tv-blue hover:underline w-fit">Tout marquer comme saisi chez le courtier</summary>
+            <form method="post" action="{{ path('app_orders_placed') }}" class="mt-1.5 flex items-center gap-2">
+                <input type="hidden" name="_token" value="{{ csrf_token('orders-placed') }}">
+                <label class="text-tv-muted">Valables jusqu'au
+                    <input type="date" name="expiresAt" value="{{ defaultExpiry }}" min="{{ today }}" required class="ml-1 bg-tv-bg border border-tv-border rounded px-1.5 py-0.5 text-white [color-scheme:dark]">
+                </label>
+                <button type="submit" class="bg-tv-blue hover:bg-tv-blue/80 text-white font-semibold rounded px-2.5 py-1">Confirmer</button>
+            </form>
+        </details>
+    {% endif %}
+
+    <table class="w-full text-left border-collapse">
+        <thead>
+            <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border bg-tv-panel sticky top-0">
+                <th class="py-2 px-4 font-medium">Ligne</th>
+                <th class="py-2 px-3 font-medium text-right" title="Plus haut du CAC à partir duquel les seuils du cycle sont calculés">Plus haut du cycle</th>
+                <th class="py-2 px-3 font-medium text-right">Seuil CAC</th>
+                <th class="py-2 px-3 font-medium text-right">Limite LVC</th>
+                <th class="py-2 px-3 font-medium text-right">Qté</th>
+                <th class="py-2 px-3 font-medium text-right">Montant</th>
+                <th class="py-2 px-3 font-medium">Courtier</th>
+                <th class="py-2 px-4 font-medium text-right">Action</th>
+            </tr>
+        </thead>
+        <tbody id="orders-tbody" class="divide-y divide-tv-border/60 text-xs tabular-nums">
+            {% for order in dashboard.brokerOrders %}
+                {% set line = order.line %}
+                {% set state = order.state %}
+                {% set isCancelled = state.value == 'to_cancel' %}
+                {# Un ordre à annuler est affiché tel qu'il a été saisi #}
+                {% set limit = isCancelled ? line.placedVehicleLimit : line.vehicleBuyLimit %}
+                {% set quantity = isCancelled ? line.placedQuantity : line.initialQuantity %}
+                {# Seules les valeurs de l'ordre sont barrées, pas son état ni l'action à faire #}
+                {% set strike = isCancelled ? 'line-through decoration-tv-red/60 text-tv-muted' : '' %}
+                <tr class="broker-order hover:bg-tv-hover/60 transition-colors">
+                    <td class="{{ strike }} py-2 px-4">
+                        <span class="font-bold {{ isCancelled ? '' : 'text-white' }}">Rang {{ line.rank }}</span>
+                        <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold {{ line.core ? 'bg-tv-blue/15 text-tv-blue' : 'bg-tv-hover text-tv-muted' }}">{{ line.core ? 'CORE' : 'Trading' }}</span>
+                    </td>
+                    <td class="{{ strike }} py-2 px-3 text-right text-tv-muted">{{ money.amount(line.cycle.referenceHigh, null) }}</td>
+                    <td class="{{ strike }} py-2 px-3 text-right {{ isCancelled ? '' : 'text-tv-text' }}">{{ money.amount(line.underlyingBuyLimit, null) }}</td>
+                    <td class="{{ strike }} py-2 px-3 text-right font-semibold {{ isCancelled ? '' : 'text-white' }}">{{ money.amount(limit) }}</td>
+                    <td class="{{ strike }} py-2 px-3 text-right {{ isCancelled ? '' : 'text-tv-text' }}">{{ quantity }}</td>
+                    <td class="{{ strike }} py-2 px-3 text-right text-tv-muted">{{ money.amount(quantity * limit) }}</td>
+                    <td class="broker-state py-2 px-3">
+                        {%- set detail = state.value == 'to_modify'
+                            ? 'Saisi : ' ~ line.placedQuantity ~ ' à ' ~ money.amount(line.placedVehicleLimit)
+                            : (line.expiresAt ? 'Valable jusqu\'au ' ~ line.expiresAt|date('d/m/Y') : '') -%}
+                        <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold {{ stateClasses[state.value] }}"{% if detail %} title="{{ detail }}"{% endif %}>{{ state.label }}</span>
+                        {% if line.expiresAt and state.value in ['up_to_date', 'to_renew', 'to_modify'] %}
+                            <span class="ml-1 text-[10px] text-tv-muted">jusqu'au {{ line.expiresAt|date('d/m/Y') }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="py-2 px-4 text-right">
+                        {% if isCancelled %}
+                            <form method="post" action="{{ path('app_order_cancelled', {id: line.id}) }}" class="inline">
+                                <input type="hidden" name="_token" value="{{ csrf_token('order-cancelled-' ~ line.id) }}">
+                                <button type="submit" class="text-tv-red hover:underline font-semibold">Annulé</button>
+                            </form>
+                        {% elseif state.settledByPlacement %}
+                            <details class="order-placed inline-block text-left">
+                                <summary class="cursor-pointer text-tv-blue hover:underline font-semibold list-none text-right">Saisi</summary>
+                                <form method="post" action="{{ path('app_order_placed', {id: line.id}) }}" class="mt-1 flex items-center gap-1.5">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('order-placed-' ~ line.id) }}">
+                                    <input type="date" name="expiresAt" value="{{ defaultExpiry }}" min="{{ today }}" required aria-label="Valable jusqu'au" class="bg-tv-bg border border-tv-border rounded px-1 py-0.5 text-white [color-scheme:dark]">
+                                    <button type="submit" class="bg-tv-blue hover:bg-tv-blue/80 text-white font-semibold rounded px-2 py-0.5">OK</button>
+                                </form>
+                            </details>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="8" class="py-6 px-4 text-center text-tv-muted">Aucun ordre en attente</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

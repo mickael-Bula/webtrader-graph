@@ -15,4 +15,16 @@ enum LogAction: string
     case TRAILING_ADJUSTMENT = 'trailing_adjustment';
     case POSITION_CLEANUP = 'position_cleanup';
     case SETUP = 'setup';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::PENDING_ORDER_CREATE => 'Ordre',
+            self::BUY => 'Achat',
+            self::SELL => 'Vente',
+            self::TRAILING_ADJUSTMENT => 'Ajustement',
+            self::POSITION_CLEANUP => 'Nettoyage',
+            self::SETUP => 'Configuration',
+        };
+    }
 }

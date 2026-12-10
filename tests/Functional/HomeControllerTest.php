@@ -4,7 +4,24 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
+use App\Entity\Cycle;
+use App\Entity\Execution;
+use App\Entity\Instrument;
+use App\Entity\Line;
+use App\Entity\Portfolio;
+use App\Entity\TradingPlan;
 use App\Entity\User;
+use App\Enum\AccountType;
+use App\Enum\CycleStatus;
+use App\Enum\ExecutionSide;
+use App\Enum\InstrumentType;
+use App\Enum\LineStatus;
+use App\Enum\LogAction;
+use App\Enum\LogContext;
+use App\Enum\LogOrigin;
+use App\MarketData\QuoteData;
+use App\Repository\QuoteRepository;
+use App\Service\TradeLogger;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -44,13 +61,76 @@ final class HomeControllerTest extends WebTestCase
 
         self::assertSelectorExists('header #asset-selector', "L'en-tête est absent.");
         self::assertSelectorExists('main #tv-chart-container', 'Le graphique est absent.');
-        self::assertSelectorExists('main #positions-tbody', 'Le panneau inférieur est absent.');
+        self::assertSelectorExists('main #tab-positions', 'Le panneau inférieur est absent.');
         self::assertSelectorExists('aside #watchlist-container', 'La watchlist est absente.');
         self::assertSelectorExists('aside #rsi-value', "L'analyse technique est absente.");
         self::assertSelectorExists('aside #sim-entry', 'Le simulateur est absent.');
     }
 
-    private function logIn(): void
+    public function testInviteAConfigurerLePortefeuille(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextContains('#tab-positions', 'Aucun portefeuille');
+        self::assertSelectorExists('#tab-positions a[href="/configuration"]');
+        self::assertSelectorNotExists('#portfolio-summary');
+    }
+
+    /**
+     * Portefeuille de 7 500 € : 40 parts CORE achetées 20 €, 30 parts de trading achetées 22 €, LVC à 25 €.
+     */
+    public function testAfficheLesLignesDuPortefeuille(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#positions-count-badge', '2');
+        self::assertSelectorTextContains('#portfolio-summary', 'Compte au 04/12/2026 : 7 790,00 €');
+        self::assertSelectorTextContains('#portfolio-summary', 'Titres : 1 750,00 €');
+        // Espèces de 6 040 €, moins 757,68 € bloqués par l'ordre en attente
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 282,32 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 757,68 € bloqués par 1 ordre en attente', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+        self::assertSelectorExists('#available-cash .decoration-dotted', 'Le soulignement qui invite au survol est absent.');
+        self::assertSelectorTextContains('#portfolio-summary', '+/- latente : +290,00 €');
+
+        $core = $this->client->getCrawler()->filter('#core-summary td');
+        self::assertSame(['▸ CORE (1 ligne)', '40', '20,00 €', '25,00 €', '1 000,00 €', '+200,00 € (+25,00 %)', '—'], $core->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSelectorExists('#core-details.hidden');
+        self::assertSelectorTextContains('#core-details', 'Rang 1 · 01/12/2026');
+
+        $trading = $this->client->getCrawler()->filter('#trading-lines td');
+        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+
+        // PRU fiscal : (800 + 660) / 70 = 20,86 €
+        self::assertSelectorTextContains('#plan-total', '20,86 € PRU');
+        self::assertSelectorTextContains('#plan-total', '1 750,00 €');
+    }
+
+    public function testSansOrdreEnAttenteToutesLesEspecesSontDisponibles(): void
+    {
+        $this->createPortfolio(withPendingOrder: false);
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 6 040,00 €');
+        self::assertSame('Espèces : 6 040,00 €', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+    }
+
+    public function testAfficheLesOrdresEnAttente(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#orders-count-badge', '1');
+        $cells = $this->client->getCrawler()->filter('#orders-tbody td');
+        self::assertSame(['Rang 3 CORE', '8 000,00', '7 360,00', '18,48 €', '41', '757,68 €', 'À saisir', 'Saisi OK'], $cells->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+    }
+
+    private function logIn(): User
     {
         $user = (new User())->setEmail('trader@example.com')->setPassword('inutilisé');
 
@@ -59,5 +139,170 @@ final class HomeControllerTest extends WebTestCase
         $entityManager->flush();
 
         $this->client->loginUser($user);
+
+        return $user;
+    }
+
+    /**
+     * Exposition de 1 750 € sur 7 790 € : 22,46 %, en phase 1.
+     */
+    public function testAfficheLExpositionEtLaPhase(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextContains('#exposure-card', 'au 04/12/2026');
+        self::assertSelectorTextSame('#exposure-phase', 'Phase 1 · Investissement');
+        self::assertSelectorTextSame('#exposure-rule', 'Pas de vente : les lignes qui atteignent leur cible sont conservées.');
+        self::assertSelectorTextSame('#exposure-value', '22,46 % (1 750,00 € sur 7 790,00 €)');
+        self::assertSelectorTextSame('#exposure-next', "Phase 2 à 25 % : encore 197,50 € d'exposition");
+        self::assertSame('width: 22.46%', $this->client->getCrawler()->filter('#exposure-bar')->attr('style'));
+        // CORE : 1 000 € sur 7 790 €
+        self::assertSelectorTextSame('#core-percent', '12,84 % du plan, pour une cible de 25 %');
+        self::assertSelectorTextSame('#core-next-buys', 'Cible non atteinte : les prochains achats seront des lignes CORE.');
+    }
+
+    /**
+     * Seuils à 5, 10 et 15 % : 1 750 € dépassent de 581,50 € les 1 168,50 € du dernier seuil.
+     */
+    public function testEnPhase4IndiqueLExpositionAAlleger(): void
+    {
+        $this->createPortfolio(phaseThresholds: [5, 10, 15]);
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#exposure-phase', "Phase 4 · Allègement de l'exposition");
+        self::assertSelectorTextSame('#exposure-next', '581,50 € au-delà de 15 %, à alléger par les prochaines ventes');
+    }
+
+    /**
+     * Plan doté de 10 % du portefeuille : 1 750 € pour une base de 779 €.
+     */
+    public function testUneExpositionAuDelaDe100PourcentRemplitLaJauge(): void
+    {
+        $this->createPortfolio(allocationPercent: '10.00');
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#exposure-value', '224,65 % (1 750,00 € sur 779,00 €)');
+        self::assertSame('width: 100%', $this->client->getCrawler()->filter('#exposure-bar')->attr('style'));
+        // CORE : 1 000 € pour une base de 779 €
+        self::assertSelectorTextSame('#core-percent', '128,37 % du plan, pour une cible de 25 %');
+        self::assertSelectorTextSame('#core-next-buys', 'Cible atteinte : les prochains achats seront des lignes de trading.');
+    }
+
+    public function testSansPortefeuilleLaCarteDExpositionEstAbsente(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorNotExists('#exposure-card');
+    }
+
+    /**
+     * Ordre R3 en attente (7 360 / 18,48 €), ligne de trading R2 achetée 22 € (seuil de 7 520, cible de 26,40 €).
+     */
+    public function testTransmetLesNiveauxDeLaStrategieAuGraphique(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        $levels = json_decode($this->client->getCrawler()->filter('[data-dashboard-levels-value]')->attr('data-dashboard-levels-value') ?? '', true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($levels);
+        self::assertSame([['price' => 7360, 'title' => 'Achat R3', 'style' => 'trigger']], $levels['pending']['^FCHI']);
+        self::assertSame(['Achat R3', 'PRU'], array_column($levels['pending']['LVC.PA'], 'title'));
+        self::assertSame([['price' => 7520, 'title' => 'Achat R2', 'style' => 'reference']], $levels['held']['^FCHI']);
+        self::assertSame(['Achat R2', 'Cible R2', 'PRU'], array_column($levels['held']['LVC.PA'], 'title'));
+        self::assertEqualsWithDelta(26.4, $levels['held']['LVC.PA'][1]['price'], 1e-9);
+        // PRU fiscal : (800 + 660) / 70
+        self::assertEqualsWithDelta(1460 / 70, $levels['held']['LVC.PA'][2]['price'], 1e-9);
+
+        self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="pending"][checked]');
+        self::assertCount(3, $this->client->getCrawler()->filter('#strategy-levels input[type="radio"]'));
+    }
+
+    public function testSansPortefeuilleAucunNiveauNiSelecteur(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorNotExists('[data-dashboard-levels-value]');
+        self::assertSelectorNotExists('#strategy-levels');
+    }
+
+    public function testAfficheLeJournalParSeance(): void
+    {
+        $plan = $this->createPortfolio();
+        $logger = self::getContainer()->get(TradeLogger::class);
+        $cycle = $plan->getCycles()->first();
+        $line = $cycle instanceof Cycle ? $cycle->getLines()->first() : null;
+        self::assertInstanceOf(Line::class, $line);
+        $logger->log(LogAction::SETUP, 'Configuration enregistrée', $plan, LogContext::PARAM, new \DateTimeImmutable('2026-12-01'), origin: LogOrigin::USER);
+        $logger->log(LogAction::BUY, 'Achat de 40 LVC.PA à 20,00 €', $line, LogContext::RUNNING, new \DateTimeImmutable('2026-12-03'), ['rank' => 1]);
+        $logger->log(LogAction::TRAILING_ADJUSTMENT, 'Nouveau plus haut : 8 000,00', $plan, LogContext::ENTRYPOINT, new \DateTimeImmutable('2026-12-03'));
+        self::getContainer()->get(EntityManagerInterface::class)->flush();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#journal-badge', '03/12');
+        $crawler = $this->client->getCrawler();
+        self::assertSame(['Jeudi 03/12/2026', 'Mardi 01/12/2026'], $crawler->filter('#tab-journal .journal-date')->each(static fn ($cell): string => trim($cell->text())));
+        $rows = $crawler->filter('#tab-journal .journal-entry')->each(static fn ($row): string => trim(preg_replace('/\s+/', ' ', $row->text()) ?? ''));
+        self::assertSame([
+            'Ajustement Nouveau plus haut : 8 000,00',
+            'Achat R1 Achat de 40 LVC.PA à 20,00 €',
+            'Configuration Configuration enregistrée Manuel',
+        ], $rows);
+    }
+
+    public function testUnJournalVideInviteAAttendreLaPremiereSeance(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#journal-badge', '—');
+        self::assertSelectorTextContains('#tab-journal', 'Aucune entrée');
+    }
+
+    /**
+     * @param list<int> $phaseThresholds
+     */
+    private function createPortfolio(array $phaseThresholds = [25, 50, 75], string $allocationPercent = '100.00', bool $withPendingOrder = true): TradingPlan
+    {
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        $user = $this->logIn();
+
+        $cac = (new Instrument())->setSymbol('^FCHI')->setName('CAC')->setType(InstrumentType::INDEX);
+        $lvc = (new Instrument())->setSymbol('LVC.PA')->setName('LVC')->setType(InstrumentType::ETF)->setLeverage('2.00')->setUnderlying($cac);
+        $plan = (new TradingPlan())->setVehicle($lvc)->setPositionSize('750.00')->setPhaseThresholds($phaseThresholds)->setAllocationPercent($allocationPercent)->setLastProcessedDate(new \DateTimeImmutable('2026-12-04'));
+        $portfolio = (new Portfolio())->setName('Portefeuille')->setInitialCapital('7500.00')->setAccountType(AccountType::PEA)->addTradingPlan($plan);
+        $user->addPortfolio($portfolio);
+        $cycle = (new Cycle())->setEntrypoint('7520')->setReferenceHigh('8000')->setStatus(CycleStatus::RUNNING)->setIsActive(false);
+        $plan->addCycle($cycle);
+        foreach ([[1, 40, '20', '2026-12-01', true], [2, 30, '22', '2026-12-02', false]] as [$rank, $quantity, $price, $date, $isCore]) {
+            $line = (new Line())->setRank($rank)->setUnderlyingBuyLimit('7520')->setStatus(LineStatus::RUNNING)->setIsCore($isCore)
+                ->setInitialQuantity($quantity)->setQuantity($quantity)->setVehicleSellTarget($isCore ? null : '26.4000');
+            $line->addExecution((new Execution())->setSide(ExecutionSide::BUY)->setQuantity($quantity)->setPrice($price)->setTradeDate(new \DateTimeImmutable($date)));
+            $cycle->addLine($line);
+        }
+        if ($withPendingOrder) {
+            $cycle->addLine((new Line())->setRank(3)->setIsCore(true)->setUnderlyingBuyLimit('7360')->setVehicleBuyLimit('18.4800')->setInitialQuantity(41));
+        }
+        foreach ([$cac, $lvc, $portfolio, $plan, $cycle] as $entity) {
+            $entityManager->persist($entity);
+        }
+        $entityManager->flush();
+
+        $date = new \DateTimeImmutable('2026-12-04');
+        $quoteRepository = self::getContainer()->get(QuoteRepository::class);
+        $quoteRepository->upsert($cac, [new QuoteData($date, 8000, 8000, 8000, 8000)]);
+        $quoteRepository->upsert($lvc, [new QuoteData($date, 25, 25, 25, 25)]);
+
+        return $plan;
     }
 }

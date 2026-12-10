@@ -30,4 +30,17 @@ enum Phase: int
             self::FOUR => "Allègement de l'exposition",
         };
     }
+
+    /**
+     * Règle appliquée à une ligne de trading qui atteint sa cible.
+     */
+    public function rule(): string
+    {
+        return match ($this) {
+            self::ONE => 'Pas de vente : les lignes qui atteignent leur cible sont conservées.',
+            self::TWO => 'La vente récupère le capital engagé ; le reste devient CORE.',
+            self::THREE => 'La ligne est vendue en totalité.',
+            self::FOUR => 'La ligne est vendue en totalité, puis des lignes CORE pour repasser sous le dernier seuil.',
+        };
+    }
 }

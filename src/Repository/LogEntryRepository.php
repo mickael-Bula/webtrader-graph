@@ -21,6 +21,40 @@ class LogEntryRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne les entrées des dernières séances journalisées d'un plan, des plus récentes aux plus anciennes.
+     *
+     * @param int $sessions Nombre de séances, parmi celles qui ont au moins une entrée
+     *
+     * @return list<LogEntry>
+     */
+    public function findRecentSessions(TradingPlan $plan, int $sessions = 15): array
+    {
+        // Le DQL n'accepte pas de LIMIT dans une sous-requête : la date de la plus ancienne séance est lue à part
+        $dates = $this->createQueryBuilder('entry')
+            ->select('DISTINCT entry.marketDate')
+            ->where('entry.tradingPlan = :plan')
+            ->andWhere('entry.marketDate IS NOT NULL')
+            ->setParameter('plan', $plan)
+            ->orderBy('entry.marketDate', 'DESC')
+            ->setMaxResults($sessions)
+            ->getQuery()
+            ->getSingleColumnResult();
+        if ([] === $dates) {
+            return [];
+        }
+
+        return array_values($this->createQueryBuilder('entry')
+            ->where('entry.tradingPlan = :plan')
+            ->andWhere('entry.marketDate >= :since')
+            ->setParameter('plan', $plan)
+            ->setParameter('since', new \DateTimeImmutable((string) end($dates)), Types::DATE_IMMUTABLE)
+            ->orderBy('entry.marketDate', 'DESC')
+            ->addOrderBy('entry.id', 'DESC')
+            ->getQuery()
+            ->getResult());
+    }
+
+    /**
      * Retourne les entrées d'un plan pour les séances qui suivent une date, par ordre chronologique.
      *
      * @return list<LogEntry>

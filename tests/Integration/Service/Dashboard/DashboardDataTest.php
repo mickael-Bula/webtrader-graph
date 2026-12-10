@@ -1,0 +1,199 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Service\Dashboard;
+
+use App\Entity\Cycle;
+use App\Entity\Execution;
+use App\Entity\Line;
+use App\Entity\User;
+use App\Enum\CycleStatus;
+use App\Enum\ExecutionSide;
+use App\Enum\LineStatus;
+use App\Repository\QuoteRepository;
+use App\Service\Dashboard\Dashboard;
+use App\Service\Dashboard\DashboardData;
+use App\Service\Dashboard\HeldLine;
+use App\Tests\Integration\Engine\EngineTestCase;
+
+/**
+ * Dernière séance le 4 décembre : LVC à 25 €.
+ */
+final class DashboardDataTest extends EngineTestCase
+{
+    private Cycle $cycle;
+    private int $rank = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $marketDay = $this->marketDay(vehicleClose: 25);
+        $vehicle = $this->plan->getVehicle() ?? self::fail();
+        $quoteRepository = self::getContainer()->get(QuoteRepository::class);
+        $quoteRepository->upsert($vehicle->getUnderlying() ?? self::fail(), [$marketDay->underlying]);
+        $quoteRepository->upsert($vehicle, [$marketDay->vehicle]);
+
+        $this->cycle = (new Cycle())->setEntrypoint('7520')->setReferenceHigh('8000')->setStatus(CycleStatus::RUNNING)->setIsActive(false);
+        $this->plan->addCycle($this->cycle);
+        $this->entityManager->flush();
+    }
+
+    public function testSansPortefeuilleIlNYAPasDeDashboard(): void
+    {
+        $user = (new User())->setEmail('nouveau@example.com')->setPassword('inutilisé');
+        $this->entityManager->persist($user);
+
+        self::assertNull($this->dashboardData()->build($user));
+    }
+
+    public function testSansCotationIlNYAPasDeDashboard(): void
+    {
+        $this->entityManager->getConnection()->executeStatement('DELETE FROM quote');
+
+        self::assertNull($this->dashboardData()->build($this->reloadedUser()));
+    }
+
+    public function testSepareLesLignesCoreEtDeTrading(): void
+    {
+        $core = $this->hold(40, 20, '2026-12-01', isCore: true);
+        $trading = $this->hold(30, 22, '2026-12-02');
+
+        $dashboard = $this->build();
+
+        self::assertSame([$core->getId()], $this->ids($dashboard->core->lines));
+        self::assertSame([$trading->getId()], $this->ids($dashboard->tradingLines));
+        self::assertSame(2, $dashboard->heldLineCount());
+        self::assertSame('2026-12-04', $dashboard->marketDay->date->format('Y-m-d'));
+    }
+
+    public function testValoriseChaqueLigneALaDerniereCloture(): void
+    {
+        $this->hold(30, 22, '2026-12-02');
+
+        $held = $this->build()->tradingLines[0];
+
+        self::assertSame('2026-12-02', $held->buyDate->format('Y-m-d'));
+        self::assertSame(22.0, $held->buyPrice);
+        self::assertSame(750.0, $held->value());
+        self::assertEqualsWithDelta(90, $held->unrealizedPnl(), 1e-9);
+        self::assertEqualsWithDelta(13.636363, $held->unrealizedPnlPercent(), 1e-6);
+    }
+
+    /**
+     * 40 parts à 20 € et 10 à 30 € : PRU de 22 €.
+     */
+    public function testResumeLeLotCore(): void
+    {
+        $this->hold(40, 20, '2026-12-01', isCore: true);
+        $this->hold(10, 30, '2026-12-02', isCore: true);
+
+        $core = $this->build()->core;
+
+        self::assertSame(50, $core->quantity());
+        self::assertEqualsWithDelta(22, $core->pru(), 1e-9);
+        self::assertEqualsWithDelta(1250, $core->value(), 1e-9);
+        self::assertEqualsWithDelta(150, $core->unrealizedPnl(), 1e-9);
+        self::assertEqualsWithDelta(13.636363, $core->unrealizedPnlPercent(), 1e-6);
+    }
+
+    public function testUnReliquatCoreReprendLAchatDeSaLigneDOrigine(): void
+    {
+        // 40 parts achetées 20 €, dont 33 vendues 24 €
+        $parent = $this->hold(40, 20, '2026-12-01');
+        $parent->setStatus(LineStatus::CLOSED)->setQuantity(0)->setSoldQuantity(33);
+        $parent->addExecution((new Execution())->setSide(ExecutionSide::SELL)->setQuantity(33)->setPrice('24')->setPruBefore('20')->setRealizedPnl('132')->setTradeDate(new \DateTimeImmutable('2026-12-03')));
+        $remainder = (new Line())->setParentLine($parent)->setIsCore(true)->setStatus(LineStatus::RUNNING)->setUnderlyingBuyLimit('7520')->setInitialQuantity(7)->setQuantity(7);
+        $this->cycle->addLine($remainder);
+        $this->entityManager->flush();
+
+        $dashboard = $this->build();
+
+        self::assertSame([], $dashboard->tradingLines);
+        $held = $dashboard->core->lines[0];
+        self::assertSame($remainder->getId(), $held->line->getId());
+        self::assertSame('2026-12-01', $held->buyDate->format('Y-m-d'));
+        self::assertSame(20.0, $held->buyPrice);
+    }
+
+    /**
+     * Le PRU du lot CORE ne compte que les parts détenues ; celui du plan, tous les achats.
+     */
+    public function testLePruDuLotCoreDiffereDuPruDuPlan(): void
+    {
+        $this->hold(40, 20, '2026-12-01', isCore: true);
+        $sold = $this->hold(40, 15, '2026-12-02');
+        $sold->setStatus(LineStatus::CLOSED)->setQuantity(0)->setSoldQuantity(40);
+        $sold->addExecution((new Execution())->setSide(ExecutionSide::SELL)->setQuantity(40)->setPrice('18')->setPruBefore('17.5')->setRealizedPnl('20')->setTradeDate(new \DateTimeImmutable('2026-12-03')));
+        $this->entityManager->flush();
+
+        $dashboard = $this->build();
+
+        self::assertEqualsWithDelta(20, $dashboard->core->pru(), 1e-9);
+        self::assertEqualsWithDelta(17.5, $dashboard->valuation->pru, 1e-9);
+        self::assertEqualsWithDelta(300, $dashboard->valuation->unrealizedPnl, 1e-9);
+        self::assertEqualsWithDelta(300 / 700 * 100, $dashboard->unrealizedPnlPercent(), 1e-9);
+    }
+
+    public function testListeLesOrdresEnAttente(): void
+    {
+        $this->hold(40, 20, '2026-12-01');
+        $waiting = (new Line())->setRank(++$this->rank)->setUnderlyingBuyLimit('7360')->setVehicleBuyLimit('18.4800')->setInitialQuantity(41);
+        $this->cycle->addLine($waiting);
+        $this->entityManager->flush();
+
+        $dashboard = $this->build();
+
+        self::assertSame([$waiting->getId()], array_map(static fn (Line $line): ?int => $line->getId(), $dashboard->pendingOrders));
+        self::assertSame(1, $dashboard->heldLineCount());
+    }
+
+    private function build(): Dashboard
+    {
+        return $this->dashboardData()->build($this->reloadedUser()) ?? self::fail('Le dashboard est absent.');
+    }
+
+    /**
+     * Relit en base le propriétaire du plan, comme le ferait une nouvelle requête.
+     */
+    private function reloadedUser(): User
+    {
+        $id = $this->plan->getPortfolio()?->getOwner()?->getId();
+        $this->entityManager->clear();
+
+        return $this->entityManager->find(User::class, $id) ?? self::fail();
+    }
+
+    private function dashboardData(): DashboardData
+    {
+        return self::getContainer()->get(DashboardData::class);
+    }
+
+    private function hold(int $quantity, float $price, string $date, bool $isCore = false): Line
+    {
+        $line = (new Line())
+            ->setRank(++$this->rank)
+            ->setUnderlyingBuyLimit('7520')
+            ->setStatus(LineStatus::RUNNING)
+            ->setIsCore($isCore)
+            ->setInitialQuantity($quantity)
+            ->setQuantity($quantity)
+            ->setVehicleSellTarget($isCore ? null : number_format($price * 1.2, 4, '.', ''));
+        $line->addExecution((new Execution())->setSide(ExecutionSide::BUY)->setQuantity($quantity)->setPrice((string) $price)->setTradeDate(new \DateTimeImmutable($date)));
+        $this->cycle->addLine($line);
+        $this->entityManager->flush();
+
+        return $line;
+    }
+
+    /**
+     * @param list<HeldLine> $lines
+     *
+     * @return list<int|null>
+     */
+    private function ids(array $lines): array
+    {
+        return array_map(static fn (HeldLine $held): ?int => $held->line->getId(), $lines);
+    }
+}

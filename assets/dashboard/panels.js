@@ -1,4 +1,4 @@
-import { ASSETS_CONFIG, PORTFOLIO_POSITIONS, state } from './state.js';
+import { ASSETS_CONFIG, state } from './state.js';
 
 /**
  * Met à jour les informations de prix en grand dans la barre supérieure
@@ -123,65 +123,4 @@ export function updateTechnicalPanel() {
         badge.textContent = 'Neutre';
         badge.className = 'px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-tv-hover text-tv-muted';
     }
-}
-
-/**
- * Met à jour le tableau des "Positions en cours" (Panneau inférieur)
- */
-export function renderPositionsTable(onSelect) {
-    const tbody = document.getElementById('positions-tbody');
-    tbody.innerHTML = '';
-
-    if (PORTFOLIO_POSITIONS.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="py-6 px-4 text-center text-tv-muted">Aucune position en cours</td></tr>';
-        return;
-    }
-
-    let totalVal = 0;
-    let totalCost = 0;
-
-    PORTFOLIO_POSITIONS.forEach(pos => {
-        const quote = state.latestQuotes[pos.symbol];
-        const config = ASSETS_CONFIG[pos.symbol];
-        const currentPrice = quote.price;
-        const val = pos.qty * currentPrice;
-        const cost = pos.qty * pos.pru;
-        const pnl = val - cost;
-        const pnlPct = (pnl / cost) * 100;
-        const isPos = pnl >= 0;
-
-        totalVal += val;
-        totalCost += cost;
-
-        const tr = document.createElement('tr');
-        tr.className = 'hover:bg-tv-hover/60 transition-colors cursor-pointer';
-        tr.innerHTML = `
-            <td class="py-2.5 px-4">
-                <div class="font-bold text-white">${pos.symbol}</div>
-                <div class="text-[10px] text-tv-muted font-sans">${pos.name}</div>
-            </td>
-            <td class="py-2.5 px-3 text-right text-tv-text">${pos.qty}</td>
-            <td class="py-2.5 px-3 text-right text-tv-muted">${pos.pru.toFixed(config.decimals)} €</td>
-            <td class="py-2.5 px-3 text-right font-semibold text-white">${currentPrice.toFixed(config.decimals)} €</td>
-            <td class="py-2.5 px-3 text-right font-semibold text-white">${val.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</td>
-            <td class="py-2.5 px-4 text-right font-semibold ${isPos ? 'text-tv-green' : 'text-tv-red'}">
-                ${isPos ? '+' : ''}${pnl.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
-                <span class="text-[10px] ml-1">(${isPos ? '+' : ''}${pnlPct.toFixed(2)}%)</span>
-            </td>
-        `;
-
-        tr.addEventListener('click', () => onSelect(pos.symbol));
-
-        tbody.appendChild(tr);
-    });
-
-    // Résumé global dans la barre d'onglets
-    const totalPnl = totalVal - totalCost;
-    const totalPnlPct = (totalPnl / totalCost) * 100;
-    const isTotalPos = totalPnl >= 0;
-
-    document.getElementById('portfolio-total-val').textContent = `${totalVal.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-    const pnlEl = document.getElementById('portfolio-total-pnl');
-    pnlEl.textContent = `${isTotalPos ? '+' : ''}${totalPnl.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € (${isTotalPos ? '+' : ''}${totalPnlPct.toFixed(2)}%)`;
-    pnlEl.className = `tabular-nums ${isTotalPos ? 'text-tv-green' : 'text-tv-red'}`;
 }

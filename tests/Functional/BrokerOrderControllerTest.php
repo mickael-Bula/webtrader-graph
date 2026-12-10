@@ -1,0 +1,214 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional;
+
+use App\Engine\CycleOpener;
+use App\Entity\Instrument;
+use App\Entity\Line;
+use App\Entity\Portfolio;
+use App\Entity\TradingPlan;
+use App\Entity\User;
+use App\Enum\AccountType;
+use App\Enum\InstrumentType;
+use App\Enum\LineStatus;
+use App\MarketData\MarketDay;
+use App\MarketData\QuoteData;
+use App\Repository\QuoteRepository;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\DomCrawler\Crawler;
+
+/**
+ * Trois ordres en attente, calculés pour une clôture à 8 000 et 22 € : R1 (39 à 19,36 €), R2 (41 à 18,48 €) et R3 (43 à
+ * 17,60 €). Les dates sont relatives au jour du test, car l'état d'un ordre dépend de la date du jour.
+ */
+final class BrokerOrderControllerTest extends WebTestCase
+{
+    private KernelBrowser $client;
+    private EntityManagerInterface $entityManager;
+    private User $user;
+
+    /** @var array<int, Line> Ordres par rang */
+    private array $orders = [];
+
+    protected function setUp(): void
+    {
+        $this->client = self::createClient();
+        $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
+
+        $this->user = (new User())->setEmail('trader@example.com')->setPassword('inutilisé');
+        $cac = (new Instrument())->setSymbol('^FCHI')->setName('CAC')->setType(InstrumentType::INDEX);
+        $lvc = (new Instrument())->setSymbol('LVC.PA')->setName('LVC')->setType(InstrumentType::ETF)->setLeverage('2.00')->setUnderlying($cac);
+        $plan = (new TradingPlan())->setVehicle($lvc)->setPositionSize('750.00')->setLastProcessedDate(new \DateTimeImmutable('2026-12-04'));
+        $portfolio = (new Portfolio())->setName('Portefeuille')->setInitialCapital('7500.00')->setAccountType(AccountType::PEA)->addTradingPlan($plan);
+        $this->user->addPortfolio($portfolio);
+        foreach ([$this->user, $cac, $lvc, $portfolio, $plan] as $entity) {
+            $this->entityManager->persist($entity);
+        }
+        $this->entityManager->flush();
+
+        $date = new \DateTimeImmutable('2026-12-04');
+        $marketDay = new MarketDay($date, new QuoteData($date, 8000, 8000, 8000, 8000), new QuoteData($date, 22, 22, 22, 22));
+        $quoteRepository = self::getContainer()->get(QuoteRepository::class);
+        $quoteRepository->upsert($cac, [$marketDay->underlying]);
+        $quoteRepository->upsert($lvc, [$marketDay->vehicle]);
+        foreach (self::getContainer()->get(CycleOpener::class)->open($plan, 8000, $marketDay)->getLines() as $line) {
+            $this->orders[(int) $line->getRank()] = $line;
+        }
+        $this->entityManager->flush();
+
+        $this->client->loginUser($this->user);
+    }
+
+    /**
+     * R1 est à jour, R2 à renouveler, R3 recalculé depuis sa saisie ; un ordre R4 saisi a été annulé par la stratégie.
+     */
+    public function testAfficheLEtatDeChaqueOrdreChezLeCourtier(): void
+    {
+        $this->orders[1]->markPlaced(new \DateTimeImmutable('+6 months'));
+        $this->orders[2]->markPlaced(new \DateTimeImmutable('+10 days'));
+        $this->orders[3]->markPlaced(new \DateTimeImmutable('+6 months'))->setVehicleBuyLimit('17.0000');
+        $cancelled = (new Line())->setRank(4)->setUnderlyingBuyLimit('7040')->setVehicleBuyLimit('16.7200')->setInitialQuantity(44)
+            ->markPlaced(new \DateTimeImmutable('+6 months'))->setStatus(LineStatus::CANCELLED);
+        $this->orders[1]->getCycle()?->addLine($cancelled);
+        $this->entityManager->flush();
+
+        $crawler = $this->client->request('GET', '/');
+
+        self::assertSame(['À annuler', 'À jour', 'À renouveler', 'À modifier'], $this->states($crawler));
+        self::assertSame('Saisi : 43 à 17,60 €', $crawler->filter('.broker-state span:first-child')->eq(3)->attr('title'));
+        self::assertStringContainsString('line-through', $crawler->filter('.broker-order')->first()->filter('td')->eq(3)->attr('class') ?? '');
+        self::assertSame(['Annulé', '', 'Saisi OK', 'Saisi OK'], $crawler->filter('.broker-order td:last-child')->each(static fn (Crawler $cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSelectorTextSame('#orders-count-badge', '3');
+    }
+
+    public function testUnOrdreExpireEstASaisirDeNouveau(): void
+    {
+        $this->orders[1]->markPlaced(new \DateTimeImmutable('-1 day'));
+        $this->entityManager->flush();
+
+        self::assertSame('Expiré', $this->states($this->client->request('GET', '/'))[0]);
+    }
+
+    public function testSansActionLeBadgeCompteLesOrdres(): void
+    {
+        foreach ($this->orders as $order) {
+            $order->markPlaced(new \DateTimeImmutable('+6 months'));
+        }
+        $this->entityManager->flush();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#orders-count-badge', '3');
+        self::assertSelectorNotExists('#all-orders-placed');
+        self::assertSelectorNotExists('.order-placed');
+    }
+
+    public function testConfirmeLaSaisieDUnOrdre(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+        $expiresAt = (new \DateTimeImmutable('+3 months'))->format('Y-m-d');
+
+        $this->client->submit($crawler->filter('.order-placed form')->first()->form(['expiresAt' => $expiresAt]));
+
+        self::assertResponseRedirects('/?onglet=ordres', 303);
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', "L'ordre R1 est enregistré comme saisi.");
+        self::assertSame(['À jour', 'À saisir', 'À saisir'], $this->states($crawler));
+        $order = $this->reload(1);
+        self::assertSame([39, '19.3600', $expiresAt], [$order->getPlacedQuantity(), $order->getPlacedVehicleLimit(), $order->getExpiresAt()?->format('Y-m-d')]);
+    }
+
+    public function testLaPageRevientSurLOngletDesOrdres(): void
+    {
+        $this->client->request('GET', '/?onglet=ordres');
+
+        self::assertSelectorNotExists('#tab-orders.hidden');
+        self::assertSelectorExists('#tab-positions.hidden');
+        self::assertStringContainsString('border-tv-blue', $this->client->getCrawler()->filter('[data-tab="orders"]')->attr('class') ?? '');
+    }
+
+    public function testConfirmeLaSaisieDeTousLesOrdres(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        $this->client->submit($crawler->filter('#all-orders-placed form')->form(['expiresAt' => (new \DateTimeImmutable('+3 months'))->format('Y-m-d')]));
+
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', '3 ordres enregistrés comme saisis.');
+        self::assertSame(['À jour', 'À jour', 'À jour'], $this->states($crawler));
+    }
+
+    public function testRefuseUneDateDeValiditePassee(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        $this->client->submit($crawler->filter('.order-placed form')->first()->form(['expiresAt' => '2020-01-01']));
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-error', 'La date de validité est déjà passée.');
+        self::assertNull($this->reload(1)->getPlacedQuantity());
+    }
+
+    public function testRefuseUneDateInvalide(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        $this->client->submit($crawler->filter('.order-placed form')->first()->form(['expiresAt' => '31/12/2027']));
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-error', 'La date de validité est invalide.');
+    }
+
+    public function testConfirmeLAnnulationDUnOrdre(): void
+    {
+        $this->orders[2]->markPlaced(new \DateTimeImmutable('+6 months'))->setStatus(LineStatus::CANCELLED);
+        $this->entityManager->flush();
+        $crawler = $this->client->request('GET', '/');
+
+        $this->client->submit($crawler->filter('form[action$="/annule"]')->form());
+
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', "L'annulation de l'ordre R2 est enregistrée.");
+        self::assertSame(['À saisir', 'À saisir'], $this->states($crawler));
+        self::assertNull($this->reload(2)->getPlacedQuantity());
+    }
+
+    public function testRefuseUnJetonInvalide(): void
+    {
+        $this->client->request('POST', sprintf('/ordres/%d/saisi', $this->orders[1]->getId()), ['_token' => 'faux', 'expiresAt' => '2099-01-01']);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertNull($this->reload(1)->getPlacedQuantity());
+    }
+
+    public function testUnOrdreDUnAutreUtilisateurEstIntrouvable(): void
+    {
+        $other = (new User())->setEmail('autre@example.com')->setPassword('inutilisé');
+        $this->entityManager->persist($other);
+        $this->entityManager->flush();
+        $this->client->loginUser($other);
+
+        $this->client->request('POST', sprintf('/ordres/%d/saisi', $this->orders[1]->getId()), ['_token' => 'faux', 'expiresAt' => '2099-01-01']);
+
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function states(Crawler $crawler): array
+    {
+        return $crawler->filter('.broker-state span:first-child')->each(static fn (Crawler $badge): string => trim($badge->text()));
+    }
+
+    private function reload(int $rank): Line
+    {
+        $this->entityManager->clear();
+
+        return $this->entityManager->find(Line::class, $this->orders[$rank]->getId()) ?? self::fail('Ordre introuvable.');
+    }
+}
