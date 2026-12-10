@@ -11,7 +11,7 @@
 {% set weekdays = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'] %}
 
 <!-- Contenu Onglet 3 : Journal de la stratégie -->
-<div id="tab-journal" class="bottom-tab-content hidden flex-1 overflow-auto p-0">
+<div id="tab-journal" class="bottom-tab-content {{ activeTab == 'journal' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
     <table class="w-full text-left border-collapse">
         {% for entry in dashboard.journal %}
             {% set date = entry.marketDate %}

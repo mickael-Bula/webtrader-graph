@@ -127,7 +127,7 @@ final class HomeControllerTest extends WebTestCase
 
         self::assertSelectorTextSame('#orders-count-badge', '1');
         $cells = $this->client->getCrawler()->filter('#orders-tbody td');
-        self::assertSame(['Rang 3 CORE', '8 000,00', '7 360,00', '18,48 €', '41', '757,68 €'], $cells->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['Rang 3 CORE', '8 000,00', '7 360,00', '18,48 €', '41', '757,68 €', 'À saisir', 'Saisi OK'], $cells->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
     }
 
     private function logIn(): User

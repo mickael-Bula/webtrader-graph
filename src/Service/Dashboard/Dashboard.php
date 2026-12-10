@@ -17,9 +17,11 @@ use App\Service\PlanValuation;
 final readonly class Dashboard
 {
     /**
-     * @param list<HeldLine> $tradingLines  Lignes de trading détenues, des plus récentes aux plus anciennes
-     * @param list<Line>     $pendingOrders Ordres d'achat en attente, du seuil le plus haut au plus bas
-     * @param list<LogEntry> $journal       Entrées des dernières séances journalisées, des plus récentes aux plus anciennes
+     * @param list<HeldLine>          $tradingLines  Lignes de trading détenues, des plus récentes aux plus anciennes
+     * @param list<Line>              $pendingOrders Ordres d'achat en attente, du seuil le plus haut au plus bas
+     * @param list<LogEntry>          $journal       Entrées des dernières séances journalisées, des plus récentes aux plus anciennes
+     * @param list<BrokerOrder>       $brokerOrders  Ordres à annuler chez le courtier, puis ordres en attente, avec leur état
+     * @param \DateTimeImmutable|null $defaultExpiry Date de validité proposée pour un ordre saisi aujourd'hui
      */
     public function __construct(
         public TradingPlan $plan,
@@ -29,12 +31,36 @@ final readonly class Dashboard
         public array $tradingLines,
         public array $pendingOrders,
         public array $journal = [],
+        public array $brokerOrders = [],
+        public ?\DateTimeImmutable $defaultExpiry = null,
     ) {
     }
 
     public function heldLineCount(): int
     {
         return \count($this->core->lines) + \count($this->tradingLines);
+    }
+
+    /**
+     * Nombre d'ordres qui demandent une action chez le courtier.
+     */
+    public function brokerActionCount(): int
+    {
+        return \count(array_filter($this->brokerOrders, static fn (BrokerOrder $order): bool => $order->state->requiresAction()));
+    }
+
+    /**
+     * Indique si au moins un ordre est à saisir, à modifier, à renouveler ou expiré.
+     */
+    public function hasOrdersToPlace(): bool
+    {
+        foreach ($this->brokerOrders as $order) {
+            if ($order->state->isSettledByPlacement()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

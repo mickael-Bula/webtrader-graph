@@ -4,7 +4,7 @@
 {% set close = dashboard.marketDay.vehicle.close %}
 
 <!-- Contenu Onglet 1 : Positions en cours -->
-<div id="tab-positions" class="bottom-tab-content flex-1 overflow-auto p-0">
+<div id="tab-positions" class="bottom-tab-content {{ activeTab == 'positions' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
     <table class="w-full text-left border-collapse">
         <thead>
             <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border bg-tv-panel sticky top-0">
