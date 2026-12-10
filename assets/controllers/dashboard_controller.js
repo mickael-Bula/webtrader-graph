@@ -1,5 +1,4 @@
 import { Controller } from '@hotwired/stimulus';
-import { addAlert, renderAlertsList } from '../dashboard/alerts.js';
 import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
@@ -96,7 +95,7 @@ function bindUIEvents(signal) {
         fitChart();
     });
 
-    // 5. Onglets du panneau inférieur (Positions / Ordres / Journal / Alertes)
+    // 5. Onglets du panneau inférieur (Positions / Ordres / Journal)
     document.querySelectorAll('.bottom-tab-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             const targetTab = e.currentTarget.getAttribute('data-tab');
@@ -125,26 +124,7 @@ function bindUIEvents(signal) {
         document.getElementById('core-details').classList.toggle('hidden', isExpanded);
     });
 
-    // 7. Formulaire d'ajout d'alerte
-    document.getElementById('add-alert-form').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const symbol = document.getElementById('alert-symbol').value;
-        const condition = document.getElementById('alert-condition').value;
-        const target = parseFloat(document.getElementById('alert-price').value);
-
-        if (!target || target <= 0) return;
-
-        addAlert(symbol, condition, target);
-
-        document.getElementById('alert-price').value = '';
-        renderAlertsList();
-
-        const feedback = document.getElementById('alert-feedback');
-        feedback.classList.remove('hidden');
-        setTimeout(() => feedback.classList.add('hidden'), 2200);
-    });
-
-    // 8. Écouteurs du simulateur de position (Entrée, SL, TP)
+    // 7. Écouteurs du simulateur de position (Entrée, SL, TP)
     ['sim-entry', 'sim-sl', 'sim-tp'].forEach(id => {
         document.getElementById(id).addEventListener('input', calculateRiskReward);
     });
@@ -183,7 +163,6 @@ export default class extends Controller {
         showChartMessage(null);
         renderWatchlist(selectAsset);
         renderActiveChart(true);
-        renderAlertsList();
         bindUIEvents(signal);
     }
 

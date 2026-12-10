@@ -2,7 +2,7 @@
 {# Onglet ouvert à l'affichage : celui des ordres après une confirmation, sinon les positions #}
 {% set activeTab = {ordres: 'orders', journal: 'journal'}[app.request.query.get('onglet')] ?? 'positions' %}
 {% macro tab_class(isActive) %}bottom-tab-btn whitespace-nowrap px-3 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 {{ isActive ? 'text-white border-tv-blue' : 'text-tv-muted hover:text-white border-transparent' }}{% endmacro %}
-<!-- ==================== 4. PANNEAU INFÉRIEUR COMPACT (POSITIONS, ORDRES, JOURNAL & ALERTES) ==================== -->
+<!-- ==================== 4. PANNEAU INFÉRIEUR COMPACT (POSITIONS, ORDRES & JOURNAL) ==================== -->
 <section class="bg-tv-panel border-t border-tv-border flex flex-col h-60 shrink-0">
     <!-- Barre d'onglets -->
     <div class="flex items-center justify-between px-4 border-b border-tv-border bg-tv-bg/40">
@@ -25,20 +25,16 @@
                 {% set lastEntry = dashboard ? dashboard.journal|first : null %}
                 <span id="journal-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums" title="Dernière séance journalisée">{{ lastEntry ? lastEntry.marketDate|date('d/m') : '—' }}</span>
             </button>
-            <button data-tab="alerts" class="{{ _self.tab_class(activeTab == 'alerts') }}">
-                <span>Alertes de prix</span>
-                <span id="alerts-count-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums">0</span>
-            </button>
         </div>
 
         {% if dashboard %}
             {% set valuation = dashboard.valuation %}
             <!-- Résumé du portefeuille à la dernière clôture -->
             <div id="portfolio-summary" class="hidden sm:flex items-center gap-4 text-xs whitespace-nowrap">
-                {# Faute de place, le compte et les titres ne s'affichent qu'à partir de 1 640 px #}
+                {# Faute de place, le compte et les titres ne s'affichent qu'à partir de 1 480 px #}
                 {% set orderCount = dashboard.pendingOrders|length %}
-                <span class="hidden min-[1640px]:inline text-tv-muted">Compte au {{ dashboard.marketDay.date|date('d/m/Y') }} : <strong class="text-white tabular-nums">{{ money.amount(valuation.equity) }}</strong></span>
-                <span class="hidden min-[1640px]:inline text-tv-muted">Titres : <strong class="text-white tabular-nums">{{ money.amount(dashboard.securitiesValue) }}</strong></span>
+                <span class="hidden min-[1480px]:inline text-tv-muted">Compte au {{ dashboard.marketDay.date|date('d/m/Y') }} : <strong class="text-white tabular-nums">{{ money.amount(valuation.equity) }}</strong></span>
+                <span class="hidden min-[1480px]:inline text-tv-muted">Titres : <strong class="text-white tabular-nums">{{ money.amount(dashboard.securitiesValue) }}</strong></span>
                 <span id="available-cash" class="inline-flex items-center gap-1 text-tv-muted cursor-help" title="Espèces : {{ money.amount(valuation.cash) }}{% if orderCount > 0 %}, dont {{ money.amount(dashboard.pendingOrdersAmount) }} bloqués par {{ orderCount }} ordre{{ orderCount > 1 ? 's' }} en attente{% endif %}">
                     Disponible
                     <svg class="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -60,29 +56,4 @@
         {{ include('home/_pending_orders.html.twig') }}
         {{ include('home/_journal.html.twig') }}
     {% endif %}
-
-    <!-- Contenu Onglet 2 : Alertes de prix -->
-    <div id="tab-alerts" class="bottom-tab-content hidden flex-1 overflow-auto p-3 flex flex-col gap-3">
-        <!-- Formulaire d'ajout d'alerte rapide -->
-        <form id="add-alert-form" class="flex flex-wrap items-center gap-2 bg-tv-bg p-2 rounded-lg border border-tv-border">
-            <select id="alert-symbol" class="bg-tv-panel border border-tv-border rounded-md px-2.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:border-tv-blue">
-                <option value="^FCHI">^FCHI</option>
-                <option value="LVC.PA">LVC.PA</option>
-            </select>
-            <select id="alert-condition" class="bg-tv-panel border border-tv-border rounded-md px-2.5 py-1.5 text-xs text-tv-text focus:outline-none focus:border-tv-blue">
-                <option value="above">Franchit à la hausse (≥)</option>
-                <option value="below">Casse à la baisse (≤)</option>
-            </select>
-            <input type="number" step="0.01" id="alert-price" placeholder="Prix cible..." required class="w-28 bg-tv-panel border border-tv-border rounded-md px-2.5 py-1.5 text-xs text-white tabular-nums focus:outline-none focus:border-tv-blue">
-            <button type="submit" class="bg-tv-blue hover:bg-blue-600 text-white font-semibold text-xs px-3 py-1.5 rounded-md transition-colors flex items-center gap-1">
-                <span>+ Créer l'alerte</span>
-            </button>
-            <span id="alert-feedback" class="text-[11px] text-tv-green ml-auto hidden">Alerte ajoutée !</span>
-        </form>
-
-        <!-- Liste des alertes actives -->
-        <div id="alerts-list" class="grid grid-cols-1 md:grid-cols-2 gap-2">
-            <!-- Rempli dynamiquement par JS -->
-        </div>
-    </div>
 </section>
