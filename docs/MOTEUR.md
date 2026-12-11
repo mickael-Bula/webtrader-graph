@@ -137,8 +137,9 @@ part avant les lignes achetées depuis. Les instantanés déjà
 enregistrés ne sont pas recalculés.
 
 La saisie est refusée si la quantité ou un cours ne sont pas positifs, si la date est future, si les espèces ne
-suffisent pas à la date d'achat, ou si la cible est déjà atteinte par le dernier cours : le moteur vendrait la position
-dès la séance suivante. Les ordres en attente ne se saisissent pas à la main.
+suffisent pas, ou si la cible est déjà atteinte par le dernier cours : le moteur vendrait la position dès la séance
+suivante. Les espèces tiennent compte de tous les achats enregistrés, même postérieurs à la date saisie : l'argent
+investi depuis n'est plus disponible. Les ordres en attente ne se saisissent pas à la main.
 
 ## En cas de problème
 

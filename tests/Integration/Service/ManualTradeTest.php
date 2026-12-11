@@ -145,7 +145,7 @@ final class ManualTradeTest extends EngineTestCase
         yield 'date future' => [new ManualPosition(new \DateTimeImmutable('2026-12-12'), 40, 20.0, 7800.0, false), "La date d'achat ne peut pas être dans le futur."];
         yield 'CORE avec cible' => [new ManualPosition($date, 40, 20.0, 7800.0, true, 25.0), "Une position CORE n'a pas de cible de revente."];
         yield 'cible sous le prix' => [new ManualPosition($date, 40, 20.0, 7800.0, false, 20.0), "La cible de revente doit dépasser le prix d'achat."];
-        yield 'espèces insuffisantes' => [new ManualPosition($date, 400, 20.0, 7800.0, true), 'Espèces insuffisantes : 7 500,00 € disponibles le 01/10/2026 pour un achat de 8 000,00 €.'];
+        yield 'espèces insuffisantes' => [new ManualPosition($date, 400, 20.0, 7800.0, true), 'Espèces insuffisantes : 7 500,00 € disponibles pour un achat de 8 000,00 €.'];
     }
 
     #[DataProvider('invalidPositions')]

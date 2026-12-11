@@ -108,7 +108,7 @@ final class ManualPositionControllerTest extends WebTestCase
         $crawler = $this->submit(['tradeDate' => '2026-12-04', 'quantity' => '400', 'vehiclePrice' => '20', 'type' => 'core']);
 
         self::assertResponseIsUnprocessable();
-        self::assertAnySelectorTextSame('[role="alert"]', 'Espèces insuffisantes : 7 500,00 € disponibles le 04/12/2026 pour un achat de 8 000,00 €.');
+        self::assertAnySelectorTextSame('[role="alert"]', 'Espèces insuffisantes : 7 500,00 € disponibles pour un achat de 8 000,00 €.');
         self::assertSame('400', $crawler->filter('input[name="manual_position[quantity]"]')->attr('value'));
         self::assertSame(0, $this->entityManager->getRepository(Line::class)->count());
     }

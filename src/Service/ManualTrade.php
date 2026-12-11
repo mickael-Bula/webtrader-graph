@@ -52,7 +52,9 @@ final readonly class ManualTrade
         $cost = $position->quantity * $position->vehiclePrice;
         $valuation = $this->planValuator->valuate($plan, $position->vehiclePrice, $position->tradeDate);
         if ($valuation->cash < $cost) {
-            throw new \DomainException(sprintf('Espèces insuffisantes : %s € disponibles le %s pour un achat de %s €.', $this->format($valuation->cash), $position->tradeDate->format('d/m/Y'), $this->format($cost)));
+            // Les espèces tiennent compte de tous les achats enregistrés, même postérieurs : l'argent déjà investi depuis
+            // n'est plus disponible
+            throw new \DomainException(sprintf('Espèces insuffisantes : %s € disponibles pour un achat de %s €.', $this->format($valuation->cash), $this->format($cost)));
         }
 
         $sellTarget = $this->sellTarget($plan, $vehicle, $position);
