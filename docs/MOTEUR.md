@@ -131,7 +131,9 @@ si la position est CORE ; une cible de revente peut être donnée, sinon elle es
 | Journal | « Position ajoutée à la main : achat de 100 LVC.PA à 18,00 € le 15/06/2026, en CORE » |
 
 L'achat entre dans le PRU, les espèces et l'exposition, donc dans le calcul de la phase. Le moteur traite ensuite la
-ligne comme les siennes : revente à la cible selon la phase, CORE vendu seulement en phase 4. Les instantanés déjà
+ligne comme les siennes : revente à la cible selon la phase, CORE vendu seulement en phase 4. Le CORE est vendu du plus
+ancien au plus récent selon la date d'achat, et non selon la date de saisie : une position ancienne saisie aujourd'hui
+part avant les lignes achetées depuis. Les instantanés déjà
 enregistrés ne sont pas recalculés.
 
 La saisie est refusée si la quantité ou un cours ne sont pas positifs, si la date est future, si les espèces ne

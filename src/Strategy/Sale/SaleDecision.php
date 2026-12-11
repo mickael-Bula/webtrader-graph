@@ -12,7 +12,7 @@ final readonly class SaleDecision
     /**
      * @param int $soldQuantity     Parts de la ligne à vendre
      * @param int $keptQuantity     Parts de la ligne à conserver, dans une nouvelle ligne CORE
-     * @param int $soldCoreQuantity Parts CORE à vendre en plus, en commençant par les plus récentes
+     * @param int $soldCoreQuantity Parts CORE à vendre en plus, en commençant par les plus anciennes
      */
     private function __construct(
         public int $soldQuantity,

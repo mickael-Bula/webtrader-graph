@@ -126,7 +126,7 @@ final readonly class SaleProcessor
     }
 
     /**
-     * Vend des parts CORE, en commençant par les lignes les plus récentes.
+     * Vend des parts CORE, en commençant par les lignes achetées le plus tôt.
      */
     private function sellCore(TradingPlan $plan, int $quantity, float $price, PlanValuation $valuation, MarketDay $marketDay): void
     {
@@ -134,7 +134,7 @@ final readonly class SaleProcessor
             return;
         }
 
-        foreach ($this->lineRepository->findCoreLifo($plan) as $line) {
+        foreach ($this->lineRepository->findCoreOldestFirst($plan) as $line) {
             $soldQuantity = min($quantity, $line->getQuantity());
             $this->execute($line, $plan, $soldQuantity, $price, $valuation, $marketDay);
             $quantity -= $soldQuantity;

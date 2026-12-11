@@ -90,7 +90,7 @@ L'exposition est calculée une fois par jour de cotation, **avant** les ventes.
 | 1 | `< 25 %` | Aucune vente (constitution du CORE) | *(court-circuit dans `processDailySales`)* + test `PhaseOneSellingStrategyTest` |
 | 2 | `25 % ≤ e < 50 %` | Vendre `round(qty · lvcBuy / lvcSell)` LVC (≈ capital engagé) ; le reliquat (≥ 1 LVC) devient une **ligne CORE** au prix d'achat historique. Si reliquat < 1, clôture totale | `PhaseTwoSellingStrategy` |
 | 3 | `50 % ≤ e < 75 %` | Vente intégrale de la ligne | `PhaseThreeSellingStrategy` |
-| 4 | `e ≥ 75 %` | Vente intégrale de la ligne + vente de lignes CORE (LIFO) pour ramener l'exposition sous 75 % | `PhaseFourSellingStrategy` |
+| 4 | `e ≥ 75 %` | Vente intégrale de la ligne + vente de lignes CORE (de la plus ancienne à la plus récente par date d'achat, décidé le 11/12/2026 ; LIFO dans l'ancienne application) pour ramener l'exposition sous 75 % | `PhaseFourSellingStrategy` |
 
 Exemple phase 2 : 10 LVC achetés à 20 €, objectif 24 € ⇒ vente de `round(200/24) = 8` LVC, 2 LVC deviennent CORE.
 

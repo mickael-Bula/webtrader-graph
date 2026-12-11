@@ -123,20 +123,29 @@ class LineRepository extends ServiceEntityRepository
     }
 
     /**
-     * Retourne les lignes CORE détenues par un plan, de la plus récente à la plus ancienne.
+     * Retourne les lignes CORE détenues par un plan, de la plus ancienne à la plus récente selon leur date d'achat.
+     *
+     * Un reliquat de phase 2 n'a pas d'achat propre : il prend la date d'achat de sa ligne d'origine. La date de saisie
+     * ne compte pas, une position ajoutée à la main pouvant être antérieure aux lignes déjà enregistrées.
      *
      * @return list<Line>
      */
-    public function findCoreLifo(TradingPlan $plan): array
+    public function findCoreOldestFirst(TradingPlan $plan): array
     {
         return array_values($this->createQueryBuilder('line')
+            ->addSelect('COALESCE(purchase.tradeDate, parentPurchase.tradeDate) AS HIDDEN purchaseDate')
             ->join('line.cycle', 'cycle')
+            ->leftJoin('line.executions', 'purchase', 'WITH', 'purchase.side = :buy')
+            ->leftJoin('line.parentLine', 'parent')
+            ->leftJoin('parent.executions', 'parentPurchase', 'WITH', 'parentPurchase.side = :buy')
             ->where('cycle.tradingPlan = :plan')
             ->andWhere('line.status = :running')
             ->andWhere('line.isCore = true')
             ->setParameter('plan', $plan)
             ->setParameter('running', LineStatus::RUNNING)
-            ->orderBy('line.id', 'DESC')
+            ->setParameter('buy', ExecutionSide::BUY)
+            ->orderBy('purchaseDate', 'ASC')
+            ->addOrderBy('line.id', 'ASC')
             ->getQuery()
             ->getResult());
     }
