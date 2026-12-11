@@ -5,6 +5,12 @@
 
 <!-- Contenu Onglet 1 : Positions en cours -->
 <div id="tab-positions" class="bottom-tab-content {{ activeTab == 'positions' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
+    <div class="flex items-center gap-3 px-4 py-1.5 border-b border-tv-border/60 text-xs">
+        {% for message in app.flashes('position_success') %}
+            <p role="status" class="position-flash-success text-tv-green">{{ message }}</p>
+        {% endfor %}
+        <a id="add-position" href="{{ path('app_position_new') }}" class="ml-auto text-tv-blue hover:text-white font-semibold transition-colors">+ Ajouter une position</a>
+    </div>
     <table class="w-full text-left border-collapse">
         <thead>
             <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border bg-tv-panel sticky top-0">
