@@ -255,8 +255,8 @@ Contraintes :
 | `referenceHigh` | `string` | `NUMERIC(14,4)` | `NOT NULL`, `CHECK (> 0)` ; plus haut à partir duquel la grille est calculée (mis à jour par le trailing tant que le cycle est `waiting`) |
 | `referenceHighVehicle` | `?string` | `NUMERIC(14,4)` | inutilisé : reste `NULL` (§ 8.5) |
 | `status` | `CycleStatus` | `VARCHAR(10)` | `CHECK` |
-| `origin` | `CycleOrigin` | `VARCHAR(10)` | `workflow` (calculé) ou `manual` (bouton « Ajouter une position ») |
-| `isActive` | `bool` | `BOOLEAN` | `true` = dernier entrypoint actif. Défaut `true` ; pour un cycle `manual`, le code doit le passer à `false` sauf si la case est cochée |
+| `origin` | `CycleOrigin` | `VARCHAR(10)` | `workflow` (calculé) ou `manual` (position ajoutée à la main, `ManualTrade`) |
+| `isActive` | `bool` | `BOOLEAN` | `true` = dernier entrypoint actif. Défaut `true` ; toujours `false` pour un cycle `manual` (la case « actif » de l'ancienne application n'est pas reprise : le moteur ne lit pas ce champ) |
 | `triggeredOn` | `?DateTimeImmutable` | `DATE` | date de cotation où la ligne de rang 1 a été achetée |
 | `closedOn` | `?DateTimeImmutable` | `DATE` | date de clôture du cycle, hors lignes CORE conservées (§ 8.1) |
 | `createdAt` | `DateTimeImmutable` | `TIMESTAMPTZ` | |

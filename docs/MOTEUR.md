@@ -117,6 +117,27 @@ supprimé par la purge. Les achats restent déclenchés par le cours, que l'ordr
 Chaque séance est traitée en une seule transaction par `DailyStrategyEngine` : en cas d'erreur, rien n'est enregistré, et elle
 sera reprise au lancement suivant.
 
+## Positions ajoutées à la main
+
+`ManualTrade::addPosition()` enregistre une position déjà achetée chez le courtier, par exemple un titre acheté avant
+de démarrer la stratégie. Elle reçoit la date d'achat, la quantité, le prix payé, le cours du CAC ce jour-là, et indique
+si la position est CORE ; une cible de revente peut être donnée, sinon elle est calculée comme pour un achat du moteur.
+
+| Élément créé | Contenu |
+|---|---|
+| Cycle | Origine `manual`, jamais actif ; point d'entrée au cours du CAC saisi. Clôturé dès sa création pour une position CORE, en cours sinon |
+| Ligne | Rang 1, en cours, avec la cible de revente (aucune en CORE) |
+| Exécution | Achat d'origine `user`, à la date saisie |
+| Journal | « Position ajoutée à la main : achat de 100 LVC.PA à 18,00 € le 15/06/2026, en CORE » |
+
+L'achat entre dans le PRU, les espèces et l'exposition, donc dans le calcul de la phase. Le moteur traite ensuite la
+ligne comme les siennes : revente à la cible selon la phase, CORE vendu seulement en phase 4. Les instantanés déjà
+enregistrés ne sont pas recalculés.
+
+La saisie est refusée si la quantité ou un cours ne sont pas positifs, si la date est future, si les espèces ne
+suffisent pas à la date d'achat, ou si la cible est déjà atteinte par le dernier cours : le moteur vendrait la position
+dès la séance suivante. Les ordres en attente ne se saisissent pas à la main.
+
 ## En cas de problème
 
 | Message | Cause probable | Solution |
