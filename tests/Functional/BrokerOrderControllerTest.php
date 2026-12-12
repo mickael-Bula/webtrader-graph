@@ -81,7 +81,7 @@ final class BrokerOrderControllerTest extends WebTestCase
         self::assertSame(['À annuler', 'À jour', 'À renouveler', 'À modifier'], $this->states($crawler));
         self::assertSame('Saisi : 43 à 17,60 €', $crawler->filter('.broker-state span:first-child')->eq(3)->attr('title'));
         self::assertStringContainsString('line-through', $crawler->filter('.broker-order')->first()->filter('td')->eq(3)->attr('class') ?? '');
-        self::assertSame(['Annulé', '', 'Saisi OK', 'Saisi OK'], $crawler->filter('.broker-order td:last-child')->each(static fn (Crawler $cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['Annulé', 'Retirer', 'Saisi OK Retirer', 'Saisi OK Retirer'], $crawler->filter('.broker-order td:last-child')->each(static fn (Crawler $cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
         self::assertSelectorTextSame('#orders-count-badge', '3');
     }
 
@@ -175,6 +175,76 @@ final class BrokerOrderControllerTest extends WebTestCase
         self::assertSelectorTextSame('.broker-flash-success', "L'annulation de l'ordre R2 est enregistrée.");
         self::assertSame(['À saisir', 'À saisir'], $this->states($crawler));
         self::assertNull($this->reload(2)->getPlacedQuantity());
+    }
+
+    public function testRetireUnOrdreJamaisSaisi(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+        $form = $crawler->filter('form.order-withdraw')->eq(1);
+        self::assertSame("Retirer l'ordre R2 ?", $form->attr('data-turbo-confirm'));
+        $id = $this->orders[2]->getId();
+
+        $this->client->submit($form->form());
+
+        self::assertResponseRedirects('/?onglet=ordres', 303);
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', "L'ordre R2 est retiré.");
+        self::assertSame(['À saisir', 'À saisir'], $this->states($crawler));
+        $this->entityManager->clear();
+        self::assertNull($this->entityManager->find(Line::class, $id));
+    }
+
+    public function testUnOrdreSaisiRetireResteAAnnulerChezLeCourtier(): void
+    {
+        $this->orders[2]->markPlaced(new \DateTimeImmutable('+6 months'));
+        $this->entityManager->flush();
+        $crawler = $this->client->request('GET', '/');
+
+        $this->client->submit($crawler->filter('form.order-withdraw')->eq(1)->form());
+
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', "L'ordre R2 est retiré : annulez-le chez le courtier, puis confirmez avec « Annulé ».");
+        self::assertSame(['À annuler', 'À saisir', 'À saisir'], $this->states($crawler));
+        self::assertSame(LineStatus::CANCELLED, $this->reload(2)->getStatus());
+    }
+
+    public function testLeDernierOrdreDuCycleEnAttenteNePeutPasEtreRetire(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+        $lastForm = $crawler->filter('form.order-withdraw')->eq(2)->form();
+        $this->client->submit($crawler->filter('form.order-withdraw')->eq(0)->form());
+        $crawler = $this->client->request('GET', '/');
+        $this->client->submit($crawler->filter('form.order-withdraw')->eq(0)->form());
+
+        $crawler = $this->client->request('GET', '/');
+        self::assertCount(0, $crawler->filter('form.order-withdraw'));
+        self::assertSame('Dernier ordre du cycle en attente : le moteur en a besoin pour suivre le marché.', $crawler->filter('.order-withdraw-disabled')->attr('title'));
+
+        // Un formulaire affiché avant les deux retraits est refusé
+        $this->client->submit($lastForm);
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-error', "C'est le dernier ordre du cycle en attente : le moteur en a besoin pour suivre le marché.");
+        self::assertSame(LineStatus::WAITING, $this->reload(3)->getStatus());
+    }
+
+    public function testRefuseDeRetirerAvecUnJetonInvalide(): void
+    {
+        $this->client->request('POST', sprintf('/ordres/%d/retirer', $this->orders[1]->getId()), ['_token' => 'faux']);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame(LineStatus::WAITING, $this->reload(1)->getStatus());
+    }
+
+    public function testNePeutPasRetirerLOrdreDUnAutreUtilisateur(): void
+    {
+        $other = (new User())->setEmail('autre@example.com')->setPassword('inutilisé');
+        $this->entityManager->persist($other);
+        $this->entityManager->flush();
+        $this->client->loginUser($other);
+
+        $this->client->request('POST', sprintf('/ordres/%d/retirer', $this->orders[1]->getId()), ['_token' => 'faux']);
+
+        self::assertResponseStatusCodeSame(404);
     }
 
     public function testRefuseUnJetonInvalide(): void

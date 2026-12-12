@@ -8,6 +8,7 @@ use App\Broker\OrderPlacement;
 use App\Entity\Line;
 use App\Entity\User;
 use App\Service\Dashboard\DashboardData;
+use App\Service\ManualTrade;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -16,13 +17,14 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 /**
- * Confirmations de l'utilisateur : ordres saisis ou annulés chez le courtier.
+ * Actions de l'utilisateur sur les ordres : saisis ou annulés chez le courtier, retirés de la stratégie.
  */
 final class BrokerOrderController extends AbstractController
 {
     public function __construct(
         private readonly OrderPlacement $orderPlacement,
         private readonly DashboardData $dashboardData,
+        private readonly ManualTrade $manualTrade,
     ) {
     }
 
@@ -62,6 +64,25 @@ final class BrokerOrderController extends AbstractController
         $this->denyUnlessValidToken('order-cancelled-'.$line->getId(), $request);
 
         $this->attempt(fn () => $this->orderPlacement->confirmCancellation($line), sprintf("L'annulation de l'ordre R%d est enregistrée.", $line->getRank()));
+
+        return $this->backToOrders();
+    }
+
+    #[Route('/ordres/{id}/retirer', name: 'app_order_withdraw', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function withdraw(Line $line, Request $request, #[CurrentUser] User $user): Response
+    {
+        $this->denyUnlessOwned($line, $user);
+        $this->denyUnlessValidToken('order-withdraw-'.$line->getId(), $request);
+
+        $rank = $line->getRank();
+        try {
+            $toCancel = $this->manualTrade->withdrawOrder($line);
+            $this->addFlash('broker_success', $toCancel
+                ? sprintf("L'ordre R%d est retiré : annulez-le chez le courtier, puis confirmez avec « Annulé ».", $rank)
+                : sprintf("L'ordre R%d est retiré.", $rank));
+        } catch (\DomainException $exception) {
+            $this->addFlash('broker_error', $exception->getMessage());
+        }
 
         return $this->backToOrders();
     }

@@ -16,6 +16,7 @@ use App\Enum\LineStatus;
 use App\Repository\LineRepository;
 use App\Repository\LogEntryRepository;
 use App\Repository\QuoteRepository;
+use App\Service\ManualTrade;
 use App\Service\PlanValuator;
 use Psr\Clock\ClockInterface;
 
@@ -32,6 +33,7 @@ final readonly class DashboardData
         private BrokerOrderStateResolver $brokerOrderStateResolver,
         private OrderPlacement $orderPlacement,
         private ClockInterface $clock,
+        private ManualTrade $manualTrade,
     ) {
     }
 
@@ -93,7 +95,7 @@ final readonly class DashboardData
         foreach ($pendingOrders as $line) {
             $state = $this->brokerOrderStateResolver->resolve($line, $today);
             if (null !== $state) {
-                $orders[] = new BrokerOrder($line, $state);
+                $orders[] = new BrokerOrder($line, $state, $this->manualTrade->canWithdraw($line));
             }
         }
 

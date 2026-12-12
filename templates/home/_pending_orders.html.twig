@@ -76,6 +76,7 @@
                         {% endif %}
                     </td>
                     <td class="py-2 px-4 text-right">
+                        <div class="flex items-start justify-end gap-3">
                         {% if isCancelled %}
                             <form method="post" action="{{ path('app_order_cancelled', {id: line.id}) }}" class="inline">
                                 <input type="hidden" name="_token" value="{{ csrf_token('order-cancelled-' ~ line.id) }}">
@@ -91,6 +92,17 @@
                                 </form>
                             </details>
                         {% endif %}
+                        {% if not isCancelled %}
+                            {% if order.withdrawable %}
+                                <form method="post" action="{{ path('app_order_withdraw', {id: line.id}) }}" class="order-withdraw inline" data-turbo-confirm="Retirer l'ordre R{{ line.rank }} ?">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('order-withdraw-' ~ line.id) }}">
+                                    <button type="submit" class="text-tv-muted hover:text-tv-red hover:underline">Retirer</button>
+                                </form>
+                            {% else %}
+                                <button type="button" disabled class="order-withdraw-disabled text-tv-muted/40 cursor-not-allowed" title="Dernier ordre du cycle en attente : le moteur en a besoin pour suivre le marché.">Retirer</button>
+                            {% endif %}
+                        {% endif %}
+                        </div>
                     </td>
                 </tr>
             {% else %}

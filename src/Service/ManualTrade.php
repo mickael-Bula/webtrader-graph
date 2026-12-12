@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Engine\PendingOrderRemover;
 use App\Entity\Cycle;
 use App\Entity\Execution;
 use App\Entity\Instrument;
@@ -22,7 +23,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
 
 /**
- * Actions saisies à la main, hors du moteur.
+ * Actions saisies à la main, hors du moteur : positions déjà achetées, ordres retirés.
  */
 final readonly class ManualTrade
 {
@@ -33,6 +34,7 @@ final readonly class ManualTrade
         private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
         private ClockInterface $clock,
+        private PendingOrderRemover $pendingOrderRemover,
     ) {
     }
 
@@ -111,6 +113,46 @@ final readonly class ManualTrade
         $this->entityManager->flush();
 
         return $line;
+    }
+
+    /**
+     * Retire un ordre en attente à la demande de l'utilisateur, comme le moteur le fait : un ordre jamais saisi chez le
+     * courtier est supprimé, un ordre saisi reste affiché, à annuler chez le courtier.
+     *
+     * @return bool Vrai si l'ordre reste à annuler chez le courtier
+     *
+     * @throws \DomainException si l'ordre n'est plus en attente, ou s'il est le dernier du cycle en attente
+     */
+    public function withdrawOrder(Line $line): bool
+    {
+        if (LineStatus::WAITING !== $line->getStatus()) {
+            throw new \DomainException("Cet ordre n'est plus en attente.");
+        }
+        if (!$this->canWithdraw($line)) {
+            throw new \DomainException("C'est le dernier ordre du cycle en attente : le moteur en a besoin pour suivre le marché.");
+        }
+
+        $this->pendingOrderRemover->removeLine($line, $this->today(), "retiré par l'utilisateur", LogOrigin::USER);
+        $this->entityManager->flush();
+
+        return LineStatus::CANCELLED === $line->getStatus();
+    }
+
+    /**
+     * Le cycle en attente du moteur doit garder au moins un ordre : vide, il ne serait jamais déclenché, et le moteur
+     * n'en ouvrirait pas d'autre. Les ordres restants d'un cycle déjà déclenché peuvent tous être retirés.
+     */
+    public function canWithdraw(Line $line): bool
+    {
+        $cycle = $line->getCycle();
+        if (LineStatus::WAITING !== $line->getStatus() || null === $cycle) {
+            return false;
+        }
+        if (CycleStatus::WAITING !== $cycle->getStatus() || CycleOrigin::WORKFLOW !== $cycle->getOrigin()) {
+            return true;
+        }
+
+        return $cycle->getLines()->filter(static fn (Line $other): bool => LineStatus::WAITING === $other->getStatus())->count() > 1;
     }
 
     private function validate(ManualPosition $position): void

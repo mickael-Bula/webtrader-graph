@@ -109,10 +109,15 @@ Le moteur ne passe aucun ordre : l'utilisateur confirme dans l'application ceux 
 | À jour | Confirmé, identique au calcul |
 | À renouveler | Confirmé, mais sa validité finit dans moins de `app.order_renewal_notice_months` mois (1) |
 | Expiré | Validité dépassée : le courtier l'a supprimé, il est à saisir de nouveau |
-| À annuler | Purgé par la stratégie alors qu'il était saisi : la ligne reste `cancelled` jusqu'à la confirmation |
+| À annuler | Purgé par la stratégie, ou retiré par l'utilisateur, alors qu'il était saisi : la ligne reste `cancelled` jusqu'à la confirmation |
 
 La validité proposée à la saisie est de `app.order_validity_months` mois (3). Un ordre jamais saisi est simplement
 supprimé par la purge. Les achats restent déclenchés par le cours, que l'ordre ait été confirmé ou non.
+
+L'utilisateur peut aussi retirer un ordre en attente (bouton « Retirer », `ManualTrade::withdrawOrder()`), avec les mêmes
+règles que la purge : supprimé s'il n'a jamais été saisi, à annuler chez le courtier sinon. Le dernier ordre du cycle en
+attente ne peut pas être retiré : vide, ce cycle ne serait jamais déclenché, et le moteur n'en ouvrirait pas d'autre. Les
+ordres restants d'un cycle déjà déclenché peuvent tous l'être.
 
 Chaque séance est traitée en une seule transaction par `DailyStrategyEngine` : en cas d'erreur, rien n'est enregistré, et elle
 sera reprise au lancement suivant.

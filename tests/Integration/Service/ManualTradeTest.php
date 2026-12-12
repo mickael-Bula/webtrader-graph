@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Service;
 
+use App\Broker\BrokerOrderStateResolver;
 use App\Engine\CycleOpener;
+use App\Engine\PendingOrderRemover;
 use App\Engine\SaleProcessor;
 use App\Entity\Cycle;
 use App\Entity\Line;
+use App\Entity\LogEntry;
+use App\Enum\BrokerOrderState;
 use App\Enum\CycleOrigin;
 use App\Enum\CycleStatus;
 use App\Enum\ExecutionSide;
@@ -41,6 +45,7 @@ final class ManualTradeTest extends EngineTestCase
             $container->get(TradeLogger::class),
             $this->entityManager,
             new MockClock('2026-12-11 10:00:00'),
+            $container->get(PendingOrderRemover::class),
         );
     }
 
@@ -226,6 +231,109 @@ final class ManualTradeTest extends EngineTestCase
         $sold = self::getContainer()->get(SaleProcessor::class)->process($this->plan, $this->marketDay(9000, 30.0, date: '2026-12-14'));
 
         self::assertSame([], $sold);
+    }
+
+    public function testRetireUnOrdreJamaisSaisi(): void
+    {
+        $cycle = $this->waitingCycle();
+
+        self::assertFalse($this->manualTrade->withdrawOrder($this->rank($cycle, 2)));
+
+        self::assertSame([1, 3], $this->each($cycle->getLines(), static fn (Line $line) => $line->getRank()));
+        self::assertSame(2, $this->entityManager->getRepository(Line::class)->count());
+        $entries = $this->withdrawals();
+        self::assertCount(1, $entries);
+        $entry = $entries[0];
+        self::assertSame("Ordre d'achat supprimé : 41 LVC.PA à 18,48 € (retiré par l'utilisateur)", $entry->getMessage());
+        self::assertSame(LogAction::POSITION_CLEANUP, $entry->getAction());
+        self::assertSame(LogOrigin::USER, $entry->getOrigin());
+        self::assertSame('2026-12-11', $entry->getMarketDate()?->format('Y-m-d'));
+    }
+
+    public function testUnOrdreSaisiResteAAnnulerChezLeCourtier(): void
+    {
+        $order = $this->rank($this->waitingCycle(), 2)->markPlaced(new \DateTimeImmutable('2027-03-11'));
+        $this->entityManager->flush();
+
+        self::assertTrue($this->manualTrade->withdrawOrder($order));
+
+        self::assertSame(LineStatus::CANCELLED, $order->getStatus());
+        self::assertSame(BrokerOrderState::TO_CANCEL, self::getContainer()->get(BrokerOrderStateResolver::class)->resolve($order, new \DateTimeImmutable('2026-12-11')));
+        self::assertSame("Ordre d'achat à annuler chez le courtier : 41 LVC.PA à 18,48 € (retiré par l'utilisateur)", $this->withdrawals()[0]->getMessage());
+    }
+
+    public function testRefuseDeRetirerLeDernierOrdreDuCycleEnAttente(): void
+    {
+        $cycle = $this->waitingCycle();
+        $this->manualTrade->withdrawOrder($this->rank($cycle, 1));
+        $this->manualTrade->withdrawOrder($this->rank($cycle, 2));
+        $last = $this->rank($cycle, 3);
+
+        self::assertFalse($this->manualTrade->canWithdraw($last));
+        try {
+            $this->manualTrade->withdrawOrder($last);
+            self::fail('Le retrait aurait dû être refusé.');
+        } catch (\DomainException $exception) {
+            self::assertSame("C'est le dernier ordre du cycle en attente : le moteur en a besoin pour suivre le marché.", $exception->getMessage());
+        }
+
+        self::assertSame(LineStatus::WAITING, $last->getStatus());
+        self::assertCount(2, $this->withdrawals());
+    }
+
+    public function testRefuseDeRetirerUnOrdreQuiNEstPlusEnAttente(): void
+    {
+        $bought = $this->rank($this->waitingCycle(), 1)->setStatus(LineStatus::RUNNING)->setQuantity(39);
+        $this->entityManager->flush();
+
+        self::assertFalse($this->manualTrade->canWithdraw($bought));
+        $this->expectExceptionObject(new \DomainException("Cet ordre n'est plus en attente."));
+
+        $this->manualTrade->withdrawOrder($bought);
+    }
+
+    public function testLeDernierOrdreDUnCycleDejaDeclenchePeutEtreRetire(): void
+    {
+        $cycle = $this->waitingCycle()->setStatus(CycleStatus::RUNNING);
+        $this->rank($cycle, 1)->setStatus(LineStatus::RUNNING)->setQuantity(39);
+        $this->rank($cycle, 2)->setStatus(LineStatus::RUNNING)->setQuantity(41);
+        $this->entityManager->flush();
+        $last = $this->rank($cycle, 3);
+
+        self::assertTrue($this->manualTrade->canWithdraw($last));
+        $this->manualTrade->withdrawOrder($last);
+
+        self::assertSame([1, 2], $this->each($cycle->getLines(), static fn (Line $line) => $line->getRank()));
+    }
+
+    /**
+     * Cycle ouvert pour une clôture à 8 000 et 22 € : R1 (39 à 19,36 €), R2 (41 à 18,48 €) et R3 (43 à 17,60 €).
+     */
+    private function waitingCycle(): Cycle
+    {
+        $cycle = self::getContainer()->get(CycleOpener::class)->open($this->plan, 8000, $this->marketDay());
+        $this->entityManager->flush();
+
+        return $cycle;
+    }
+
+    /**
+     * @return list<LogEntry> Entrées des ordres retirés, sans celles de l'ouverture du cycle
+     */
+    private function withdrawals(): array
+    {
+        return array_values(array_filter($this->logEntries(), static fn (LogEntry $entry): bool => LogAction::POSITION_CLEANUP === $entry->getAction()));
+    }
+
+    private function rank(Cycle $cycle, int $rank): Line
+    {
+        foreach ($cycle->getLines() as $line) {
+            if ($rank === $line->getRank()) {
+                return $line;
+            }
+        }
+
+        throw new \LogicException(sprintf('Le cycle n\'a pas de ligne de rang %d.', $rank));
     }
 
     private function core(): ManualPosition
