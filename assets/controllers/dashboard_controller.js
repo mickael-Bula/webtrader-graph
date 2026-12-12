@@ -134,7 +134,13 @@ export default class extends Controller {
         panel.addEventListener('turbo:frame-render', release, { signal });
         // Sans remplacement du panneau (erreur réseau ou serveur, réponse sans le cadre), il ne doit pas rester bloqué
         panel.addEventListener('turbo:submit-end', (event) => { if (!event.detail.success) release(); }, { signal });
-        panel.addEventListener('turbo:frame-missing', release, { signal });
+        // Réponse sans le panneau (page de connexion après une session expirée, page d'erreur) : l'afficher en entier
+        // plutôt que le texte « Content missing » de Turbo à la place du panneau
+        panel.addEventListener('turbo:frame-missing', (event) => {
+            release();
+            event.preventDefault();
+            event.detail.visit(event.detail.response);
+        }, { signal });
         panel.addEventListener('turbo:fetch-request-error', release, { signal });
     }
 
