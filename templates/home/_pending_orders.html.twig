@@ -10,6 +10,8 @@
 } %}
 {% set today = 'today'|date('Y-m-d') %}
 {% set defaultExpiry = dashboard.defaultExpiry|date('Y-m-d') %}
+{# Fenêtre flottante des formulaires « Saisi », placée par chaque formulaire #}
+{% set popoverClass = 'absolute z-20 flex items-center gap-2 whitespace-nowrap bg-tv-panel border border-tv-border rounded-lg shadow-lg shadow-black/40 px-2.5 py-1.5' %}
 
 <!-- Contenu Onglet 2 : Ordres d'achat en attente, et leur état chez le courtier -->
 <div id="tab-orders" class="bottom-tab-content {{ activeTab == 'orders' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
@@ -21,16 +23,19 @@
 
     {% if dashboard.hasOrdersToPlace %}
         <!-- Confirmation groupée des ordres à saisir, à modifier, à renouveler ou expirés -->
-        <details id="all-orders-placed" class="px-4 py-1.5 border-b border-tv-border text-xs">
-            <summary class="cursor-pointer text-tv-blue hover:underline w-fit">Tout marquer comme saisi chez le courtier</summary>
-            <form method="post" action="{{ path('app_orders_placed') }}" class="mt-1.5 flex items-center gap-2">
-                <input type="hidden" name="_token" value="{{ csrf_token('orders-placed') }}">
-                <label class="text-tv-muted">Valables jusqu'au
-                    <input type="date" name="expiresAt" value="{{ defaultExpiry }}" min="{{ today }}" required class="ml-1 bg-tv-bg border border-tv-border rounded px-1.5 py-0.5 text-white [color-scheme:dark]">
-                </label>
-                <button type="submit" class="bg-tv-blue hover:bg-tv-blue/80 text-white font-semibold rounded px-2.5 py-1">Confirmer</button>
-            </form>
-        </details>
+        <div class="px-4 py-1.5 border-b border-tv-border text-xs">
+            <details id="all-orders-placed" class="relative w-fit" data-controller="popover">
+                <summary class="cursor-pointer text-tv-blue hover:underline list-none [&::-webkit-details-marker]:hidden">Tout marquer comme saisi chez le courtier</summary>
+                <form method="post" action="{{ path('app_orders_placed') }}" class="{{ popoverClass }} left-0 top-full mt-1">
+                    <input type="hidden" name="_token" value="{{ csrf_token('orders-placed') }}">
+                    <label class="text-tv-muted">Valables jusqu'au
+                        <input type="date" name="expiresAt" value="{{ defaultExpiry }}" min="{{ today }}" required class="ml-1 bg-tv-bg border border-tv-border rounded px-1.5 py-0.5 text-white [color-scheme:dark]">
+                    </label>
+                    <button type="submit" class="bg-tv-blue hover:bg-tv-blue/80 text-white font-semibold rounded px-2.5 py-1">Confirmer</button>
+                    <button type="button" data-action="popover#close" class="text-tv-muted hover:text-white">Annuler</button>
+                </form>
+            </details>
+        </div>
     {% endif %}
 
     <table class="w-full text-left border-collapse">
@@ -83,12 +88,16 @@
                                 <button type="submit" class="text-tv-red hover:underline font-semibold">Annulé</button>
                             </form>
                         {% elseif state.settledByPlacement %}
-                            <details class="order-placed inline-block text-left">
-                                <summary class="cursor-pointer text-tv-blue hover:underline font-semibold list-none text-right">Saisi</summary>
-                                <form method="post" action="{{ path('app_order_placed', {id: line.id}) }}" class="mt-1 flex items-center gap-1.5">
+                            {# La fenêtre s'ouvre à gauche du bouton, sur la même ligne : le tableau garde sa hauteur #}
+                            <details class="order-placed relative inline-block text-left" data-controller="popover">
+                                <summary class="cursor-pointer text-tv-blue hover:underline font-semibold list-none [&::-webkit-details-marker]:hidden">Saisi</summary>
+                                <form method="post" action="{{ path('app_order_placed', {id: line.id}) }}" class="{{ popoverClass }} right-full top-1/2 -translate-y-1/2 mr-2">
                                     <input type="hidden" name="_token" value="{{ csrf_token('order-placed-' ~ line.id) }}">
-                                    <input type="date" name="expiresAt" value="{{ defaultExpiry }}" min="{{ today }}" required aria-label="Valable jusqu'au" class="bg-tv-bg border border-tv-border rounded px-1 py-0.5 text-white [color-scheme:dark]">
+                                    <label class="text-tv-muted">Valable jusqu'au
+                                        <input type="date" name="expiresAt" value="{{ defaultExpiry }}" min="{{ today }}" required class="ml-1 bg-tv-bg border border-tv-border rounded px-1 py-0.5 text-white [color-scheme:dark]">
+                                    </label>
                                     <button type="submit" class="bg-tv-blue hover:bg-tv-blue/80 text-white font-semibold rounded px-2 py-0.5">OK</button>
+                                    <button type="button" data-action="popover#close" class="text-tv-muted hover:text-white font-normal">Annuler</button>
                                 </form>
                             </details>
                         {% endif %}

@@ -81,8 +81,24 @@ final class BrokerOrderControllerTest extends WebTestCase
         self::assertSame(['À annuler', 'À jour', 'À renouveler', 'À modifier'], $this->states($crawler));
         self::assertSame('Saisi : 43 à 17,60 €', $crawler->filter('.broker-state span:first-child')->eq(3)->attr('title'));
         self::assertStringContainsString('line-through', $crawler->filter('.broker-order')->first()->filter('td')->eq(3)->attr('class') ?? '');
-        self::assertSame(['Annulé', 'Retirer', 'Saisi OK Retirer', 'Saisi OK Retirer'], $crawler->filter('.broker-order td:last-child')->each(static fn (Crawler $cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['Annulé', 'Retirer', "Saisi Valable jusqu'au OK Annuler Retirer", "Saisi Valable jusqu'au OK Annuler Retirer"], $crawler->filter('.broker-order td:last-child')->each(static fn (Crawler $cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
         self::assertSelectorTextSame('#orders-count-badge', '3');
+    }
+
+    /**
+     * Les formulaires « Saisi » s'ouvrent dans une fenêtre flottante, qui se referme sans enregistrer.
+     */
+    public function testLesFormulairesSaisiSOuvrentDansUneFenetreQuiSeReferme(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        foreach (['#all-orders-placed', '.order-placed'] as $selector) {
+            $popover = $crawler->filter($selector)->first();
+            self::assertSame('popover', $popover->attr('data-controller'), $selector);
+            self::assertStringContainsString('absolute', $popover->filter('form')->attr('class') ?? '', $selector);
+            self::assertSame('Annuler', trim($popover->filter('button[data-action="popover#close"]')->text()), $selector);
+            self::assertSame('button', $popover->filter('button[data-action="popover#close"]')->attr('type'), 'Le bouton Annuler ne doit pas envoyer le formulaire.');
+        }
     }
 
     public function testUnOrdreExpireEstASaisirDeNouveau(): void
