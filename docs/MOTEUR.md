@@ -146,6 +146,28 @@ suffisent pas, ou si la cible est déjà atteinte par le dernier cours : le mote
 suivante. Les espèces tiennent compte de tous les achats enregistrés, même postérieurs à la date saisie : l'argent
 investi depuis n'est plus disponible. Les ordres en attente ne se saisissent pas à la main.
 
+## Ventes hors stratégie
+
+`ManualTrade` enregistre aussi une vente passée chez le courtier en dehors de la stratégie. Elle reçoit la date, la
+quantité, le prix obtenu et le cours du CAC ce jour-là.
+
+| Méthode | Ce qui est vendu |
+|---|---|
+| `sellLine()` | Une ligne de trading, en tout ou en partie : le reste garde sa cible |
+| `sellCore()` | Une quantité de parts CORE, des lignes les plus anciennes aux plus récentes, comme le moteur en phase 4 |
+
+La vente est enregistrée comme celle du moteur (`SaleRecorder`, partagé avec `SaleProcessor`) : exécution au PRU global
+du plan, plus-value réalisée à ce PRU, phase et exposition avant la vente. L'exécution et le journal sont d'origine
+`user` : « Vente hors stratégie de 20 LVC.PA à 21,50 € (phase 2) ».
+
+Les règles de phase ne s'appliquent pas : aucune part n'est conservée dans le CORE. Les ordres en attente du cycle sont
+gardés, car une vente décidée par l'utilisateur ne signifie pas un rebond du marché ; un cycle qui n'a plus ni ligne de
+trading ni ordre en attente est clôturé par le moteur à la séance suivante. Les instantanés déjà enregistrés ne sont pas
+recalculés.
+
+La vente est refusée si la quantité est nulle ou dépasse les parts détenues, si un cours n'est pas positif, si la date
+est future ou si elle précède l'achat des parts vendues.
+
 ## En cas de problème
 
 | Message | Cause probable | Solution |

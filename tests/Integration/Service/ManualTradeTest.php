@@ -7,7 +7,9 @@ namespace App\Tests\Integration\Service;
 use App\Broker\BrokerOrderStateResolver;
 use App\Engine\CycleOpener;
 use App\Engine\PendingOrderRemover;
+use App\Engine\PurchaseProcessor;
 use App\Engine\SaleProcessor;
+use App\Engine\SaleRecorder;
 use App\Entity\Cycle;
 use App\Entity\Line;
 use App\Entity\LogEntry;
@@ -19,8 +21,10 @@ use App\Enum\LineStatus;
 use App\Enum\LogAction;
 use App\Enum\LogOrigin;
 use App\MarketData\QuoteData;
+use App\Repository\LineRepository;
 use App\Repository\QuoteRepository;
 use App\Service\ManualPosition;
+use App\Service\ManualSale;
 use App\Service\ManualTrade;
 use App\Service\PlanValuator;
 use App\Service\TradeLogger;
@@ -46,6 +50,8 @@ final class ManualTradeTest extends EngineTestCase
             $this->entityManager,
             new MockClock('2026-12-11 10:00:00'),
             $container->get(PendingOrderRemover::class),
+            $container->get(SaleRecorder::class),
+            $container->get(LineRepository::class),
         );
     }
 
@@ -307,6 +313,177 @@ final class ManualTradeTest extends EngineTestCase
     }
 
     /**
+     * CORE de 100 parts à 18 € et ligne de trading de 40 parts à 20 € : PRU de 2 600 € / 140 parts.
+     */
+    public function testVendUneLigneDeTradingHorsStrategie(): void
+    {
+        $this->manualTrade->addPosition($this->plan, $this->core());
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        $this->manualTrade->sellLine($line, $this->sale(40));
+
+        self::assertSame(LineStatus::CLOSED, $line->getStatus());
+        self::assertSame(0, $line->getQuantity());
+        self::assertSame(40, $line->getSoldQuantity());
+
+        $execution = $line->getExecutions()->last();
+        self::assertNotFalse($execution);
+        self::assertSame(ExecutionSide::SELL, $execution->getSide());
+        self::assertSame(LogOrigin::USER, $execution->getOrigin());
+        self::assertSame('2026-12-10', $execution->getTradeDate()?->format('Y-m-d'));
+        self::assertSame(40, $execution->getQuantity());
+        self::assertSame('21.5000', $execution->getPrice());
+        self::assertSame('8100.0000', $execution->getUnderlyingPrice());
+        // Plus-value au PRU global : 40 × (21,50 € - 2 600 € / 140)
+        self::assertSame('18.5714', $execution->getPruBefore());
+        self::assertSame(number_format(40 * (21.5 - 2600 / 140), 2, '.', ''), $execution->getRealizedPnl());
+        $phase = $execution->getPhase();
+        self::assertNotNull($phase);
+        self::assertNotNull($execution->getExposureBefore());
+
+        $entry = $this->logEntries()[2];
+        self::assertSame(LogAction::SELL, $entry->getAction());
+        self::assertSame(LogOrigin::USER, $entry->getOrigin());
+        self::assertSame('2026-12-10', $entry->getMarketDate()?->format('Y-m-d'));
+        self::assertSame(sprintf('Vente hors stratégie de 40 LVC.PA à 21,50 € (phase %d)', $phase->value), $entry->getMessage());
+
+        // 7 500 € - 1 800 € - 800 € + 40 × 21,50 €
+        $valuation = self::getContainer()->get(PlanValuator::class)->valuate($this->plan, 21.5, new \DateTimeImmutable('2026-12-11'));
+        self::assertSame(5760.0, $valuation->cash);
+        self::assertSame(100, $valuation->quantity);
+    }
+
+    public function testUneVentePartielleGardeLeResteEtSaCible(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        $this->manualTrade->sellLine($line, $this->sale(15));
+
+        self::assertSame(LineStatus::RUNNING, $line->getStatus());
+        self::assertSame(25, $line->getQuantity());
+        self::assertSame(15, $line->getSoldQuantity());
+        self::assertSame('24.0000', $line->getVehicleSellTarget());
+        self::assertSame(25, self::getContainer()->get(PlanValuator::class)->valuate($this->plan, 21.5, new \DateTimeImmutable('2026-12-11'))->quantity);
+    }
+
+    /**
+     * Une vente de l'utilisateur ne signifie pas un rebond du marché : la stratégie garde les ordres suivants du cycle.
+     */
+    public function testGardeLesOrdresEnAttenteDuCycle(): void
+    {
+        // CORE déjà constitué : le moteur achète des lignes de trading
+        $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-06-15'), 150, 18.0, 7600.0, true));
+        $cycle = $this->waitingCycle();
+        // R1 (limite 19,36 €) est acheté, R2 et R3 restent en attente
+        self::getContainer()->get(PurchaseProcessor::class)->process($this->plan, $this->marketDay(7600, 19.3, date: '2026-12-07', vehicleLow: 19.2));
+        $this->entityManager->flush();
+        $r1 = $this->rank($cycle, 1);
+        self::assertSame([LineStatus::RUNNING, false], [$r1->getStatus(), $r1->isCore()]);
+
+        $this->manualTrade->sellLine($r1, $this->sale($r1->getQuantity(), date: '2026-12-09'));
+
+        self::assertSame(LineStatus::CLOSED, $r1->getStatus());
+        self::assertSame([LineStatus::WAITING, LineStatus::WAITING], [$this->rank($cycle, 2)->getStatus(), $this->rank($cycle, 3)->getStatus()]);
+        self::assertSame(CycleStatus::RUNNING, $cycle->getStatus());
+    }
+
+    /**
+     * Le CORE de mars est vendu avant celui de juin, même saisi après lui.
+     */
+    public function testVendLeCoreDuPlusAncienAuPlusRecent(): void
+    {
+        $june = $this->manualTrade->addPosition($this->plan, $this->core());
+        $march = $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-03-02'), 50, 19.0, 7700.0, true));
+
+        $this->manualTrade->sellCore($this->plan, $this->sale(120));
+
+        self::assertSame([LineStatus::CLOSED, 0, 50], [$march->getStatus(), $march->getQuantity(), $march->getSoldQuantity()]);
+        self::assertSame([LineStatus::RUNNING, 30, 70], [$june->getStatus(), $june->getQuantity(), $june->getSoldQuantity()]);
+        $sales = array_values(array_filter($this->logEntries(), static fn (LogEntry $entry): bool => LogAction::SELL === $entry->getAction()));
+        self::assertCount(2, $sales);
+        self::assertStringStartsWith('Vente hors stratégie de 50 LVC.PA du CORE à 21,50 €', (string) $sales[0]->getMessage());
+        self::assertStringStartsWith('Vente hors stratégie de 70 LVC.PA du CORE à 21,50 €', (string) $sales[1]->getMessage());
+        self::assertSame([LogOrigin::USER, LogOrigin::USER], [$sales[0]->getOrigin(), $sales[1]->getOrigin()]);
+    }
+
+    /**
+     * Seules les lignes CORE vendues doivent avoir été achetées avant la vente.
+     */
+    public function testUneVenteDuCoreNeDependQueDesLignesVendues(): void
+    {
+        $june = $this->manualTrade->addPosition($this->plan, $this->core());
+        $november = $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-11-02'), 50, 19.0, 7700.0, true));
+
+        $this->manualTrade->sellCore($this->plan, $this->sale(60, date: '2026-07-01'));
+
+        self::assertSame([40, 50], [$june->getQuantity(), $november->getQuantity()]);
+    }
+
+    /**
+     * @return iterable<string, array{ManualSale, string}>
+     */
+    public static function invalidSales(): iterable
+    {
+        $date = new \DateTimeImmutable('2026-12-10');
+        yield 'quantité nulle' => [new ManualSale($date, 0, 21.5, 8100), 'La quantité doit être supérieure à zéro.'];
+        yield 'plus que la ligne' => [new ManualSale($date, 41, 21.5, 8100), 'La ligne ne détient que 40 parts.'];
+        yield 'prix nul' => [new ManualSale($date, 10, 0, 8100), 'Les cours doivent être supérieurs à zéro.'];
+        yield 'date future' => [new ManualSale(new \DateTimeImmutable('2026-12-12'), 10, 21.5, 8100), 'La date de vente ne peut pas être dans le futur.'];
+        yield "avant l'achat" => [new ManualSale(new \DateTimeImmutable('2026-09-30'), 10, 21.5, 8100), "La date de vente précède l'achat des parts vendues, le 01/10/2026."];
+    }
+
+    #[DataProvider('invalidSales')]
+    public function testRefuseUneVenteIncoherente(ManualSale $sale, string $message): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        try {
+            $this->manualTrade->sellLine($line, $sale);
+            self::fail('La vente devait être refusée.');
+        } catch (\DomainException $exception) {
+            self::assertSame($message, $exception->getMessage());
+        }
+        self::assertSame([40, 0], [$line->getQuantity(), $line->getSoldQuantity()]);
+    }
+
+    public function testRefuseDeVendreUneLigneCoreCommeUneLigneDeTrading(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->core());
+
+        $this->expectExceptionObject(new \DomainException('Les parts CORE se vendent par quantité, depuis la ligne du CORE.'));
+
+        $this->manualTrade->sellLine($line, $this->sale(10));
+    }
+
+    public function testRefuseDeVendreUneLigneDejaVendue(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+        $this->manualTrade->sellLine($line, $this->sale(40));
+
+        $this->expectExceptionObject(new \DomainException("Cette ligne n'est plus détenue."));
+
+        $this->manualTrade->sellLine($line, $this->sale(1));
+    }
+
+    public function testRefuseDeVendrePlusQueLeCore(): void
+    {
+        $this->manualTrade->addPosition($this->plan, $this->core());
+
+        $this->expectExceptionObject(new \DomainException('Le CORE ne détient que 100 parts.'));
+
+        $this->manualTrade->sellCore($this->plan, $this->sale(101));
+    }
+
+    public function testRefuseDeVendreLeCoreAvantSonAchat(): void
+    {
+        $this->manualTrade->addPosition($this->plan, $this->core());
+
+        $this->expectExceptionObject(new \DomainException("La date de vente précède l'achat des parts vendues, le 15/06/2026."));
+
+        $this->manualTrade->sellCore($this->plan, $this->sale(10, date: '2026-06-14'));
+    }
+
+    /**
      * Cycle ouvert pour une clôture à 8 000 et 22 € : R1 (39 à 19,36 €), R2 (41 à 18,48 €) et R3 (43 à 17,60 €).
      */
     private function waitingCycle(): Cycle
@@ -344,6 +521,11 @@ final class ManualTradeTest extends EngineTestCase
     private function trading(?float $target = null): ManualPosition
     {
         return new ManualPosition(new \DateTimeImmutable('2026-10-01'), 40, 20.0, 7800.0, false, $target);
+    }
+
+    private function sale(int $quantity, string $date = '2026-12-10'): ManualSale
+    {
+        return new ManualSale(new \DateTimeImmutable($date), $quantity, 21.5, 8100.0);
     }
 
     private function quote(string $date, float $close): void

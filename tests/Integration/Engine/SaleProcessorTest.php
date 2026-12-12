@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Engine;
 
 use App\Engine\PendingOrderRemover;
 use App\Engine\SaleProcessor;
+use App\Engine\SaleRecorder;
 use App\Entity\Cycle;
 use App\Entity\Execution;
 use App\Entity\Line;
@@ -42,6 +43,7 @@ final class SaleProcessorTest extends EngineTestCase
             $container->get(PlanValuator::class),
             $container->get(SalesStrategySelector::class),
             new PendingOrderRemover($container->get(LogEntryRepository::class), $tradeLogger, $this->entityManager),
+            new SaleRecorder($container->get(LineRepository::class), $tradeLogger),
             $tradeLogger,
             $this->entityManager,
         );

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Engine\PendingOrderRemover;
+use App\Engine\SaleRecorder;
 use App\Entity\Cycle;
 use App\Entity\Execution;
 use App\Entity\Instrument;
@@ -17,13 +18,14 @@ use App\Enum\LineStatus;
 use App\Enum\LogAction;
 use App\Enum\LogContext;
 use App\Enum\LogOrigin;
+use App\Repository\LineRepository;
 use App\Repository\QuoteRepository;
 use App\Strategy\SellTargetCalculator;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
 
 /**
- * Actions saisies à la main, hors du moteur : positions déjà achetées, ordres retirés.
+ * Actions saisies à la main, hors du moteur : positions déjà achetées, ordres retirés, ventes hors stratégie.
  */
 final readonly class ManualTrade
 {
@@ -35,6 +37,8 @@ final readonly class ManualTrade
         private EntityManagerInterface $entityManager,
         private ClockInterface $clock,
         private PendingOrderRemover $pendingOrderRemover,
+        private SaleRecorder $saleRecorder,
+        private LineRepository $lineRepository,
     ) {
     }
 
@@ -153,6 +157,105 @@ final readonly class ManualTrade
         }
 
         return $cycle->getLines()->filter(static fn (Line $other): bool => LineStatus::WAITING === $other->getStatus())->count() > 1;
+    }
+
+    /**
+     * Enregistre la vente, en tout ou en partie, d'une ligne de trading décidée par l'utilisateur.
+     *
+     * Les règles de phase ne s'appliquent pas : aucune part n'est conservée dans le CORE. Les ordres en attente du cycle
+     * sont gardés, la stratégie continuant de suivre le marché ; le moteur clôt le cycle s'il ne lui reste plus rien.
+     *
+     * @throws \DomainException si la ligne n'est pas une ligne de trading détenue, ou si la saisie est incohérente
+     */
+    public function sellLine(Line $line, ManualSale $sale): void
+    {
+        if ($line->isCore()) {
+            throw new \DomainException('Les parts CORE se vendent par quantité, depuis la ligne du CORE.');
+        }
+        if (LineStatus::RUNNING !== $line->getStatus() || $line->getQuantity() <= 0) {
+            throw new \DomainException("Cette ligne n'est plus détenue.");
+        }
+        $plan = $line->getCycle()?->getTradingPlan() ?? throw new \LogicException('La ligne doit appartenir à un plan.');
+        $this->validateSale($sale, $line->getQuantity(), 'La ligne');
+        $this->denyBeforePurchase($line, $sale);
+
+        $valuation = $this->planValuator->valuate($plan, $sale->vehiclePrice, $sale->tradeDate);
+        $this->saleRecorder->record($line, $plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice);
+
+        $line->setQuantity($line->getQuantity() - $sale->quantity);
+        if (0 === $line->getQuantity()) {
+            $line->setStatus(LineStatus::CLOSED);
+        }
+
+        $this->entityManager->flush();
+    }
+
+    /**
+     * Enregistre la vente de parts CORE décidée par l'utilisateur, en commençant par les lignes achetées le plus tôt,
+     * comme le fait le moteur en phase 4.
+     *
+     * @throws \DomainException si le CORE ne détient pas assez de parts, ou si la saisie est incohérente
+     */
+    public function sellCore(TradingPlan $plan, ManualSale $sale): void
+    {
+        $coreLines = $this->lineRepository->findCoreOldestFirst($plan);
+        $coreQuantity = array_sum(array_map(static fn (Line $line): int => $line->getQuantity(), $coreLines));
+        $this->validateSale($sale, $coreQuantity, 'Le CORE');
+
+        // Seules les lignes effectivement vendues doivent avoir été achetées avant la date de vente
+        $remaining = $sale->quantity;
+        foreach ($coreLines as $line) {
+            if ($remaining <= 0) {
+                break;
+            }
+            $this->denyBeforePurchase($line, $sale);
+            $remaining -= $line->getQuantity();
+        }
+
+        $valuation = $this->planValuator->valuate($plan, $sale->vehiclePrice, $sale->tradeDate);
+        $this->saleRecorder->recordCore($plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice);
+
+        $this->entityManager->flush();
+    }
+
+    private function validateSale(ManualSale $sale, int $heldQuantity, string $holder): void
+    {
+        if ($sale->quantity <= 0) {
+            throw new \DomainException('La quantité doit être supérieure à zéro.');
+        }
+        if ($sale->quantity > $heldQuantity) {
+            throw new \DomainException(sprintf('%s ne détient que %d part%s.', $holder, $heldQuantity, $heldQuantity > 1 ? 's' : ''));
+        }
+        if ($sale->vehiclePrice <= 0 || $sale->underlyingPrice <= 0) {
+            throw new \DomainException('Les cours doivent être supérieurs à zéro.');
+        }
+        if ($sale->tradeDate > $this->today()) {
+            throw new \DomainException('La date de vente ne peut pas être dans le futur.');
+        }
+    }
+
+    private function denyBeforePurchase(Line $line, ManualSale $sale): void
+    {
+        $purchaseDate = $this->purchaseDate($line);
+        if (null !== $purchaseDate && $sale->tradeDate < $purchaseDate) {
+            throw new \DomainException(sprintf("La date de vente précède l'achat des parts vendues, le %s.", $purchaseDate->format('d/m/Y')));
+        }
+    }
+
+    /**
+     * Un reliquat de phase 2 n'a pas d'achat propre : il prend la date d'achat de sa ligne d'origine.
+     */
+    private function purchaseDate(Line $line): ?\DateTimeImmutable
+    {
+        foreach ($line->getExecutions() as $execution) {
+            if (ExecutionSide::BUY === $execution->getSide()) {
+                return $execution->getTradeDate();
+            }
+        }
+
+        $parent = $line->getParentLine();
+
+        return null === $parent ? null : $this->purchaseDate($parent);
     }
 
     private function validate(ManualPosition $position): void
