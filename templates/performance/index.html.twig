@@ -14,6 +14,14 @@
             </p>
         </div>
 
+        {% for message in app.flashes('performance_success') %}
+            {# Le message disparaît seul après 5 s #}
+            <div data-controller="flash" data-flash-auto-hide-value="5000" class="flex items-center gap-3 rounded-lg px-4 py-2 text-xs transition-opacity duration-200 text-tv-green bg-tv-green/10">
+                <p class="performance-flash-success flex-1">{{ message }}</p>
+                <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+            </div>
+        {% endfor %}
+
         {% if performance.report.sales is empty %}
             <p id="no-sales" class="bg-tv-panel border border-tv-border rounded-xl p-4 text-tv-muted">
                 Aucune vente pour l'instant : les statistiques apparaîtront ici dès la première.

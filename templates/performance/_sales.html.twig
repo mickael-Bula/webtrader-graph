@@ -6,37 +6,41 @@
         <table id="sales" class="w-full text-left border-collapse text-xs tabular-nums whitespace-nowrap">
             <thead>
                 <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border">
-                    <th class="py-2 pr-3 font-medium">Vente</th>
-                    <th class="py-2 px-3 font-medium">Catégorie</th>
-                    <th class="py-2 px-3 font-medium text-right">Phase</th>
-                    <th class="py-2 px-3 font-medium">Achat</th>
-                    <th class="py-2 px-3 font-medium text-right">Durée</th>
-                    <th class="py-2 px-3 font-medium text-right">Qté</th>
-                    <th class="py-2 px-3 font-medium text-right">Prix d'achat</th>
-                    <th class="py-2 px-3 font-medium text-right">Prix de vente</th>
-                    <th class="py-2 px-3 font-medium text-right">Perf. par part</th>
-                    <th class="py-2 px-3 font-medium text-right">Gain</th>
-                    <th class="py-2 px-3 font-medium text-right">Parts gratuites</th>
-                    <th class="py-2 pl-3 font-medium text-right">Résultat</th>
+                    <th class="py-2 pr-2 font-medium">Vente</th>
+                    <th class="py-2 px-2 font-medium">Catégorie</th>
+                    <th class="py-2 px-2 font-medium text-right">Phase</th>
+                    <th class="py-2 px-2 font-medium">Achat</th>
+                    <th class="py-2 px-2 font-medium text-right">Durée</th>
+                    <th class="py-2 px-2 font-medium text-right">Qté</th>
+                    <th class="py-2 px-2 font-medium text-right">Prix d'achat</th>
+                    <th class="py-2 px-2 font-medium text-right">Prix de vente</th>
+                    <th class="py-2 px-2 font-medium text-right">Perf. par part</th>
+                    <th class="py-2 px-2 font-medium text-right">Gain</th>
+                    <th class="py-2 px-2 font-medium text-right">Parts gratuites</th>
+                    <th class="py-2 px-2 font-medium text-right">Résultat</th>
+                    <th class="py-2 pl-2 font-medium text-right">Action</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-tv-border/60">
                 {% for sale in performance.report.sales %}
                     {% set isRecovery = sale.category.value == 'capital_recovery' %}
                     <tr class="sale hover:bg-tv-hover/60 transition-colors">
-                        <td class="py-2 pr-3 text-white">{{ sale.saleDate|date('d/m/Y') }}</td>
-                        <td class="py-2 px-3 text-tv-text">{{ sale.category.label }}</td>
-                        <td class="py-2 px-3 text-right text-tv-text">{{ sale.sale.phase.value ?? '—' }}</td>
-                        <td class="py-2 px-3 text-tv-muted">{{ sale.buyDate|date('d/m/Y') }}</td>
-                        <td class="py-2 px-3 text-right text-tv-text">{{ sale.holdingDays }} j</td>
-                        <td class="py-2 px-3 text-right text-tv-text">{{ sale.quantity }}</td>
-                        <td class="py-2 px-3 text-right text-tv-muted">{{ money.amount(sale.buyPrice) }}</td>
-                        <td class="py-2 px-3 text-right text-white">{{ money.amount(sale.salePrice) }}</td>
-                        <td class="py-2 px-3 text-right font-semibold {{ money.trend(sale.pricePerformance) }}">{{ money.signed(sale.pricePerformance, '%') }}</td>
+                        <td class="py-2 pr-2 text-white">{{ sale.saleDate|date('d/m/Y') }}</td>
+                        <td class="py-2 px-2 text-tv-text">{{ sale.category.label }}</td>
+                        <td class="py-2 px-2 text-right text-tv-text">{{ sale.sale.phase.value ?? '—' }}</td>
+                        <td class="py-2 px-2 text-tv-muted">{{ sale.buyDate|date('d/m/Y') }}</td>
+                        <td class="py-2 px-2 text-right text-tv-text">{{ sale.holdingDays }} j</td>
+                        <td class="py-2 px-2 text-right text-tv-text">{{ sale.quantity }}</td>
+                        <td class="py-2 px-2 text-right text-tv-muted">{{ money.amount(sale.buyPrice) }}</td>
+                        <td class="py-2 px-2 text-right text-white">{{ money.amount(sale.salePrice) }}</td>
+                        <td class="py-2 px-2 text-right font-semibold {{ money.trend(sale.pricePerformance) }}">{{ money.signed(sale.pricePerformance, '%') }}</td>
                         {# En phase 2, quelques euros d'écart ne sont pas une perte : pas de rouge #}
-                        <td class="py-2 px-3 text-right {{ isRecovery ? 'text-tv-text cursor-help' : 'font-semibold ' ~ money.trend(sale.gain) }}"{% if isRecovery %} title="Écart sur le capital récupéré, frais compris : les parts vendues sont entières"{% endif %}>{{ money.signed(sale.gain) }}</td>
-                        <td class="py-2 px-3 text-right text-tv-text">{% if sale.freeShares > 0 %}{{ sale.freeShares }} <span class="text-tv-muted">({{ money.amount(sale.freeSharesValue) }})</span>{% else %}—{% endif %}</td>
-                        <td class="sale-result py-2 pl-3 text-right font-semibold {{ sale.winning ? 'text-tv-green' : 'text-tv-red' }}">{{ sale.winning ? 'Gagnante' : 'Perdante' }}</td>
+                        <td class="py-2 px-2 text-right {{ isRecovery ? 'text-tv-text cursor-help' : 'font-semibold ' ~ money.trend(sale.gain) }}"{% if isRecovery %} title="Écart sur le capital récupéré, frais compris : les parts vendues sont entières"{% endif %}>{{ money.signed(sale.gain) }}</td>
+                        <td class="py-2 px-2 text-right text-tv-text">{% if sale.freeShares > 0 %}{{ sale.freeShares }} <span class="text-tv-muted">({{ money.amount(sale.freeSharesValue) }})</span>{% else %}—{% endif %}</td>
+                        <td class="sale-result py-2 px-2 text-right font-semibold {{ sale.winning ? 'text-tv-green' : 'text-tv-red' }}">{{ sale.winning ? 'Gagnante' : 'Perdante' }}</td>
+                        <td class="py-2 pl-2 text-right">
+                            <a href="{{ path('app_sale_price', {id: sale.sale.id}) }}" title="Corriger le prix de vente" class="sale-price text-tv-muted hover:text-tv-blue hover:underline">Corriger</a>
+                        </td>
                     </tr>
                 {% endfor %}
             </tbody>

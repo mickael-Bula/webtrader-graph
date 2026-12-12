@@ -5,19 +5,20 @@ declare(strict_types=1);
 namespace App\Service;
 
 /**
- * Effet de la correction d'un prix d'achat et de ses frais, pour en informer l'utilisateur.
+ * Effet de la correction d'un prix d'achat ou de vente et de ses frais, pour en informer l'utilisateur.
  */
 final readonly class PriceCorrection
 {
     /**
      * @param float      $formerPrice     Prix enregistré avant la correction
-     * @param float      $price           Prix payé chez le courtier
-     * @param float|null $formerTarget    Cible de revente avant la correction ; null sans cible (CORE)
-     * @param float|null $target          Cible de revente après la correction ; null sans cible (CORE)
+     * @param float      $price           Prix payé ou obtenu chez le courtier
+     * @param float|null $formerTarget    Cible de revente avant la correction ; null sans cible (CORE, vente)
+     * @param float|null $target          Cible de revente après la correction ; null sans cible (CORE, vente)
      * @param bool       $isTargetReached Vrai si la nouvelle cible est déjà atteinte par le dernier cours : le moteur
      *                                    peut vendre dès la prochaine séance
      * @param float      $formerFees      Frais enregistrés avant la correction (€)
      * @param float      $fees            Frais après la correction (€)
+     * @param bool       $isSale          Vrai pour une vente, faux pour un achat
      */
     public function __construct(
         public float $formerPrice,
@@ -27,6 +28,7 @@ final readonly class PriceCorrection
         public bool $isTargetReached,
         public float $formerFees = 0.0,
         public float $fees = 0.0,
+        public bool $isSale = false,
     ) {
     }
 
@@ -50,7 +52,9 @@ final readonly class PriceCorrection
 
     public function title(): string
     {
-        return $this->isPriceChanged() ? "Prix d'achat corrigé" : "Frais d'achat corrigés";
+        $trade = $this->isSale ? 'de vente' : "d'achat";
+
+        return $this->isPriceChanged() ? "Prix $trade corrigé" : "Frais $trade corrigés";
     }
 
     /**

@@ -224,6 +224,26 @@ vendre la ligne dès la séance suivante.
 La correction est journalisée avec l'action `buy` et l'origine `user`, à la date du jour : « Prix d'achat corrigé :
 39 LVC.PA du 07/12/2026, 19,36 € → 19,31 €, cible 23,23 € → 23,17 € ».
 
+## Prix de vente réel
+
+Le moteur enregistre une vente à la cible, ou à l'ouverture si elle est plus haute. `SaleCorrector` remplace ce prix par celui
+obtenu chez le courtier, hors frais, et corrige les frais ; sans saisie, les frais enregistrés sont gardés. Le lien
+« Corriger » du tableau des ventes, sur la page Performance, l'ouvre pour chaque vente.
+
+| Élément | Effet |
+|---|---|
+| Espèces, plus-value, performance de la vente | Recalculées avec le nouveau prix |
+| PRU, phase de la vente, parts vendues et conservées | Inchangés : ce sont des décisions déjà exécutées |
+| Instantanés déjà enregistrés | Inchangés |
+
+Un ordre de CORE peut vendre plusieurs lignes : elles sont corrigées ensemble, et les frais de l'ordre sont répartis selon les
+parts vendues. L'ordre n'est pas enregistré : ses ventes se reconnaissent à leur date, leur origine, leur prix et leur
+exposition avant la vente, qui change dès l'ordre suivant.
+
+La correction est refusée si le prix n'est pas positif, si les frais sont négatifs, si rien ne change, ou si elle retire plus
+que les espèces disponibles. Elle est journalisée avec l'action `sell` et l'origine `user`, à la date du jour : « Prix de vente
+corrigé : 33 LVC.PA du 04/12/2026, 24,00 € → 24,15 € ».
+
 ## Performance des ventes
 
 `SalePerformanceCalculator` compare chaque vente à l'achat de sa propre ligne, et non au PRU du plan. Rien n'est stocké :

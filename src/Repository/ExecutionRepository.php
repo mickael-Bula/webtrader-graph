@@ -9,6 +9,7 @@ use App\Entity\Portfolio;
 use App\Entity\TradingPlan;
 use App\Enum\ExecutionSide;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -91,6 +92,42 @@ class ExecutionRepository extends ServiceEntityRepository
             ->setParameter('sell', ExecutionSide::SELL)
             ->orderBy('execution.tradeDate', 'DESC')
             ->addOrderBy('execution.id', 'DESC')
+            ->getQuery()
+            ->getResult());
+    }
+
+    /**
+     * Retourne les ventes passées par le même ordre que celle-ci, dans l'ordre d'enregistrement.
+     *
+     * Une ligne de trading a son propre ordre. Un ordre de CORE peut vendre plusieurs lignes : elles ont alors la même date,
+     * la même origine, le même prix et la même exposition avant la vente, qui change dès l'ordre suivant.
+     *
+     * @return list<Execution>
+     */
+    public function findSameOrder(Execution $sale): array
+    {
+        $line = $sale->getLine() ?? throw new \LogicException('La vente doit appartenir à une ligne.');
+        if (!$line->isCore()) {
+            return [$sale];
+        }
+
+        return array_values($this->createQueryBuilder('execution')
+            ->join('execution.line', 'line')
+            ->join('line.cycle', 'cycle')
+            ->where('cycle.tradingPlan = :plan')
+            ->andWhere('line.isCore = true')
+            ->andWhere('execution.side = :sell')
+            ->andWhere('execution.tradeDate = :date')
+            ->andWhere('execution.origin = :origin')
+            ->andWhere('execution.price = :price')
+            ->andWhere('execution.exposureBefore = :exposure')
+            ->setParameter('plan', $line->getCycle()?->getTradingPlan())
+            ->setParameter('sell', ExecutionSide::SELL)
+            ->setParameter('date', $sale->getTradeDate(), Types::DATE_IMMUTABLE)
+            ->setParameter('origin', $sale->getOrigin())
+            ->setParameter('price', $sale->getPrice())
+            ->setParameter('exposure', $sale->getExposureBefore())
+            ->orderBy('execution.id', 'ASC')
             ->getQuery()
             ->getResult());
     }

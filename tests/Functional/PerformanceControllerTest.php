@@ -13,6 +13,7 @@ use App\Enum\AccountType;
 use App\Enum\InstrumentType;
 use App\MarketData\MarketDay;
 use App\MarketData\QuoteData;
+use App\Repository\ExecutionRepository;
 use App\Repository\QuoteRepository;
 use App\Service\ManualPosition;
 use App\Service\ManualSale;
@@ -84,7 +85,7 @@ final class PerformanceControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/performance');
 
         self::assertSame(
-            [['04/12/2026', 'Récupération du capital', '2', '01/10/2026', '64 j', '33', '20,00 €', '24,00 €', '+20,00 %', '-11,80 €', '7 (168,00 €)', 'Gagnante']],
+            [['04/12/2026', 'Récupération du capital', '2', '01/10/2026', '64 j', '33', '20,00 €', '24,00 €', '+20,00 %', '-11,80 €', '7 (168,00 €)', 'Gagnante', 'Corriger']],
             $this->rows($crawler, '#sales .sale'),
         );
         self::assertSelectorTextSame('#total-gain', '-11,80 €');
@@ -135,6 +136,70 @@ final class PerformanceControllerTest extends WebTestCase
         self::assertNotNull($performance);
         self::assertGreaterThan(0, $performance->heldQuantity());
         self::assertEqualsWithDelta($performance->valuation->realizedPnl + $performance->valuation->unrealizedPnl, $performance->report->overall()->totalGain() + $performance->unrealizedGain(), 1e-6);
+    }
+
+    public function testCorrigeLePrixDeVenteDepuisLeTableau(): void
+    {
+        $this->sellInPhaseTwo();
+        $this->client->request('GET', '/performance');
+
+        $crawler = $this->client->clickLink('Corriger');
+
+        self::assertSelectorTextSame('#sale-order', 'Ligne R1 : 33 parts vendues le 04/12/2026');
+        self::assertSelectorNotExists('#sale-lines');
+        self::assertSame(['24.0000', '1.90'], [$crawler->filter('input[name="sale_price[price]"]')->attr('value'), $crawler->filter('input[name="sale_price[fees]"]')->attr('value')]);
+
+        $this->client->submitForm('Enregistrer', ['sale_price[price]' => '24.15', 'sale_price[fees]' => '']);
+
+        self::assertResponseRedirects('/performance', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.performance-flash-success', 'Prix de vente corrigé : 24,00 € → 24,15 €.');
+        // 33 × 24,15 − 800 − 1,90 − 1,90 €
+        self::assertSelectorTextSame('#total-gain', '-6,85 €');
+    }
+
+    public function testPrevientQuUnOrdreDeCoreCorrigePlusieursLignes(): void
+    {
+        $this->sellInPhaseTwo();
+        $this->manualTrade->sellCore($this->plan, new ManualSale(new \DateTimeImmutable('2026-12-08'), 17, 25.0, 8100.0));
+        $this->client->request('GET', '/performance');
+
+        $this->client->clickLink('Corriger');
+
+        self::assertSelectorTextSame('#sale-order', 'CORE : 17 parts vendues le 08/12/2026');
+        self::assertSelectorTextContains('#sale-lines', 'Cet ordre a vendu les parts de 2 lignes');
+    }
+
+    #[TestWith(['', 'Le prix obtenu est obligatoire.'], 'prix absent')]
+    #[TestWith(['0', 'Le prix doit être supérieur à zéro.'], 'prix nul')]
+    #[TestWith(['24', 'Ce prix et ces frais sont déjà ceux qui sont enregistrés.'], 'rien ne change')]
+    public function testAfficheLeRefusDUneCorrection(string $price, string $message): void
+    {
+        $this->sellInPhaseTwo();
+        $this->client->request('GET', '/performance');
+        $this->client->clickLink('Corriger');
+
+        $this->client->submitForm('Enregistrer', ['sale_price[price]' => $price]);
+
+        self::assertResponseIsUnprocessable();
+        self::assertAnySelectorTextSame('[role="alert"]', $message);
+    }
+
+    public function testUnAchatOuLaVenteDUnAutreUtilisateurEstIntrouvable(): void
+    {
+        $this->sellInPhaseTwo();
+        [$purchase, , $sale] = self::getContainer()->get(ExecutionRepository::class)->findChronological($this->plan);
+
+        $this->client->request('GET', '/ventes/'.$purchase->getId().'/prix');
+        self::assertResponseStatusCodeSame(404);
+
+        $other = (new User())->setEmail('autre@example.com')->setPassword('inutilisé');
+        $this->entityManager->persist($other);
+        $this->entityManager->flush();
+        $this->client->loginUser($other);
+
+        $this->client->request('GET', '/ventes/'.$sale->getId().'/prix');
+        self::assertResponseStatusCodeSame(404);
     }
 
     public function testLesMenusMenentALaPage(): void
