@@ -736,6 +736,56 @@ final class ManualTradeTest extends EngineTestCase
         self::assertSame(0, $this->lastEntry()->getPayload()['recalculatedSales'] ?? null);
     }
 
+    /**
+     * CORE de 100 parts à 18 €, dont 10 vendues le 1er juillet au PRU de 18 € ; 40 parts à 20 € saisies ensuite, mais
+     * achetées le 20 juin : le PRU de la vente devient 18,5714 €, comme si l'achat avait été saisi à temps.
+     */
+    public function testUnAchatAntidateRecalculeLesVentesQuiLeSuivent(): void
+    {
+        $this->manualTrade->addPosition($this->plan, $this->core());
+        $this->manualTrade->sellCore($this->plan, $this->sale(10, date: '2026-07-01'));
+        $sale = $this->lastSale();
+        self::assertSame(['18.0000', '35.00'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+        $phase = $sale->getPhase();
+
+        $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-06-20'), 40, 20.0, 7800.0, false, fees: 0.0));
+
+        self::assertSame(['18.5714', '29.29'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+        self::assertSame($phase, $sale->getPhase());
+        self::assertSame(1, $this->lastEntry()->getPayload()['recalculatedSales'] ?? null);
+        self::assertStringContainsString('1 vente recalculée', (string) $this->lastEntry()->getMessage());
+        // La plus-value enregistrée rejoint celle que le plan recalcule
+        self::assertEqualsWithDelta(29.29, $this->valuate(21.0)->realizedPnl, 0.005);
+    }
+
+    public function testUnAchatPosterieurALaVenteNeLaRecalculePas(): void
+    {
+        $this->manualTrade->addPosition($this->plan, $this->core());
+        $this->manualTrade->sellCore($this->plan, $this->sale(10, date: '2026-07-01'));
+        $sale = $this->lastSale();
+
+        $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        self::assertSame(['18.0000', '35.00'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+        self::assertSame(0, $this->lastEntry()->getPayload()['recalculatedSales'] ?? null);
+        self::assertStringNotContainsString('recalculée', (string) $this->lastEntry()->getMessage());
+    }
+
+    /**
+     * À date égale, l'ordre de saisie départage : un achat saisi après une vente du même jour est rangé après elle.
+     */
+    public function testUnAchatDuJourDeLaVenteSaisiApresElleNeLaRecalculePas(): void
+    {
+        $this->manualTrade->addPosition($this->plan, $this->core());
+        $this->manualTrade->sellCore($this->plan, $this->sale(10, date: '2026-07-01'));
+        $sale = $this->lastSale();
+
+        $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-07-01'), 40, 20.0, 7800.0, false, fees: 0.0));
+
+        self::assertSame(['18.0000', '35.00'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+        self::assertSame(0, $this->lastEntry()->getPayload()['recalculatedSales'] ?? null);
+    }
+
     public function testUneLigneVendueGardeSaCible(): void
     {
         $line = $this->manualTrade->addPosition($this->plan, $this->trading());
@@ -834,6 +884,13 @@ final class ManualTradeTest extends EngineTestCase
         }
 
         throw new \LogicException("La ligne n'a pas d'achat.");
+    }
+
+    private function lastSale(): Execution
+    {
+        $sales = $this->entityManager->getRepository(Execution::class)->findBy(['side' => ExecutionSide::SELL], ['id' => 'DESC'], 1);
+
+        return $sales[0] ?? throw new \LogicException("Aucune vente n'est enregistrée.");
     }
 
     private function lastEntry(): LogEntry

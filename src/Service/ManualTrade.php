@@ -112,8 +112,13 @@ final readonly class ManualTrade
         $this->entityManager->persist($cycle);
         $this->entityManager->persist($line);
 
+        // L'achat doit être en base pour que le recalcul le trouve parmi les opérations du plan. Seules les ventes qui le
+        // suivent changent : un achat à la date du jour n'en touche aucune.
+        $this->entityManager->flush();
+        $recalculatedSales = $this->saleRecalculator->recalculateAfter($plan, $execution);
+
         $message = sprintf(
-            'Position ajoutée à la main : achat de %d %s à %s € le %s, %s%s%s',
+            'Position ajoutée à la main : achat de %d %s à %s € le %s, %s%s%s%s',
             $position->quantity,
             $vehicle->getSymbol(),
             $this->format($position->vehiclePrice),
@@ -121,6 +126,7 @@ final readonly class ManualTrade
             $fees > 0 ? sprintf('frais %s €, ', $this->format($fees)) : '',
             $this->placement($joinedCycle, $rank),
             null === $sellTarget ? 'en CORE' : sprintf('cible %s €', $this->format($sellTarget)),
+            $recalculatedSales > 0 ? sprintf(', PRU et plus-value de %d %s', $recalculatedSales, 1 === $recalculatedSales ? 'vente recalculée' : 'ventes recalculées') : '',
         );
         $this->tradeLogger->log(LogAction::BUY, $message, $line, LogContext::RUNNING, $position->tradeDate, [
             'quantity' => $position->quantity,
@@ -131,6 +137,7 @@ final readonly class ManualTrade
             'isCore' => $position->isCore,
             'rank' => $rank,
             'joinedCycle' => $joinedCycle?->getId(),
+            'recalculatedSales' => $recalculatedSales,
         ], LogOrigin::USER);
 
         $this->entityManager->flush();

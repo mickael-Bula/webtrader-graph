@@ -159,8 +159,10 @@ si la position est CORE ; une cible de revente peut être donnée, sinon elle es
 L'achat entre dans le PRU, les espèces et l'exposition, donc dans le calcul de la phase. Le moteur traite ensuite la
 ligne comme les siennes : revente à la cible selon la phase, CORE vendu seulement en phase 4. Le CORE est vendu du plus
 ancien au plus récent selon la date d'achat, et non selon la date de saisie : une position ancienne saisie aujourd'hui
-part avant les lignes achetées depuis. Les instantanés déjà
-enregistrés ne sont pas recalculés.
+part avant les lignes achetées depuis. Un achat antidaté, saisi avant des ventes déjà enregistrées, fait recalculer le
+PRU et la plus-value des ventes qui le suivent (`SaleRecalculator`), comme une correction de prix d'achat ; leur phase et
+leurs quantités ne changent pas. À date égale, l'ordre de saisie départage : un achat saisi après une vente du même jour
+est rangé après elle. Les instantanés déjà enregistrés ne sont pas recalculés.
 
 La saisie est refusée si la quantité ou un cours ne sont pas positifs, si la date est future, si les espèces ne
 suffisent pas, ou si la cible est déjà atteinte par le dernier cours : le moteur vendrait la position dès la séance
