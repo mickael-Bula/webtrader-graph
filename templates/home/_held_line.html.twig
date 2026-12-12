@@ -11,9 +11,10 @@
     </td>
     <td class="py-2 px-3 text-right text-tv-muted">{{ line.vehicleSellTarget is null ? '—' : money.amount(line.vehicleSellTarget) }}</td>
     <td class="py-2 px-4 text-right">
+        <a href="{{ path('app_position_price', {id: line.id}) }}" data-turbo-frame="_top" title="{{ line.parentLine ? "Corriger le prix d'achat de la ligne d'origine" : "Corriger le prix d'achat" }}" class="line-price text-tv-muted hover:text-tv-blue hover:underline">Corriger</a>
         {# Les parts CORE se vendent depuis la ligne de synthèse du CORE #}
         {% if sellable %}
-            <a href="{{ path('app_position_sell', {id: line.id}) }}" data-turbo-frame="_top" class="line-sell text-tv-muted hover:text-tv-red hover:underline">Vendre</a>
+            <a href="{{ path('app_position_sell', {id: line.id}) }}" data-turbo-frame="_top" class="line-sell ml-3 text-tv-muted hover:text-tv-red hover:underline">Vendre</a>
         {% endif %}
     </td>
 </tr>

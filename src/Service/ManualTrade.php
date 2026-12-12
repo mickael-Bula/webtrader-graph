@@ -241,7 +241,7 @@ final readonly class ManualTrade
      */
     public function correctPurchasePrice(Line $line, float $price): PriceCorrection
     {
-        $purchase = $this->purchase($line) ?? throw new \DomainException("Cette ligne n'a pas encore été achetée.");
+        $purchase = $this->findPurchase($line) ?? throw new \DomainException("Cette ligne n'a pas encore été achetée.");
         $boughtLine = $purchase->getLine() ?? throw new \LogicException("L'achat doit appartenir à une ligne.");
         $cycle = $boughtLine->getCycle() ?? throw new \LogicException('La ligne doit avoir un cycle.');
         $plan = $cycle->getTradingPlan() ?? throw new \LogicException('La ligne doit appartenir à un plan.');
@@ -279,13 +279,12 @@ final readonly class ManualTrade
         );
 
         $message = sprintf(
-            "Prix d'achat corrigé : %d %s du %s, %s € → %s €%s",
+            "Prix d'achat corrigé : %d %s du %s, %s%s",
             $purchase->getQuantity(),
             $vehicle->getSymbol(),
             $purchase->getTradeDate()?->format('d/m/Y'),
-            $this->formatPrice($formerPrice),
-            $this->formatPrice($price),
-            $correction->isTargetChanged() ? sprintf(', cible %s € → %s €', $this->format((float) $formerTarget), $this->format((float) $target)) : '',
+            $correction->priceChange(),
+            $correction->isTargetChanged() ? ', cible '.$correction->targetChange() : '',
         );
         $this->tradeLogger->log(LogAction::BUY, $message, $boughtLine, LogContext::RUNNING, $this->today(), [
             'formerPrice' => $this->decimal($formerPrice),
@@ -349,16 +348,17 @@ final readonly class ManualTrade
 
     private function denyBeforePurchase(Line $line, ManualSale $sale): void
     {
-        $purchaseDate = $this->purchase($line)?->getTradeDate();
+        $purchaseDate = $this->findPurchase($line)?->getTradeDate();
         if (null !== $purchaseDate && $sale->tradeDate < $purchaseDate) {
             throw new \DomainException(sprintf("La date de vente précède l'achat des parts vendues, le %s.", $purchaseDate->format('d/m/Y')));
         }
     }
 
     /**
-     * Un reliquat de phase 2 n'a pas d'achat propre : son achat est celui de sa ligne d'origine.
+     * Achat d'une ligne ; null si elle n'a pas encore été achetée. Un reliquat de phase 2 n'a pas d'achat propre : son achat
+     * est celui de sa ligne d'origine.
      */
-    private function purchase(Line $line): ?Execution
+    public function findPurchase(Line $line): ?Execution
     {
         foreach ($line->getExecutions() as $execution) {
             if (ExecutionSide::BUY === $execution->getSide()) {
@@ -368,7 +368,7 @@ final readonly class ManualTrade
 
         $parent = $line->getParentLine();
 
-        return null === $parent ? null : $this->purchase($parent);
+        return null === $parent ? null : $this->findPurchase($parent);
     }
 
     /**
@@ -496,15 +496,5 @@ final readonly class ManualTrade
     private function format(float $value): string
     {
         return number_format($value, 2, ',', ' ');
-    }
-
-    /**
-     * Un prix d'exécution peut avoir plus de deux décimales : 42,925 €.
-     */
-    private function formatPrice(float $value): string
-    {
-        $decimals = strlen(rtrim(substr($this->decimal($value), -4), '0'));
-
-        return number_format($value, max(2, $decimals), ',', ' ');
     }
 }

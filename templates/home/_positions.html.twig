@@ -5,11 +5,18 @@
 
 <!-- Contenu Onglet 1 : Positions en cours -->
 <div id="tab-positions" class="bottom-tab-content {{ activeTab == 'positions' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
-    <div class="flex items-center gap-3 px-4 py-1.5 border-b border-tv-border/60 text-xs">
+    <div class="flex flex-wrap items-center gap-x-3 px-4 py-1.5 border-b border-tv-border/60 text-xs">
         {% for message in app.flashes('position_error') %}
             {# Une erreur reste jusqu'à ce qu'on la ferme #}
             <div data-controller="flash" class="flex items-center gap-2 text-tv-red transition-opacity duration-200">
                 <p role="alert" class="position-flash-error">{{ message }}</p>
+                <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+            </div>
+        {% endfor %}
+        {% for message in app.flashes('position_warning') %}
+            {# Une action à faire chez le courtier reste affichée jusqu'à ce qu'on la ferme #}
+            <div data-controller="flash" class="order-last basis-full flex items-center gap-2 text-tv-amber transition-opacity duration-200">
+                <p role="status" class="position-flash-warning">{{ message }}</p>
                 <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
             </div>
         {% endfor %}

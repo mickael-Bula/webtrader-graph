@@ -183,6 +183,7 @@ est future ou si elle précède l'achat des parts vendues.
 
 Le moteur enregistre un achat à la limite, ou à l'ouverture si elle est plus basse. `ManualTrade::correctPurchasePrice()`
 remplace ce prix par celui payé chez le courtier. C'est le prix d'exécution, hors frais, et non le PRU du courtier.
+Le lien « Corriger » de l'onglet des positions l'ouvre pour chaque ligne détenue, CORE compris.
 
 | Élément | Effet |
 |---|---|

@@ -104,7 +104,7 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorNotExists('#core-details a.line-sell');
 
         $trading = $this->client->getCrawler()->filter('#trading-lines td');
-        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €', 'Vendre'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €', 'Corriger Vendre'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
 
         // PRU fiscal : (800 + 660) / 70 = 20,86 €
         self::assertSelectorTextContains('#plan-total', '20,86 € PRU');
