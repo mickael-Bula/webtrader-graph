@@ -103,7 +103,7 @@
                         {% endif %}
                         {% if not isCancelled %}
                             {% if order.withdrawable %}
-                                <form method="post" action="{{ path('app_order_withdraw', {id: line.id}) }}" class="order-withdraw inline" data-turbo-confirm="Retirer l'ordre R{{ line.rank }} ?">
+                                <form method="post" action="{{ path('app_order_withdraw', {id: line.id}) }}" class="order-withdraw inline" data-turbo-confirm="Retirer l'ordre R{{ line.rank }} ?" data-confirm-label="Retirer">
                                     <input type="hidden" name="_token" value="{{ csrf_token('order-withdraw-' ~ line.id) }}">
                                     <button type="submit" class="text-tv-muted hover:text-tv-red hover:underline">Retirer</button>
                                 </form>

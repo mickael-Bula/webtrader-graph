@@ -198,6 +198,7 @@ final class BrokerOrderControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/');
         $form = $crawler->filter('form.order-withdraw')->eq(1);
         self::assertSame("Retirer l'ordre R2 ?", $form->attr('data-turbo-confirm'));
+        self::assertSame('Retirer', $form->attr('data-confirm-label'));
         $id = $this->orders[2]->getId();
 
         $this->client->submit($form->form());
@@ -208,6 +209,21 @@ final class BrokerOrderControllerTest extends WebTestCase
         self::assertSame(['À saisir', 'À saisir'], $this->states($crawler));
         $this->entityManager->clear();
         self::assertNull($this->entityManager->find(Line::class, $id));
+    }
+
+    /**
+     * La confirmation passe par une modale de la page, et non par la fenêtre du navigateur (assets/confirm_dialog.js).
+     */
+    public function testLaPageContientLaModaleDeConfirmation(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        $dialog = $crawler->filter('dialog#confirm-dialog');
+        self::assertCount(1, $dialog);
+        self::assertSame('dialog', $dialog->filter('form')->attr('method'));
+        self::assertCount(1, $dialog->filter('[data-confirm-message]'));
+        self::assertSame(['cancel', 'confirm'], $dialog->filter('button')->each(static fn (Crawler $button): string => (string) $button->attr('value')));
+        self::assertNotNull($dialog->filter('button[value="cancel"]')->attr('autofocus'), 'Le focus doit aller sur Annuler.');
     }
 
     public function testUnOrdreSaisiRetireResteAAnnulerChezLeCourtier(): void

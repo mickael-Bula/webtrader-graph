@@ -27,5 +27,17 @@
     </head>
     <body class="{% block body_class %}min-h-screen flex flex-col bg-tv-bg text-tv-text selection:bg-tv-blue selection:text-white{% endblock %}">
         {% block body %}{% endblock %}
+
+        {# Confirmation des formulaires portant data-turbo-confirm (assets/confirm_dialog.js) #}
+        <dialog id="confirm-dialog" aria-labelledby="confirm-dialog-title" class="m-auto w-full max-w-sm rounded-xl border border-tv-border bg-tv-panel p-0 text-tv-text shadow-2xl shadow-black/60 backdrop:bg-black/60">
+            <form method="dialog" class="p-5">
+                <h2 id="confirm-dialog-title" class="mb-2 text-sm font-semibold text-white">Confirmation</h2>
+                <p data-confirm-message class="mb-5 text-sm"></p>
+                <div class="flex justify-end gap-2 text-sm">
+                    <button value="cancel" autofocus class="rounded-lg border border-tv-border px-3 py-1.5 hover:bg-tv-hover transition-colors">Annuler</button>
+                    <button value="confirm" data-confirm-accept class="rounded-lg bg-tv-red px-3 py-1.5 font-semibold text-white hover:bg-tv-red/80 transition-colors">Confirmer</button>
+                </div>
+            </form>
+        </dialog>
     </body>
 </html>
