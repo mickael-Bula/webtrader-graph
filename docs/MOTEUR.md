@@ -168,6 +168,23 @@ recalculés.
 La vente est refusée si la quantité est nulle ou dépasse les parts détenues, si un cours n'est pas positif, si la date
 est future ou si elle précède l'achat des parts vendues.
 
+## Apports et retraits
+
+`CashMovementRecorder` enregistre les apports (`deposit()`) et les retraits (`withdraw()`) d'espèces d'un portefeuille,
+avec un montant, une date de valeur et un commentaire facultatif. Les espèces en tiennent compte jusqu'à leur date de
+valeur ; une date passée est acceptée, mais les instantanés déjà enregistrés ne sont pas recalculés.
+
+Un apport augmente le compte, donc la base du plan : l'exposition en pourcentage baisse, ce qui peut changer la phase. La
+taille des lignes ne change pas.
+
+Un retrait ne peut pas dépasser le disponible : les espèces moins ce que bloquent les ordres en attente (quantité ×
+limite) et les ordres à annuler chez le courtier (quantité × limite saisies), pour que ces ordres puissent toujours
+s'exécuter. Un mouvement saisi par erreur peut être supprimé (`delete()`) ; supprimer un apport revient à retirer son
+montant et suit la même limite. Le montant doit être positif et la date ne peut pas être future.
+
+Chaque mouvement, et chaque suppression, est journalisé avec l'action `cash_movement` et l'origine `user`, sur chaque
+plan du portefeuille : « Apport de 1 000,00 € le 10/12/2026 (prime) ».
+
 ## En cas de problème
 
 | Message | Cause probable | Solution |

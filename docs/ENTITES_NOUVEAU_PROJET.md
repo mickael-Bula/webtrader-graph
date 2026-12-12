@@ -90,7 +90,7 @@ du portefeuille (`allocation_percent`), sur laquelle les phases sont calculées.
 | `Phase` | `1`, `2`, `3`, `4` (`int` backed) | `Execution.phase`, `TradingPlanSnapshot.phase`. À compléter par `label()`, `color()`, `description()` (dans `PortfolioService` de l'ancien projet) |
 | `CashMovementType` | `deposit`, `withdrawal` | `CashMovement.type` |
 | `ImportStatus` | `running`, `success`, `partial`, `failed` | `QuoteImport.status` |
-| `LogAction` | `pending_order_create`, `buy`, `sell`, `trailing_adjustment`, `position_cleanup`, `setup` | `LogEntry.action` (repris de l'ancien projet) |
+| `LogAction` | `pending_order_create`, `buy`, `sell`, `trailing_adjustment`, `position_cleanup`, `setup`, `cash_movement` | `LogEntry.action` (repris de l'ancien projet ; `cash_movement` ajouté pour les apports et retraits) |
 | `LogContext` | `waiting`, `running`, `closed`, `entrypoint`, `param` | `LogEntry.context` (repris, avec des valeurs ASCII : `en attente` → `waiting`) |
 | `LogOrigin` | `user`, `workflow` | `LogEntry.origin`, `Execution.origin` (repris) |
 

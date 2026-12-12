@@ -74,7 +74,10 @@ final readonly class PlanValuator
         );
     }
 
-    private function cash(Portfolio $portfolio, \DateTimeImmutable $date): float
+    /**
+     * Espèces du portefeuille (€) : capital initial, apports et retraits jusqu'à la date, et toutes les exécutions.
+     */
+    public function cash(Portfolio $portfolio, \DateTimeImmutable $date): float
     {
         return (float) $portfolio->getInitialCapital()
             + $this->cashMovementRepository->sumUntil($portfolio, $date)
