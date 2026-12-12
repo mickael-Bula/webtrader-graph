@@ -44,6 +44,24 @@
             </div>
         {{ form_end(form) }}
 
+        {# Correction d'une erreur de départ : ni apport ni retrait, le capital initial est modifié #}
+        <section id="capital-correction" class="bg-tv-panel border border-tv-border rounded-xl p-6 mb-8">
+            <h2 class="text-lg font-semibold text-white mb-2">Corriger le capital initial</h2>
+            <p class="mb-4 text-tv-muted">
+                Recale les espèces de l'application sur le solde du courtier, par exemple après avoir saisi des titres achetés
+                avant la stratégie. Le capital initial est corrigé de l'écart, sans créer d'apport ni de retrait.
+            </p>
+            <form method="post" action="{{ path('app_cash_capital') }}" class="flex flex-wrap items-end gap-3" data-turbo-confirm="Corriger le capital initial pour que les espèces égalent ce solde ?" data-confirm-label="Corriger">
+                <input type="hidden" name="_token" value="{{ csrf_token('cash-capital') }}">
+                <label class="flex-1 min-w-56 text-tv-text">
+                    <span class="block mb-1.5 font-medium">Solde espèces chez le courtier (€)</span>
+                    <input type="number" name="brokerCash" step="0.01" min="0" required class="w-full bg-tv-bg border border-tv-border rounded-lg px-3 py-2 text-white tabular-nums focus:border-tv-blue focus:outline-none">
+                    <span class="block mt-1 text-xs text-tv-muted">Le solde total, sans déduire les ordres en attente.</span>
+                </label>
+                <button type="submit" class="mb-6 bg-tv-blue hover:bg-tv-blue/80 rounded-lg px-4 py-2 font-semibold text-white transition-colors">Corriger</button>
+            </form>
+        </section>
+
         <h2 class="text-lg font-semibold text-white mb-3">Historique</h2>
         <table id="cash-movements" class="w-full text-left border-collapse text-xs tabular-nums">
             <thead>

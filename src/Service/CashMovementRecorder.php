@@ -12,13 +12,15 @@ use App\Enum\BrokerOrderState;
 use App\Enum\CashMovementType;
 use App\Enum\LineStatus;
 use App\Enum\LogAction;
+use App\Enum\LogContext;
 use App\Enum\LogOrigin;
 use App\Repository\LineRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
 
 /**
- * Enregistre les apports et les retraits d'espèces d'un portefeuille, et en garde la trace au journal de ses plans.
+ * Enregistre les apports et les retraits d'espèces d'un portefeuille, corrige son capital initial, et en garde la trace
+ * au journal de ses plans.
  *
  * Un retrait, comme la suppression d'un apport, ne peut pas dépasser le disponible : les espèces moins ce que bloquent
  * les ordres d'achat en attente et ceux à annuler chez le courtier, pour que ces ordres puissent toujours s'exécuter.
@@ -69,6 +71,56 @@ final readonly class CashMovementRecorder
         $portfolio->getCashMovements()->removeElement($movement);
         $this->entityManager->remove($movement);
         $this->entityManager->flush();
+    }
+
+    /**
+     * Corrige le capital initial pour que les espèces de l'application égalent le solde lu chez le courtier.
+     *
+     * Le capital est modifié sans apport ni retrait : l'écart vient d'une erreur de départ, par exemple des titres achetés
+     * avant la stratégie et saisis depuis. Une baisse ne peut pas dépasser le disponible, comme un retrait.
+     *
+     * @return float Nouveau capital initial (€)
+     *
+     * @throws \DomainException si le solde est négatif, s'il égale déjà les espèces, ou si la baisse dépasse le disponible
+     */
+    public function alignCashWithBroker(Portfolio $portfolio, float $brokerCash): float
+    {
+        if ($brokerCash < 0) {
+            throw new \DomainException('Le solde espèces ne peut pas être négatif.');
+        }
+
+        $cash = $this->planValuator->cash($portfolio, $this->today());
+        $gap = round($brokerCash - $cash, 2);
+        if (0.0 === $gap) {
+            throw new \DomainException(sprintf("Les espèces de l'application sont déjà de %s € : rien à corriger.", $this->format($cash)));
+        }
+        if ($gap < 0) {
+            $this->denyAboveAvailable($portfolio, -$gap, 'Correction impossible');
+        }
+
+        $oldCapital = (float) $portfolio->getInitialCapital();
+        $newCapital = round($oldCapital + $gap, 2);
+        if ($newCapital <= 0) {
+            throw new \DomainException(sprintf('Le capital initial deviendrait de %s € : il doit rester supérieur à zéro.', $this->format($newCapital)));
+        }
+
+        $portfolio->setInitialCapital(number_format($newCapital, 2, '.', ''));
+        $message = sprintf(
+            'Capital initial corrigé : %s € → %s € (espèces recalées sur %s € chez le courtier)',
+            $this->format($oldCapital),
+            $this->format($newCapital),
+            $this->format($brokerCash),
+        );
+        foreach ($portfolio->getTradingPlans() as $plan) {
+            $this->tradeLogger->log(LogAction::SETUP, $message, $plan, LogContext::PARAM, $this->today(), [
+                'oldInitialCapital' => number_format($oldCapital, 2, '.', ''),
+                'newInitialCapital' => $portfolio->getInitialCapital(),
+                'brokerCash' => number_format($brokerCash, 2, '.', ''),
+            ], LogOrigin::USER);
+        }
+        $this->entityManager->flush();
+
+        return $newCapital;
     }
 
     /**

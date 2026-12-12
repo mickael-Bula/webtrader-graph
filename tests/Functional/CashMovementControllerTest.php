@@ -190,6 +190,57 @@ final class CashMovementControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
+    public function testRecaleLesEspecesSurLeCourtierEnCorrigeantLeCapital(): void
+    {
+        $crawler = $this->client->request('GET', '/especes');
+        $form = $crawler->filter('#capital-correction form');
+        self::assertSame('Corriger le capital initial pour que les espèces égalent ce solde ?', $form->attr('data-turbo-confirm'));
+        self::assertSame('Corriger', $form->attr('data-confirm-label'));
+
+        $this->client->submit($form->form(['brokerCash' => '5800']));
+
+        self::assertResponseRedirects('/especes', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.cash-flash-success', 'Capital initial corrigé : 7 500,00 € → 5 800,00 €.');
+        self::assertSelectorTextSame('#cash-summary', 'Capital initial : 5 800,00 € · Espèces : 5 800,00 € · Disponible : 5 800,00 €');
+        self::assertSame(0, $this->entityManager->getRepository(CashMovement::class)->count());
+    }
+
+    public function testAccepteUnSoldeSaisiAvecUneVirgule(): void
+    {
+        $this->client->request('POST', '/especes/capital', ['_token' => $this->capitalToken(), 'brokerCash' => '5 800,50']);
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.cash-flash-success', 'Capital initial corrigé : 7 500,00 € → 5 800,50 €.');
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function refusedCorrections(): iterable
+    {
+        yield 'solde absent' => ['', 'Saisissez le solde espèces lu chez le courtier, en euros.'];
+        yield 'solde illisible' => ['beaucoup', 'Saisissez le solde espèces lu chez le courtier, en euros.'];
+        yield 'déjà égal' => ['7500', "Les espèces de l'application sont déjà de 7 500,00 € : rien à corriger."];
+    }
+
+    #[DataProvider('refusedCorrections')]
+    public function testAfficheLeRefusDUneCorrection(string $brokerCash, string $message): void
+    {
+        $this->client->request('POST', '/especes/capital', ['_token' => $this->capitalToken(), 'brokerCash' => $brokerCash]);
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.cash-flash-error', $message);
+        self::assertSelectorTextContains('#cash-summary', 'Capital initial : 7 500,00 €');
+    }
+
+    public function testRefuseUneCorrectionSansJetonValide(): void
+    {
+        $this->client->request('POST', '/especes/capital', ['_token' => 'invalide', 'brokerCash' => '5800']);
+
+        self::assertResponseStatusCodeSame(403);
+    }
+
     public function testRenvoieVersLaConfigurationSansPortefeuille(): void
     {
         $newcomer = (new User())->setEmail('nouveau@example.com')->setPassword('inutilisé');
@@ -232,6 +283,14 @@ final class CashMovementControllerTest extends WebTestCase
         return $crawler->filter('#cash-movements tr.cash-movement')->each(
             static fn (Crawler $row): array => $row->filter('td')->each(static fn (Crawler $cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')),
         );
+    }
+
+    /**
+     * Jeton du formulaire de correction, lu sur la page comme le ferait le navigateur.
+     */
+    private function capitalToken(): string
+    {
+        return (string) $this->client->request('GET', '/especes')->filter('#capital-correction input[name="_token"]')->attr('value');
     }
 
     private function recorder(): CashMovementRecorder

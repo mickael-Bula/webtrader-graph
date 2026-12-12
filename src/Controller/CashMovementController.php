@@ -75,6 +75,40 @@ final class CashMovementController extends AbstractController
         ]);
     }
 
+    /**
+     * Corrige le capital initial pour que les espèces égalent le solde lu chez le courtier.
+     */
+    #[Route('/especes/capital', name: 'app_cash_capital', methods: ['POST'])]
+    public function alignCapital(Request $request, #[CurrentUser] User $user): Response
+    {
+        $portfolio = $this->dashboardData->findPlan($user)?->getPortfolio() ?? throw $this->createNotFoundException();
+        if (!$this->isCsrfTokenValid('cash-capital', $request->getPayload()->getString('_token'))) {
+            throw $this->createAccessDeniedException('Jeton de sécurité invalide.');
+        }
+
+        // Le navigateur envoie un point décimal ; une virgule saisie à la main est acceptée
+        $input = str_replace([',', ' '], ['.', ''], trim($request->getPayload()->getString('brokerCash')));
+        if (!is_numeric($input)) {
+            $this->addFlash('cash_error', 'Saisissez le solde espèces lu chez le courtier, en euros.');
+
+            return $this->redirectToRoute('app_cash', [], Response::HTTP_SEE_OTHER);
+        }
+
+        $oldCapital = (float) $portfolio->getInitialCapital();
+        try {
+            $newCapital = $this->recorder->alignCashWithBroker($portfolio, (float) $input);
+            $this->addFlash('cash_success', sprintf(
+                'Capital initial corrigé : %s € → %s €.',
+                number_format($oldCapital, 2, ',', ' '),
+                number_format($newCapital, 2, ',', ' '),
+            ));
+        } catch (\DomainException $exception) {
+            $this->addFlash('cash_error', $exception->getMessage());
+        }
+
+        return $this->redirectToRoute('app_cash', [], Response::HTTP_SEE_OTHER);
+    }
+
     #[Route('/especes/{id}/supprimer', name: 'app_cash_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
     public function delete(CashMovement $movement, Request $request, #[CurrentUser] User $user): Response
     {

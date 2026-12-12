@@ -13,6 +13,7 @@ use App\Entity\Portfolio;
 use App\Enum\CashMovementType;
 use App\Enum\LineStatus;
 use App\Enum\LogAction;
+use App\Enum\LogContext;
 use App\Enum\LogOrigin;
 use App\Repository\LineRepository;
 use App\Service\CashMovementRecorder;
@@ -156,6 +157,86 @@ final class CashMovementRecorderTest extends EngineTestCase
         $this->expectExceptionObject(new \DomainException('Suppression impossible : 500,00 € disponibles, une fois retirés les 0,00 € bloqués par les ordres en attente.'));
 
         $this->recorder->delete($deposit);
+    }
+
+    public function testAbaisseLeCapitalPourRecalerLesEspecesSurLeCourtier(): void
+    {
+        $capital = $this->recorder->alignCashWithBroker($this->portfolio, 5800);
+
+        self::assertSame(5800.0, $capital);
+        self::assertSame('5800.00', $this->portfolio->getInitialCapital());
+        self::assertSame(5800.0, $this->cash());
+        self::assertSame(0, $this->entityManager->getRepository(CashMovement::class)->count(), 'La correction ne crée ni apport ni retrait.');
+
+        $entry = $this->logEntries()[0];
+        self::assertSame(LogAction::SETUP, $entry->getAction());
+        self::assertSame(LogContext::PARAM, $entry->getContext());
+        self::assertSame(LogOrigin::USER, $entry->getOrigin());
+        self::assertSame('2026-12-11', $entry->getMarketDate()?->format('Y-m-d'));
+        self::assertSame('Capital initial corrigé : 7 500,00 € → 5 800,00 € (espèces recalées sur 5 800,00 € chez le courtier)', $entry->getMessage());
+    }
+
+    /**
+     * Les apports restent comptés : seul l'écart avec le courtier passe dans le capital.
+     */
+    public function testGardeLesMouvementsEtNeCorrigeQueLEcart(): void
+    {
+        $this->recorder->deposit($this->portfolio, 1000, new \DateTimeImmutable('2026-12-10'));
+
+        self::assertSame(7000.0, $this->recorder->alignCashWithBroker($this->portfolio, 8000));
+        self::assertSame(8000.0, $this->cash());
+    }
+
+    public function testPeutAussiRelever(): void
+    {
+        self::assertSame(9000.0, $this->recorder->alignCashWithBroker($this->portfolio, 9000));
+    }
+
+    public function testUneBaisseNePeutPasDepasserLeDisponible(): void
+    {
+        $this->waitingCycle();
+
+        try {
+            $this->recorder->alignCashWithBroker($this->portfolio, 2000);
+            self::fail('La correction devait être refusée.');
+        } catch (\DomainException $exception) {
+            self::assertSame('Correction impossible : 5 230,48 € disponibles, une fois retirés les 2 269,52 € bloqués par les ordres en attente.', $exception->getMessage());
+        }
+        self::assertSame('7500.00', $this->portfolio->getInitialCapital());
+    }
+
+    /**
+     * @return iterable<string, array{float, string}>
+     */
+    public static function invalidBrokerCash(): iterable
+    {
+        yield 'déjà égal' => [7500.0, "Les espèces de l'application sont déjà de 7 500,00 € : rien à corriger."];
+        yield 'négatif' => [-1.0, 'Le solde espèces ne peut pas être négatif.'];
+    }
+
+    #[DataProvider('invalidBrokerCash')]
+    public function testRefuseUneCorrectionIncoherente(float $brokerCash, string $message): void
+    {
+        try {
+            $this->recorder->alignCashWithBroker($this->portfolio, $brokerCash);
+            self::fail('La correction devait être refusée.');
+        } catch (\DomainException $exception) {
+            self::assertSame($message, $exception->getMessage());
+        }
+        self::assertSame('7500.00', $this->portfolio->getInitialCapital());
+        self::assertSame([], $this->logEntries());
+    }
+
+    /**
+     * Apport de 1 000 € : espèces de 8 500 €. Les recaler sur 500 € ferait passer le capital à -500 €.
+     */
+    public function testLeCapitalDoitResterPositif(): void
+    {
+        $this->recorder->deposit($this->portfolio, 1000, new \DateTimeImmutable('2026-12-10'));
+
+        $this->expectExceptionObject(new \DomainException('Le capital initial deviendrait de -500,00 € : il doit rester supérieur à zéro.'));
+
+        $this->recorder->alignCashWithBroker($this->portfolio, 500);
     }
 
     private function cash(): float

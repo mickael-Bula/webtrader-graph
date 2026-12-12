@@ -185,6 +185,17 @@ montant et suit la même limite. Le montant doit être positif et la date ne peu
 Chaque mouvement, et chaque suppression, est journalisé avec l'action `cash_movement` et l'origine `user`, sur chaque
 plan du portefeuille : « Apport de 1 000,00 € le 10/12/2026 (prime) ».
 
+### Correction du capital initial
+
+`CashMovementRecorder::alignCashWithBroker()` recale les espèces de l'application sur le solde lu chez le courtier (solde
+total, ordres en attente compris) : le capital initial est corrigé de l'écart, sans créer d'apport ni de retrait. Elle
+sert à réparer une erreur de départ, par exemple après avoir saisi des titres achetés avant la stratégie : les saisir
+d'abord, avec le capital d'origine, puis recaler les espèces.
+
+Une baisse suit la limite d'un retrait (le disponible) ; le capital doit rester positif, et un solde déjà égal aux espèces
+est refusé. La correction est journalisée avec l'action `setup` et l'origine `user` : « Capital initial corrigé :
+17 000,00 € → 15 000,00 € (espèces recalées sur 5 800,00 € chez le courtier) ».
+
 ## En cas de problème
 
 | Message | Cause probable | Solution |
