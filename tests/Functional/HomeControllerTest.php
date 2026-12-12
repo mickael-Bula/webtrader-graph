@@ -97,12 +97,14 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorTextContains('#portfolio-summary', '+/- latente : +290,00 €');
 
         $core = $this->client->getCrawler()->filter('#core-summary td');
-        self::assertSame(['▸ CORE (1 ligne)', '40', '20,00 €', '25,00 €', '1 000,00 €', '+200,00 € (+25,00 %)', '—'], $core->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['▸ CORE (1 ligne)', '40', '20,00 €', '25,00 €', '1 000,00 €', '+200,00 € (+25,00 %)', '—', 'Vendre'], $core->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
         self::assertSelectorExists('#core-details.hidden');
         self::assertSelectorTextContains('#core-details', 'Rang 1 · 01/12/2026');
+        // Les parts CORE se vendent depuis la synthèse, pas ligne par ligne
+        self::assertSelectorNotExists('#core-details a.line-sell');
 
         $trading = $this->client->getCrawler()->filter('#trading-lines td');
-        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €', 'Vendre'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
 
         // PRU fiscal : (800 + 660) / 70 = 20,86 €
         self::assertSelectorTextContains('#plan-total', '20,86 € PRU');

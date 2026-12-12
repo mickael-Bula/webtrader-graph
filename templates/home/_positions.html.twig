@@ -6,6 +6,13 @@
 <!-- Contenu Onglet 1 : Positions en cours -->
 <div id="tab-positions" class="bottom-tab-content {{ activeTab == 'positions' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
     <div class="flex items-center gap-3 px-4 py-1.5 border-b border-tv-border/60 text-xs">
+        {% for message in app.flashes('position_error') %}
+            {# Une erreur reste jusqu'à ce qu'on la ferme #}
+            <div data-controller="flash" class="flex items-center gap-2 text-tv-red transition-opacity duration-200">
+                <p role="alert" class="position-flash-error">{{ message }}</p>
+                <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+            </div>
+        {% endfor %}
         {% for message in app.flashes('position_success') %}
             <div data-controller="flash" data-flash-auto-hide-value="5000" class="flex items-center gap-2 text-tv-green transition-opacity duration-200">
                 <p role="status" class="position-flash-success">{{ message }}</p>
@@ -23,13 +30,14 @@
                 <th class="py-2 px-3 font-medium text-right">Cours</th>
                 <th class="py-2 px-3 font-medium text-right">Valeur</th>
                 <th class="py-2 px-3 font-medium text-right">+/- latente</th>
-                <th class="py-2 px-4 font-medium text-right">Cible</th>
+                <th class="py-2 px-3 font-medium text-right">Cible</th>
+                <th class="py-2 px-4 font-medium text-right">Action</th>
             </tr>
         </thead>
 
         {% if dashboard.heldLineCount == 0 %}
             <tbody class="text-xs">
-                <tr><td colspan="7" class="py-6 px-4 text-center text-tv-muted">Aucune position en cours</td></tr>
+                <tr><td colspan="8" class="py-6 px-4 text-center text-tv-muted">Aucune position en cours</td></tr>
             </tbody>
         {% else %}
             {% if not core.empty %}
@@ -50,19 +58,22 @@
                         <td class="py-2 px-3 text-right font-semibold {{ money.trend(core.unrealizedPnl) }}">
                             {{ money.signed(core.unrealizedPnl) }} <span class="text-[10px]">({{ money.signed(core.unrealizedPnlPercent, '%') }})</span>
                         </td>
-                        <td class="py-2 px-4 text-right text-tv-muted">—</td>
+                        <td class="py-2 px-3 text-right text-tv-muted">—</td>
+                        <td class="py-2 px-4 text-right">
+                            <a id="core-sell" href="{{ path('app_core_sell') }}" data-turbo-frame="_top" class="text-tv-muted hover:text-tv-red hover:underline">Vendre</a>
+                        </td>
                     </tr>
                 </tbody>
                 <tbody id="core-details" class="hidden text-[11px] tabular-nums bg-tv-bg/40 divide-y divide-tv-border/40">
                     {% for held in core.lines %}
-                        {{ include('home/_held_line.html.twig', {held: held, indent: true}) }}
+                        {{ include('home/_held_line.html.twig', {held: held, indent: true, sellable: false}) }}
                     {% endfor %}
                 </tbody>
             {% endif %}
 
             <tbody id="trading-lines" class="divide-y divide-tv-border/60 text-xs tabular-nums">
                 {% for held in dashboard.tradingLines %}
-                    {{ include('home/_held_line.html.twig', {held: held, indent: false}) }}
+                    {{ include('home/_held_line.html.twig', {held: held, indent: false, sellable: true}) }}
                 {% endfor %}
             </tbody>
 
@@ -78,6 +89,7 @@
                         {{ money.signed(valuation.unrealizedPnl) }}
                         {% if dashboard.unrealizedPnlPercent is not null %}<span class="text-[10px]">({{ money.signed(dashboard.unrealizedPnlPercent, '%') }})</span>{% endif %}
                     </td>
+                    <td class="py-2 px-3"></td>
                     <td class="py-2 px-4"></td>
                 </tr>
             </tfoot>
