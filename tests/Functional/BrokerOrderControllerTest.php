@@ -180,6 +180,23 @@ final class BrokerOrderControllerTest extends WebTestCase
         self::assertSelectorNotExists('.broker-flash-error');
     }
 
+    /**
+     * Une réussite disparaît seule ; une erreur reste jusqu'à ce qu'on la ferme. Les deux ont une croix.
+     */
+    public function testLesMessagesSeFermentEtSeulesLesReussitesDisparaissentSeules(): void
+    {
+        // Chaque message ne s'affiche qu'une fois : une saisie valide, puis une date passée
+        foreach (['success' => ['+3 months', '5000'], 'error' => ['2020-01-01', '0']] as $type => [$expiresAt, $delay]) {
+            $form = $this->client->request('GET', '/')->filter('.order-placed form')->first()->form(['expiresAt' => (new \DateTimeImmutable($expiresAt))->format('Y-m-d')]);
+            $this->client->submit($form);
+
+            $flash = $this->client->followRedirect()->filter(".broker-flash-{$type}")->closest('[data-controller="flash"]');
+            self::assertNotNull($flash, $type);
+            self::assertSame($delay, $flash->attr('data-flash-auto-hide-value'), $type);
+            self::assertSame('button', $flash->filter('button[data-action="flash#close"]')->attr('type'), $type);
+        }
+    }
+
     public function testLaPageRevientSurLOngletDesOrdres(): void
     {
         $this->client->request('GET', '/?onglet=ordres');

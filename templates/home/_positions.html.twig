@@ -7,7 +7,10 @@
 <div id="tab-positions" class="bottom-tab-content {{ activeTab == 'positions' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
     <div class="flex items-center gap-3 px-4 py-1.5 border-b border-tv-border/60 text-xs">
         {% for message in app.flashes('position_success') %}
-            <p role="status" class="position-flash-success text-tv-green">{{ message }}</p>
+            <div data-controller="flash" data-flash-auto-hide-value="5000" class="flex items-center gap-2 text-tv-green transition-opacity duration-200">
+                <p role="status" class="position-flash-success">{{ message }}</p>
+                <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+            </div>
         {% endfor %}
         <a id="add-position" href="{{ path('app_position_new') }}" data-turbo-frame="_top" class="ml-auto text-tv-blue hover:text-white font-semibold transition-colors">+ Ajouter une position</a>
     </div>

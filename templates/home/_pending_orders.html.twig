@@ -17,7 +17,11 @@
 <div id="tab-orders" class="bottom-tab-content {{ activeTab == 'orders' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
     {% for type, messages in {success: app.flashes('broker_success'), error: app.flashes('broker_error')} %}
         {% for message in messages %}
-            <p class="broker-flash-{{ type }} px-4 py-1.5 text-xs border-b border-tv-border {{ type == 'success' ? 'text-tv-green bg-tv-green/10' : 'text-tv-red bg-tv-red/10' }}">{{ message }}</p>
+            {# Les réussites disparaissent seules après 5 s ; une erreur reste jusqu'à ce qu'on la ferme #}
+            <div data-controller="flash" data-flash-auto-hide-value="{{ type == 'success' ? 5000 : 0 }}" class="flex items-center gap-3 px-4 py-1.5 text-xs border-b border-tv-border transition-opacity duration-200 {{ type == 'success' ? 'text-tv-green bg-tv-green/10' : 'text-tv-red bg-tv-red/10' }}">
+                <p class="broker-flash-{{ type }} flex-1">{{ message }}</p>
+                <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+            </div>
         {% endfor %}
     {% endfor %}
 
