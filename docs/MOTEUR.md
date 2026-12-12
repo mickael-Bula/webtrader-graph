@@ -113,7 +113,9 @@ prochaine ouverture.
 La ligne de trading et le CORE vendus le même jour en phase 4 sont deux ordres, qui ont chacun leurs frais. Une vente de
 CORE qui touche plusieurs lignes est un seul ordre : ses frais sont répartis entre elles, selon les parts vendues.
 
-Les positions et les ventes saisies à la main sont encore enregistrées sans frais.
+Pour une position ou une vente saisie à la main, les frais sont facultatifs : sans saisie, la grille les calcule. Saisir 0
+si le prix vient du PRU du courtier, qui comprend déjà les frais d'achat. Dans l'onglet des positions, le gain latent de
+chaque ligne est hors frais, alors que le total les comprend, par le PRU.
 
 ## Suivi des ordres chez le courtier
 
@@ -201,7 +203,8 @@ est future ou si elle précède l'achat des parts vendues.
 ## Prix d'achat réel
 
 Le moteur enregistre un achat à la limite, ou à l'ouverture si elle est plus basse. `ManualTrade::correctPurchasePrice()`
-remplace ce prix par celui payé chez le courtier. C'est le prix d'exécution, hors frais, et non le PRU du courtier.
+remplace ce prix par celui payé chez le courtier, et corrige ses frais. C'est le prix d'exécution, hors frais, et non le PRU
+du courtier. Sans saisie, les frais enregistrés sont gardés, même si le nouveau prix change de tranche dans la grille.
 Le lien « Corriger » de l'onglet des positions l'ouvre pour chaque ligne détenue, CORE compris.
 
 | Élément | Effet |
@@ -214,7 +217,7 @@ Le lien « Corriger » de l'onglet des positions l'ouvre pour chaque ligne déte
 
 Un reliquat de phase 2 n'a pas d'achat propre : c'est l'achat de sa ligne d'origine qui est corrigé.
 
-La correction est refusée si la ligne n'a pas été achetée, si le prix n'est pas positif ou ne change pas, ou si le surcoût
+La correction est refusée si la ligne n'a pas été achetée, si le prix n'est pas positif, si ni le prix ni les frais ne changent, ou si le surcoût
 dépasse les espèces. Une nouvelle cible déjà atteinte par le dernier cours est acceptée, mais signalée : le moteur peut
 vendre la ligne dès la séance suivante.
 

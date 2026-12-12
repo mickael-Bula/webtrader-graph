@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 /**
- * Effet de la correction d'un prix d'achat, pour en informer l'utilisateur.
+ * Effet de la correction d'un prix d'achat et de ses frais, pour en informer l'utilisateur.
  */
 final readonly class PriceCorrection
 {
@@ -16,6 +16,8 @@ final readonly class PriceCorrection
      * @param float|null $target          Cible de revente après la correction ; null sans cible (CORE)
      * @param bool       $isTargetReached Vrai si la nouvelle cible est déjà atteinte par le dernier cours : le moteur
      *                                    peut vendre dès la prochaine séance
+     * @param float      $formerFees      Frais enregistrés avant la correction (€)
+     * @param float      $fees            Frais après la correction (€)
      */
     public function __construct(
         public float $formerPrice,
@@ -23,6 +25,8 @@ final readonly class PriceCorrection
         public ?float $formerTarget,
         public ?float $target,
         public bool $isTargetReached,
+        public float $formerFees = 0.0,
+        public float $fees = 0.0,
     ) {
     }
 
@@ -34,12 +38,34 @@ final readonly class PriceCorrection
         return $this->formerTarget !== $this->target;
     }
 
-    /**
-     * Par exemple « 19,36 € → 19,31 € ».
-     */
-    public function priceChange(): string
+    public function isPriceChanged(): bool
     {
-        return $this->format($this->formerPrice).' → '.$this->format($this->price);
+        return $this->formerPrice !== $this->price;
+    }
+
+    public function areFeesChanged(): bool
+    {
+        return $this->formerFees !== $this->fees;
+    }
+
+    public function title(): string
+    {
+        return $this->isPriceChanged() ? "Prix d'achat corrigé" : "Frais d'achat corrigés";
+    }
+
+    /**
+     * Par exemple « 19,36 € → 19,31 € », « 19,36 € → 19,31 €, frais 1,90 € → 2,50 € », ou « 1,90 € → 2,50 € » pour les
+     * frais seuls.
+     */
+    public function change(): string
+    {
+        $price = $this->format($this->formerPrice).' → '.$this->format($this->price);
+        $fees = $this->format($this->formerFees).' → '.$this->format($this->fees);
+        if (!$this->isPriceChanged()) {
+            return $fees;
+        }
+
+        return $this->areFeesChanged() ? $price.', frais '.$fees : $price;
     }
 
     /**

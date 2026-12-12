@@ -39,6 +39,14 @@ final class ManualSaleType extends AbstractType
                 'scale' => 4,
                 'attr' => ['step' => '0.0001', 'min' => '0.0001'],
             ])
+            ->add('fees', NumberType::class, [
+                'label' => 'Frais (€, facultatifs)',
+                'help' => 'Vide : grille du courtier.',
+                'required' => false,
+                'html5' => true,
+                'scale' => 2,
+                'attr' => ['step' => '0.01', 'min' => '0'],
+            ])
             ->add('underlyingPrice', NumberType::class, [
                 'label' => 'Cours du CAC ce jour-là (facultatif)',
                 'help' => 'Par défaut, la clôture du CAC à cette date.',

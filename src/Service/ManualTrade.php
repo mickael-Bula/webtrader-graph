@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Broker\BrokerageFeeCalculator;
 use App\Engine\PendingOrderRemover;
 use App\Engine\SaleRecorder;
 use App\Entity\Cycle;
@@ -41,6 +42,7 @@ final readonly class ManualTrade
         private SaleRecorder $saleRecorder,
         private LineRepository $lineRepository,
         private SaleRecalculator $saleRecalculator,
+        private BrokerageFeeCalculator $feeCalculator,
     ) {
     }
 
@@ -61,12 +63,13 @@ final readonly class ManualTrade
         $joinedCycle = $this->joinableCycle($plan, $position);
         $rank = $this->rank($joinedCycle, $position);
 
-        $cost = $position->quantity * $position->vehiclePrice;
+        $fees = $this->fees($position->fees, $position->quantity, $position->vehiclePrice);
+        $cost = $position->quantity * $position->vehiclePrice + $fees;
         $valuation = $this->planValuator->valuate($plan, $position->vehiclePrice, $position->tradeDate);
         if ($valuation->cash < $cost) {
             // Les espèces tiennent compte de tous les achats enregistrés, même postérieurs : l'argent déjà investi depuis
             // n'est plus disponible
-            throw new \DomainException(sprintf('Espèces insuffisantes : %s € disponibles pour un achat de %s €.', $this->format($valuation->cash), $this->format($cost)));
+            throw new \DomainException(sprintf('Espèces insuffisantes : %s € disponibles pour un achat de %s €%s.', $this->format($valuation->cash), $this->format($cost), $fees > 0 ? ', frais compris' : ''));
         }
 
         $sellTarget = $this->sellTarget($plan, $vehicle, $position);
@@ -99,6 +102,7 @@ final readonly class ManualTrade
             ->setTradeDate($position->tradeDate)
             ->setQuantity($position->quantity)
             ->setPrice($this->decimal($position->vehiclePrice))
+            ->setFees(number_format($fees, 2, '.', ''))
             ->setUnderlyingPrice($this->decimal($position->underlyingPrice))
             ->setExposureBefore(number_format(min($valuation->exposurePercent, 999.99), 2, '.', ''));
 
@@ -109,17 +113,19 @@ final readonly class ManualTrade
         $this->entityManager->persist($line);
 
         $message = sprintf(
-            'Position ajoutée à la main : achat de %d %s à %s € le %s, %s%s',
+            'Position ajoutée à la main : achat de %d %s à %s € le %s, %s%s%s',
             $position->quantity,
             $vehicle->getSymbol(),
             $this->format($position->vehiclePrice),
             $position->tradeDate->format('d/m/Y'),
+            $fees > 0 ? sprintf('frais %s €, ', $this->format($fees)) : '',
             $this->placement($joinedCycle, $rank),
             null === $sellTarget ? 'en CORE' : sprintf('cible %s €', $this->format($sellTarget)),
         );
         $this->tradeLogger->log(LogAction::BUY, $message, $line, LogContext::RUNNING, $position->tradeDate, [
             'quantity' => $position->quantity,
             'price' => $execution->getPrice(),
+            'fees' => $execution->getFees(),
             'underlyingPrice' => $execution->getUnderlyingPrice(),
             'vehicleSellTarget' => $line->getVehicleSellTarget(),
             'isCore' => $position->isCore,
@@ -178,9 +184,11 @@ final readonly class ManualTrade
      * Les règles de phase ne s'appliquent pas : aucune part n'est conservée dans le CORE. Les ordres en attente du cycle
      * sont gardés, la stratégie continuant de suivre le marché ; le moteur clôt le cycle s'il ne lui reste plus rien.
      *
+     * @return float Frais de courtage de la vente (€)
+     *
      * @throws \DomainException si la ligne n'est pas une ligne de trading détenue, ou si la saisie est incohérente
      */
-    public function sellLine(Line $line, ManualSale $sale): void
+    public function sellLine(Line $line, ManualSale $sale): float
     {
         if ($line->isCore()) {
             throw new \DomainException('Les parts CORE se vendent par quantité, depuis la ligne du CORE.');
@@ -193,7 +201,8 @@ final readonly class ManualTrade
         $this->denyBeforePurchase($line, $sale);
 
         $valuation = $this->planValuator->valuate($plan, $sale->vehiclePrice, $sale->tradeDate);
-        $this->saleRecorder->record($line, $plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice);
+        $fees = $this->fees($sale->fees, $sale->quantity, $sale->vehiclePrice);
+        $this->saleRecorder->record($line, $plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice, $fees);
 
         $line->setQuantity($line->getQuantity() - $sale->quantity);
         if (0 === $line->getQuantity()) {
@@ -201,15 +210,19 @@ final readonly class ManualTrade
         }
 
         $this->entityManager->flush();
+
+        return $fees;
     }
 
     /**
      * Enregistre la vente de parts CORE décidée par l'utilisateur, en commençant par les lignes achetées le plus tôt,
      * comme le fait le moteur en phase 4.
      *
+     * @return float Frais de courtage de la vente entière (€), répartis entre les lignes vendues
+     *
      * @throws \DomainException si le CORE ne détient pas assez de parts, ou si la saisie est incohérente
      */
-    public function sellCore(TradingPlan $plan, ManualSale $sale): void
+    public function sellCore(TradingPlan $plan, ManualSale $sale): float
     {
         $coreLines = $this->lineRepository->findCoreOldestFirst($plan);
         $coreQuantity = array_sum(array_map(static fn (Line $line): int => $line->getQuantity(), $coreLines));
@@ -226,20 +239,25 @@ final readonly class ManualTrade
         }
 
         $valuation = $this->planValuator->valuate($plan, $sale->vehiclePrice, $sale->tradeDate);
-        $this->saleRecorder->recordCore($plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice);
+        $fees = $this->fees($sale->fees, $sale->quantity, $sale->vehiclePrice);
+        $this->saleRecorder->recordCore($plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice, $fees);
 
         $this->entityManager->flush();
+
+        return $fees;
     }
 
     /**
-     * Remplace le prix d'achat enregistré par le prix payé chez le courtier, hors frais.
+     * Remplace le prix d'achat enregistré par le prix payé chez le courtier, hors frais, et corrige ses frais.
      *
      * Un reliquat de phase 2 n'a pas d'achat propre : c'est l'achat de sa ligne d'origine qui est corrigé. Les ventes
      * déjà enregistrées gardent leur phase et leurs quantités ; leur PRU et leur plus-value sont recalculés.
      *
+     * @param float|null $fees Frais de l'achat (€) ; inchangés si absents, même si le prix change de tranche dans la grille
+     *
      * @throws \DomainException si la ligne n'a pas été achetée, si le prix est incohérent ou si les espèces ne suffisent pas
      */
-    public function correctPurchasePrice(Line $line, float $price): PriceCorrection
+    public function correctPurchasePrice(Line $line, float $price, ?float $fees = null): PriceCorrection
     {
         $purchase = $this->findPurchase($line) ?? throw new \DomainException("Cette ligne n'a pas encore été achetée.");
         $boughtLine = $purchase->getLine() ?? throw new \LogicException("L'achat doit appartenir à une ligne.");
@@ -253,15 +271,18 @@ final readonly class ManualTrade
         if ($price <= 0) {
             throw new \DomainException('Le prix doit être supérieur à zéro.');
         }
-        if ($this->decimal($price) === $purchase->getPrice()) {
-            throw new \DomainException('Ce prix est déjà celui qui est enregistré.');
+        $this->denyNegativeFees($fees);
+        $formerFees = (float) $purchase->getFees();
+        $fees = null === $fees ? $formerFees : round($fees, 2);
+        if ($price === $formerPrice && $fees === $formerFees) {
+            throw new \DomainException('Ce prix et ces frais sont déjà ceux qui sont enregistrés.');
         }
-        $this->denyOverdraft($plan, (int) $purchase->getQuantity() * ($price - $formerPrice));
+        $this->denyOverdraft($plan, (int) $purchase->getQuantity() * ($price - $formerPrice) + $fees - $formerFees);
 
         $formerTarget = $boughtLine->getVehicleSellTarget();
         $target = $this->correctedTarget($boughtLine, $plan, $vehicle, $formerPrice, $price);
 
-        $purchase->setPrice($this->decimal($price));
+        $purchase->setPrice($this->decimal($price))->setFees(number_format($fees, 2, '.', ''));
         $boughtLine->setVehicleSellTarget($target);
         if (CycleOrigin::MANUAL === $cycle->getOrigin()) {
             // Sans ordre calculé par le moteur, la limite d'une position saisie à la main est son prix d'achat
@@ -276,19 +297,24 @@ final readonly class ManualTrade
             null === $formerTarget ? null : (float) $formerTarget,
             null === $target ? null : (float) $target,
             $formerTarget !== $target && null !== $target && null !== $lastClose && (float) $target <= $lastClose,
+            $formerFees,
+            $fees,
         );
 
         $message = sprintf(
-            "Prix d'achat corrigé : %d %s du %s, %s%s",
+            '%s : %d %s du %s, %s%s',
+            $correction->title(),
             $purchase->getQuantity(),
             $vehicle->getSymbol(),
             $purchase->getTradeDate()?->format('d/m/Y'),
-            $correction->priceChange(),
+            $correction->change(),
             $correction->isTargetChanged() ? ', cible '.$correction->targetChange() : '',
         );
         $this->tradeLogger->log(LogAction::BUY, $message, $boughtLine, LogContext::RUNNING, $this->today(), [
             'formerPrice' => $this->decimal($formerPrice),
             'price' => $purchase->getPrice(),
+            'formerFees' => number_format($formerFees, 2, '.', ''),
+            'fees' => $purchase->getFees(),
             'formerVehicleSellTarget' => $formerTarget,
             'vehicleSellTarget' => $target,
             'recalculatedSales' => $recalculatedSales,
@@ -306,7 +332,7 @@ final readonly class ManualTrade
     private function correctedTarget(Line $line, TradingPlan $plan, Instrument $vehicle, float $formerPrice, float $price): ?string
     {
         $formerTarget = $line->getVehicleSellTarget();
-        if (null === $formerTarget || LineStatus::RUNNING !== $line->getStatus()) {
+        if (null === $formerTarget || $price === $formerPrice || LineStatus::RUNNING !== $line->getStatus()) {
             return $formerTarget;
         }
 
@@ -316,6 +342,26 @@ final readonly class ManualTrade
         }
 
         return $calculate($price);
+    }
+
+    /**
+     * Frais saisis, ou calculés par la grille du courtier à partir du montant de l'ordre.
+     */
+    private function fees(?float $fees, int $quantity, float $price): float
+    {
+        if (null !== $fees) {
+            return round($fees, 2);
+        }
+        $amount = round($quantity * $price, 2);
+
+        return $amount > 0 ? $this->feeCalculator->calculate($amount) : 0.0;
+    }
+
+    private function denyNegativeFees(?float $fees): void
+    {
+        if (null !== $fees && $fees < 0) {
+            throw new \DomainException('Les frais ne peuvent pas être négatifs.');
+        }
     }
 
     /**
@@ -341,6 +387,7 @@ final readonly class ManualTrade
         if ($sale->vehiclePrice <= 0 || $sale->underlyingPrice <= 0) {
             throw new \DomainException('Les cours doivent être supérieurs à zéro.');
         }
+        $this->denyNegativeFees($sale->fees);
         if ($sale->tradeDate > $this->today()) {
             throw new \DomainException('La date de vente ne peut pas être dans le futur.');
         }
@@ -446,6 +493,7 @@ final readonly class ManualTrade
         if ($position->vehiclePrice <= 0 || $position->underlyingPrice <= 0) {
             throw new \DomainException('Les cours doivent être supérieurs à zéro.');
         }
+        $this->denyNegativeFees($position->fees);
         if ($position->tradeDate > $this->today()) {
             throw new \DomainException("La date d'achat ne peut pas être dans le futur.");
         }

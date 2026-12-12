@@ -26,6 +26,10 @@ final class ManualSaleInput
     #[Assert\Positive(message: 'Le cours doit être supérieur à zéro.')]
     public ?float $underlyingPrice = null;
 
+    /** Frais de courtage (€) ; calculés par la grille du courtier si absents */
+    #[Assert\PositiveOrZero(message: 'Les frais ne peuvent pas être négatifs.')]
+    public ?float $fees = null;
+
     /**
      * @param float $underlyingPrice Cours du sous-jacent saisi, ou repris des cotations
      */
@@ -35,6 +39,6 @@ final class ManualSaleInput
             throw new \LogicException('La saisie doit être validée avant sa conversion.');
         }
 
-        return new ManualSale($this->tradeDate, $this->quantity, $this->vehiclePrice, $underlyingPrice);
+        return new ManualSale($this->tradeDate, $this->quantity, $this->vehiclePrice, $underlyingPrice, $this->fees);
     }
 }

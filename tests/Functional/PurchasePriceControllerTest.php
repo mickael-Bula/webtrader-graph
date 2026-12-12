@@ -56,8 +56,8 @@ final class PurchasePriceControllerTest extends WebTestCase
         $quoteRepository->upsert($lvc, [new QuoteData($date, 22, 22, 22, 22)]);
 
         $manualTrade = self::getContainer()->get(ManualTrade::class);
-        $this->core = $manualTrade->addPosition($plan, new ManualPosition(new \DateTimeImmutable('2026-06-15'), 100, 18.0, 7600.0, true));
-        $this->trading = $manualTrade->addPosition($plan, new ManualPosition(new \DateTimeImmutable('2026-10-01'), 40, 20.0, 7800.0, false));
+        $this->core = $manualTrade->addPosition($plan, new ManualPosition(new \DateTimeImmutable('2026-06-15'), 100, 18.0, 7600.0, true, fees: 0.0));
+        $this->trading = $manualTrade->addPosition($plan, new ManualPosition(new \DateTimeImmutable('2026-10-01'), 40, 20.0, 7800.0, false, fees: 0.0));
 
         $this->client->loginUser($user);
     }
@@ -80,6 +80,7 @@ final class PurchasePriceControllerTest extends WebTestCase
         self::assertSelectorTextSame('#price-purchase', 'Ligne R1 : 40 parts achetées le 01/10/2026');
         self::assertSelectorTextContains('#price-effect', 'Cible actuelle : 24,00 €.');
         self::assertSame('20.0000', $crawler->filter('input[name="purchase_price[price]"]')->attr('value'));
+        self::assertSame('0.00', $crawler->filter('input[name="purchase_price[fees]"]')->attr('value'));
     }
 
     public function testCorrigeLePrixEtRappelleDeModifierLOrdreDeVente(): void
@@ -93,6 +94,24 @@ final class PurchasePriceControllerTest extends WebTestCase
         // Contrairement à la réussite, ce rappel ne disparaît pas tout seul
         self::assertSelectorNotExists('[data-flash-auto-hide-value] .position-flash-warning');
         self::assertSame(['20.1250', '24.1500'], $this->priceAndTarget($this->trading));
+    }
+
+    public function testCorrigeLesFraisSeulsSansParlerDeLaCible(): void
+    {
+        $this->submit($this->trading, '20', '1.90');
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.position-flash-success', "Frais d'achat corrigés : 0,00 € → 1,90 €.");
+        self::assertSelectorNotExists('.position-flash-warning');
+        self::assertSame(['20.0000', '24.0000'], $this->priceAndTarget($this->trading));
+    }
+
+    public function testDesFraisVidesRestentInchanges(): void
+    {
+        $this->submit($this->trading, '19.5', '');
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.position-flash-success', "Prix d'achat corrigé : 20,00 € → 19,50 €.");
     }
 
     public function testPrevientQuandLaNouvelleCibleEstDejaAtteinte(): void
@@ -145,7 +164,7 @@ final class PurchasePriceControllerTest extends WebTestCase
     {
         yield 'prix absent' => ['', 'Le prix payé est obligatoire.'];
         yield 'prix nul' => ['0', 'Le prix doit être supérieur à zéro.'];
-        yield 'prix inchangé' => ['20', 'Ce prix est déjà celui qui est enregistré.'];
+        yield 'prix inchangé' => ['20', 'Ce prix et ces frais sont déjà ceux qui sont enregistrés.'];
         // 7 500 − 1 800 − 800 = 4 900 € d'espèces, pour un surcoût de 40 × 180 €
         yield 'espèces insuffisantes' => ['200', 'Espèces insuffisantes : 4 900,00 € disponibles pour un surcoût de 7 200,00 €.'];
     }
@@ -196,10 +215,13 @@ final class PurchasePriceControllerTest extends WebTestCase
         return '/positions/'.$line->getId().'/prix-achat';
     }
 
-    private function submit(Line $line, string $price): void
+    private function submit(Line $line, string $price, ?string $fees = null): void
     {
         $form = $this->client->request('GET', $this->url($line))->selectButton('Enregistrer')->form();
         $form['purchase_price[price]'] = $price;
+        if (null !== $fees) {
+            $form['purchase_price[fees]'] = $fees;
+        }
         $this->client->submit($form);
     }
 

@@ -85,12 +85,14 @@ final class ManualPositionController extends AbstractController
             return false;
         }
 
+        $fees = (float) $this->manualTrade->findPurchase($line)?->getFees();
         $this->addFlash('position_success', sprintf(
-            'Position enregistrée : %d %s à %s € le %s%s.',
+            'Position enregistrée : %d %s à %s € le %s%s%s.',
             $line->getQuantity(),
             $plan->getVehicle()?->getSymbol(),
             number_format((float) $input->vehiclePrice, 2, ',', ' '),
             $input->tradeDate?->format('d/m/Y'),
+            $fees > 0 ? sprintf(', frais %s €', number_format($fees, 2, ',', ' ')) : '',
             $this->placement($line, $input),
         ));
 

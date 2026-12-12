@@ -117,7 +117,7 @@ final class ManualSaleController extends AbstractController
     {
         try {
             $sale = $input->toSale($underlyingPrice);
-            null === $line ? $this->manualTrade->sellCore($plan, $sale) : $this->manualTrade->sellLine($line, $sale);
+            $fees = null === $line ? $this->manualTrade->sellCore($plan, $sale) : $this->manualTrade->sellLine($line, $sale);
         } catch (\DomainException $exception) {
             $form->addError(new FormError($exception->getMessage()));
 
@@ -125,12 +125,13 @@ final class ManualSaleController extends AbstractController
         }
 
         $this->addFlash('position_success', sprintf(
-            'Vente enregistrée : %d %s%s à %s € le %s.',
+            'Vente enregistrée : %d %s%s à %s € le %s%s.',
             $sale->quantity,
             $vehicle->getSymbol(),
             null === $line ? ' du CORE' : '',
             number_format($sale->vehiclePrice, 2, ',', ' '),
             $sale->tradeDate->format('d/m/Y'),
+            $fees > 0 ? sprintf(', frais %s €', number_format($fees, 2, ',', ' ')) : '',
         ));
 
         return true;

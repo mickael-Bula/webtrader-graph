@@ -44,6 +44,10 @@ final class ManualPositionInput
     #[Assert\Positive(message: 'Le rang doit être supérieur à zéro.')]
     public ?int $rank = null;
 
+    /** Frais de courtage (€) ; calculés par la grille du courtier si absents */
+    #[Assert\PositiveOrZero(message: 'Les frais ne peuvent pas être négatifs.')]
+    public ?float $fees = null;
+
     #[Assert\Callback]
     public function validateSellTarget(ExecutionContextInterface $context): void
     {
@@ -82,6 +86,7 @@ final class ManualPositionInput
             $this->vehicleSellTarget,
             $this->cycle,
             $this->rank,
+            $this->fees,
         );
     }
 }

@@ -78,12 +78,23 @@ final class ManualPositionControllerTest extends WebTestCase
 
         self::assertResponseRedirects('/?onglet=positions', 303);
         $this->client->followRedirect();
-        self::assertSelectorTextSame('.position-flash-success', 'Position enregistrée : 100 LVC.PA à 18,00 € le 04/12/2026, en CORE.');
+        self::assertSelectorTextSame('.position-flash-success', 'Position enregistrée : 100 LVC.PA à 18,00 € le 04/12/2026, frais 2,90 €, en CORE.');
 
         $line = $this->onlyLine();
         self::assertTrue($line->isCore());
         self::assertSame(100, $line->getQuantity());
         self::assertSame('8000.0000', $line->getCycle()?->getEntrypoint());
+    }
+
+    public function testDesFraisSaisisRemplacentLaGrille(): void
+    {
+        $this->submit(['tradeDate' => '2026-12-04', 'quantity' => '100', 'vehiclePrice' => '18', 'fees' => '0', 'type' => 'core']);
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.position-flash-success', 'Position enregistrée : 100 LVC.PA à 18,00 € le 04/12/2026, en CORE.');
+        $purchase = $this->onlyLine()->getExecutions()->first();
+        self::assertNotFalse($purchase);
+        self::assertSame('0.00', $purchase->getFees());
     }
 
     public function testUnCoursDuCacSaisiRemplaceLaCotation(): void
@@ -111,7 +122,7 @@ final class ManualPositionControllerTest extends WebTestCase
         $crawler = $this->submit(['tradeDate' => '2026-12-04', 'quantity' => '400', 'vehiclePrice' => '20', 'type' => 'core']);
 
         self::assertResponseIsUnprocessable();
-        self::assertAnySelectorTextSame('[role="alert"]', 'Espèces insuffisantes : 7 500,00 € disponibles pour un achat de 8 000,00 €.');
+        self::assertAnySelectorTextSame('[role="alert"]', 'Espèces insuffisantes : 7 500,00 € disponibles pour un achat de 8 007,20 €, frais compris.');
         self::assertSame('400', $crawler->filter('input[name="manual_position[quantity]"]')->attr('value'));
         self::assertSame(0, $this->entityManager->getRepository(Line::class)->count());
     }
@@ -139,7 +150,7 @@ final class ManualPositionControllerTest extends WebTestCase
 
         self::assertResponseRedirects('/?onglet=positions', 303);
         $this->client->followRedirect();
-        self::assertSelectorTextSame('.position-flash-success', 'Position enregistrée : 20 LVC.PA à 42,93 € le 15/09/2026, R2 du cycle du 09/09/2026.');
+        self::assertSelectorTextSame('.position-flash-success', 'Position enregistrée : 20 LVC.PA à 42,93 € le 15/09/2026, frais 1,90 €, R2 du cycle du 09/09/2026.');
         $a2 = $this->entityManager->getRepository(Line::class)->findOneBy(['quantity' => 20]);
         self::assertSame([$cycleId, 2], [(string) $a2?->getCycle()?->getId(), $a2?->getRank()]);
     }
@@ -150,7 +161,7 @@ final class ManualPositionControllerTest extends WebTestCase
 
         self::assertResponseRedirects('/?onglet=positions', 303);
         $this->client->followRedirect();
-        self::assertSelectorTextSame('.position-flash-success', 'Position enregistrée : 20 LVC.PA à 42,93 € le 15/09/2026, R2.');
+        self::assertSelectorTextSame('.position-flash-success', 'Position enregistrée : 20 LVC.PA à 42,93 € le 15/09/2026, frais 1,90 €, R2.');
         self::assertSame(2, $this->onlyLine()->getRank());
     }
 
@@ -196,6 +207,7 @@ final class ManualPositionControllerTest extends WebTestCase
         $valid = ['tradeDate' => '2026-12-04', 'quantity' => '100', 'vehiclePrice' => '18', 'type' => 'core'];
 
         yield 'quantité nulle' => [['quantity' => '0'] + $valid, 'La quantité doit être supérieure à zéro.'];
+        yield 'frais négatifs' => [['fees' => '-1'] + $valid, 'Les frais ne peuvent pas être négatifs.'];
         yield 'date future' => [['tradeDate' => (new \DateTimeImmutable('tomorrow'))->format('Y-m-d')] + $valid, "La date d'achat ne peut pas être dans le futur."];
         yield 'type absent' => [array_diff_key($valid, ['type' => true]), 'Choisissez CORE ou trading.'];
         yield 'CORE avec cible' => [['vehicleSellTarget' => '25'] + $valid, "Une position CORE n'a pas de cible de revente."];

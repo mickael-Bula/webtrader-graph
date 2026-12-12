@@ -41,6 +41,14 @@ final class ManualPositionType extends AbstractType
                 'scale' => 4,
                 'attr' => ['step' => '0.0001', 'min' => '0.0001'],
             ])
+            ->add('fees', NumberType::class, [
+                'label' => 'Frais (€, facultatifs)',
+                'help' => 'Vide : grille du courtier. 0 si le prix vient du PRU, qui les comprend.',
+                'required' => false,
+                'html5' => true,
+                'scale' => 2,
+                'attr' => ['step' => '0.01', 'min' => '0'],
+            ])
             ->add('type', ChoiceType::class, [
                 'label' => 'Type',
                 'choices' => ['CORE, gardée jusqu\'à la phase 4' => ManualPositionInput::CORE, 'Trading, revendue à sa cible' => ManualPositionInput::TRADING],

@@ -19,7 +19,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 /**
- * Correction du prix d'achat d'une ligne détenue, CORE compris, par le prix payé chez le courtier.
+ * Correction du prix d'achat d'une ligne détenue, CORE compris, et de ses frais.
  */
 final class PurchasePriceController extends AbstractController
 {
@@ -44,12 +44,13 @@ final class PurchasePriceController extends AbstractController
 
         $input = new PurchasePriceInput();
         $input->price = (float) $purchase->getPrice();
+        $input->fees = (float) $purchase->getFees();
         $form = $this->createForm(PurchasePriceType::class, $input);
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
             try {
-                $this->confirm($this->manualTrade->correctPurchasePrice($line, $input->toPrice()));
+                $this->confirm($this->manualTrade->correctPurchasePrice($line, $input->toPrice(), $input->fees));
 
                 return $this->backToPositions();
             } catch (\DomainException $exception) {
@@ -69,7 +70,7 @@ final class PurchasePriceController extends AbstractController
      */
     private function confirm(PriceCorrection $correction): void
     {
-        $this->addFlash('position_success', sprintf("Prix d'achat corrigé : %s.", $correction->priceChange()));
+        $this->addFlash('position_success', sprintf('%s : %s.', $correction->title(), $correction->change()));
         if (!$correction->isTargetChanged()) {
             return;
         }

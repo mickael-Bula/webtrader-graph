@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Service;
 
+use App\Broker\BrokerageFeeCalculator;
 use App\Broker\BrokerOrderStateResolver;
 use App\Engine\CycleOpener;
 use App\Engine\PendingOrderRemover;
@@ -37,6 +38,7 @@ use App\Service\TradeLogger;
 use App\Strategy\SellTargetCalculator;
 use App\Tests\Integration\Engine\EngineTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Clock\MockClock;
 
 final class ManualTradeTest extends EngineTestCase
@@ -59,6 +61,7 @@ final class ManualTradeTest extends EngineTestCase
             $container->get(SaleRecorder::class),
             $container->get(LineRepository::class),
             $container->get(SaleRecalculator::class),
+            $container->get(BrokerageFeeCalculator::class),
         );
     }
 
@@ -163,7 +166,7 @@ final class ManualTradeTest extends EngineTestCase
         yield 'date future' => [new ManualPosition(new \DateTimeImmutable('2026-12-12'), 40, 20.0, 7800.0, false), "La date d'achat ne peut pas être dans le futur."];
         yield 'CORE avec cible' => [new ManualPosition($date, 40, 20.0, 7800.0, true, 25.0), "Une position CORE n'a pas de cible de revente."];
         yield 'cible sous le prix' => [new ManualPosition($date, 40, 20.0, 7800.0, false, 20.0), "La cible de revente doit dépasser le prix d'achat."];
-        yield 'espèces insuffisantes' => [new ManualPosition($date, 400, 20.0, 7800.0, true), 'Espèces insuffisantes : 7 500,00 € disponibles pour un achat de 8 000,00 €.'];
+        yield 'espèces insuffisantes' => [new ManualPosition($date, 400, 20.0, 7800.0, true), 'Espèces insuffisantes : 7 500,00 € disponibles pour un achat de 8 007,20 €, frais compris.'];
     }
 
     #[DataProvider('invalidPositions')]
@@ -758,7 +761,7 @@ final class ManualTradeTest extends EngineTestCase
     {
         yield 'prix nul' => [0.0, 'Le prix doit être supérieur à zéro.'];
         yield 'prix négatif' => [-1.0, 'Le prix doit être supérieur à zéro.'];
-        yield 'prix inchangé' => [20.0, 'Ce prix est déjà celui qui est enregistré.'];
+        yield 'prix inchangé' => [20.0, 'Ce prix et ces frais sont déjà ceux qui sont enregistrés.'];
         // 7 500 € de capital pour 40 parts : 187,50 € au plus
         yield 'espèces insuffisantes' => [187.51, 'Espèces insuffisantes : 6 700,00 € disponibles pour un surcoût de 6 700,40 €.'];
     }
@@ -820,6 +823,117 @@ final class ManualTradeTest extends EngineTestCase
     }
 
     /**
+     * 40 parts à 20 € : 800 €, dans la tranche à 1,90 €.
+     */
+    public function testLaGrilleDonneLesFraisDUnePositionSaisieSansFrais(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading(fees: null));
+
+        self::assertSame('1.90', $this->purchase($line)->getFees());
+        $valuation = $this->valuate(20.0);
+        self::assertEqualsWithDelta(7500 - 801.90, $valuation->cash, 0.001);
+        self::assertEqualsWithDelta(801.90 / 40, $valuation->pru, 0.0001);
+        // La cible part du prix, hors frais
+        self::assertSame('24.0000', $line->getVehicleSellTarget());
+        self::assertSame('Position ajoutée à la main : achat de 40 LVC.PA à 20,00 € le 01/10/2026, frais 1,90 €, cible 24,00 €', $this->lastEntry()->getMessage());
+    }
+
+    #[TestWith([0.0, '0.00'], 'prix tiré du PRU, qui comprend déjà les frais')]
+    #[TestWith([2.5, '2.50'], 'frais différents de la grille')]
+    public function testLesFraisSaisisRemplacentLaGrille(float $fees, string $expected): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading(fees: $fees));
+
+        self::assertSame($expected, $this->purchase($line)->getFees());
+        self::assertEqualsWithDelta(7500 - 800 - $fees, $this->valuate(20.0)->cash, 0.001);
+    }
+
+    /**
+     * 40 parts à 21,50 € : 860 €, dans la tranche à 1,90 €.
+     */
+    #[TestWith([null, 1.90, '58.10'], 'grille du courtier')]
+    #[TestWith([3.0, 3.0, '57.00'], 'frais saisis')]
+    public function testLesFraisDiminuentLaPlusValueDUneVente(?float $fees, float $expectedFees, string $expectedPnl): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        self::assertSame($expectedFees, $this->manualTrade->sellLine($line, $this->sale(40, fees: $fees)));
+
+        $sale = $line->getExecutions()->last();
+        self::assertNotFalse($sale);
+        self::assertSame($expectedPnl, $sale->getRealizedPnl());
+        self::assertEqualsWithDelta(7500 - 800 + 860 - $expectedFees, $this->valuate(20.0)->cash, 0.001);
+    }
+
+    /**
+     * 120 parts à 21,50 € : un seul ordre de 2 580 €, à 3,80 €, pour deux lignes de 100 et 20 parts.
+     */
+    public function testUneVenteDeCoreSurPlusieursLignesEstUnSeulOrdre(): void
+    {
+        $first = $this->manualTrade->addPosition($this->plan, $this->core());
+        $second = $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-07-01'), 50, 18.0, 7600.0, true, fees: 0.0));
+
+        self::assertSame(3.80, $this->manualTrade->sellCore($this->plan, $this->sale(120, fees: null)));
+
+        $fees = $this->each([$first, $second], static fn (Line $line) => ($line->getExecutions()->last() ?: null)?->getFees());
+        self::assertSame(['3.17', '0.63'], $fees);
+    }
+
+    public function testCorrigeLesFraisSeuls(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading(fees: null));
+
+        $correction = $this->manualTrade->correctPurchasePrice($line, 20.0, 2.5);
+
+        self::assertFalse($correction->isPriceChanged());
+        self::assertSame(['20.0000', '2.50', '24.0000'], [$this->purchase($line)->getPrice(), $this->purchase($line)->getFees(), $line->getVehicleSellTarget()]);
+        self::assertEqualsWithDelta(7500 - 802.50, $this->valuate(20.0)->cash, 0.001);
+        self::assertSame("Frais d'achat corrigés : 40 LVC.PA du 01/10/2026, 1,90 € → 2,50 €", $this->lastEntry()->getMessage());
+    }
+
+    public function testCorrigeLePrixEtLesFrais(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading(fees: null));
+
+        $this->manualTrade->correctPurchasePrice($line, 19.5, 2.5);
+
+        self::assertEqualsWithDelta(7500 - 782.50, $this->valuate(20.0)->cash, 0.001);
+        self::assertSame("Prix d'achat corrigé : 40 LVC.PA du 01/10/2026, 20,00 € → 19,50 €, frais 1,90 € → 2,50 €, cible 24,00 € → 23,40 €", $this->lastEntry()->getMessage());
+    }
+
+    /**
+     * À 30 €, l'achat passe de 800 à 1 200 €, dans la tranche à 2,90 € : sans saisie, les frais enregistrés sont gardés.
+     */
+    public function testLesFraisNeChangentPasSansSaisie(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading(fees: null));
+
+        $this->manualTrade->correctPurchasePrice($line, 30.0);
+
+        self::assertSame('1.90', $this->purchase($line)->getFees());
+    }
+
+    public function testRefuseDesFraisNegatifs(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+        $actions = [
+            fn () => $this->manualTrade->addPosition($this->plan, $this->trading(fees: -1.0)),
+            fn () => $this->manualTrade->sellLine($line, $this->sale(10, fees: -1.0)),
+            fn () => $this->manualTrade->correctPurchasePrice($line, 19.5, -1.0),
+        ];
+
+        foreach ($actions as $action) {
+            try {
+                $action();
+                self::fail('Les frais négatifs auraient dû être refusés.');
+            } catch (\DomainException $exception) {
+                self::assertSame('Les frais ne peuvent pas être négatifs.', $exception->getMessage());
+            }
+        }
+        self::assertCount(1, $this->logEntries());
+    }
+
+    /**
      * Cycle ouvert pour une clôture à 8 000 et 22 € : R1 (39 à 19,36 €), R2 (41 à 18,48 €) et R3 (43 à 17,60 €).
      */
     private function waitingCycle(): Cycle
@@ -851,27 +965,27 @@ final class ManualTradeTest extends EngineTestCase
 
     private function core(): ManualPosition
     {
-        return new ManualPosition(new \DateTimeImmutable('2026-06-15'), 100, 18.0, 7600.0, true);
+        return new ManualPosition(new \DateTimeImmutable('2026-06-15'), 100, 18.0, 7600.0, true, fees: 0.0);
     }
 
-    private function trading(?float $target = null): ManualPosition
+    private function trading(?float $target = null, ?float $fees = 0.0): ManualPosition
     {
-        return new ManualPosition(new \DateTimeImmutable('2026-10-01'), 40, 20.0, 7800.0, false, $target);
+        return new ManualPosition(new \DateTimeImmutable('2026-10-01'), 40, 20.0, 7800.0, false, $target, fees: $fees);
     }
 
     private function a1(?Cycle $cycle = null): ManualPosition
     {
-        return new ManualPosition(new \DateTimeImmutable('2026-09-09'), 18, 44.67, 8229.0, false, cycle: $cycle);
+        return new ManualPosition(new \DateTimeImmutable('2026-09-09'), 18, 44.67, 8229.0, false, cycle: $cycle, fees: 0.0);
     }
 
     private function a2(?Cycle $cycle = null, ?int $rank = null): ManualPosition
     {
-        return new ManualPosition(new \DateTimeImmutable('2026-09-15'), 20, 42.925, 8080.0, false, cycle: $cycle, rank: $rank);
+        return new ManualPosition(new \DateTimeImmutable('2026-09-15'), 20, 42.925, 8080.0, false, cycle: $cycle, rank: $rank, fees: 0.0);
     }
 
-    private function sale(int $quantity, string $date = '2026-12-10'): ManualSale
+    private function sale(int $quantity, string $date = '2026-12-10', ?float $fees = 0.0): ManualSale
     {
-        return new ManualSale(new \DateTimeImmutable($date), $quantity, 21.5, 8100.0);
+        return new ManualSale(new \DateTimeImmutable($date), $quantity, 21.5, 8100.0, $fees);
     }
 
     private function quote(string $date, float $close): void

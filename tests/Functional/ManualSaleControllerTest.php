@@ -57,8 +57,8 @@ final class ManualSaleControllerTest extends WebTestCase
         $quoteRepository->upsert($lvc, [new QuoteData($date, 22, 22, 22, 22)]);
 
         $manualTrade = self::getContainer()->get(ManualTrade::class);
-        $this->core = $manualTrade->addPosition($plan, new ManualPosition(new \DateTimeImmutable('2026-06-15'), 100, 18.0, 7600.0, true));
-        $this->trading = $manualTrade->addPosition($plan, new ManualPosition(new \DateTimeImmutable('2026-10-01'), 40, 20.0, 7800.0, false));
+        $this->core = $manualTrade->addPosition($plan, new ManualPosition(new \DateTimeImmutable('2026-06-15'), 100, 18.0, 7600.0, true, fees: 0.0));
+        $this->trading = $manualTrade->addPosition($plan, new ManualPosition(new \DateTimeImmutable('2026-10-01'), 40, 20.0, 7800.0, false, fees: 0.0));
 
         $this->client->loginUser($user);
     }
@@ -94,7 +94,7 @@ final class ManualSaleControllerTest extends WebTestCase
 
         self::assertResponseRedirects('/?onglet=positions', 303);
         $this->client->followRedirect();
-        self::assertSelectorTextSame('.position-flash-success', 'Vente enregistrée : 15 LVC.PA à 21,50 € le 04/12/2026.');
+        self::assertSelectorTextSame('.position-flash-success', 'Vente enregistrée : 15 LVC.PA à 21,50 € le 04/12/2026, frais 0,99 €.');
 
         $line = $this->reload($this->trading);
         self::assertSame([LineStatus::RUNNING, 25, 15], [$line->getStatus(), $line->getQuantity(), $line->getSoldQuantity()]);
@@ -112,8 +112,17 @@ final class ManualSaleControllerTest extends WebTestCase
         $this->submit('/positions/core/vendre', ['tradeDate' => '2026-12-04', 'quantity' => '30', 'vehiclePrice' => '21.5']);
 
         $this->client->followRedirect();
-        self::assertSelectorTextSame('.position-flash-success', 'Vente enregistrée : 30 LVC.PA du CORE à 21,50 € le 04/12/2026.');
+        self::assertSelectorTextSame('.position-flash-success', 'Vente enregistrée : 30 LVC.PA du CORE à 21,50 € le 04/12/2026, frais 1,90 €.');
         self::assertSame(70, $this->reload($this->core)->getQuantity());
+    }
+
+    public function testDesFraisSaisisRemplacentLaGrille(): void
+    {
+        $this->submit($this->lineUrl(), ['tradeDate' => '2026-12-04', 'quantity' => '40', 'vehiclePrice' => '21.5', 'fees' => '0']);
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.position-flash-success', 'Vente enregistrée : 40 LVC.PA à 21,50 € le 04/12/2026.');
+        self::assertSame('0.00', $this->lastSale($this->reload($this->trading))->getFees());
     }
 
     public function testUnCoursDuCacSaisiRemplaceLaCotation(): void
@@ -151,6 +160,7 @@ final class ManualSaleControllerTest extends WebTestCase
 
         yield 'quantité nulle' => [['quantity' => '0'] + $valid, 'La quantité doit être supérieure à zéro.'];
         yield 'prix absent' => [['vehiclePrice' => ''] + $valid, 'Le prix obtenu est obligatoire.'];
+        yield 'frais négatifs' => [['fees' => '-1'] + $valid, 'Les frais ne peuvent pas être négatifs.'];
         yield 'date future' => [['tradeDate' => (new \DateTimeImmutable('tomorrow'))->format('Y-m-d')] + $valid, 'La date de vente ne peut pas être dans le futur.'];
     }
 
