@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Service;
 
+use App\Broker\BrokerageFeeCalculator;
 use App\Broker\BrokerOrderStateResolver;
 use App\Engine\CycleOpener;
 use App\Entity\CashMovement;
@@ -45,6 +46,7 @@ final class CashMovementRecorderTest extends EngineTestCase
             $container->get(TradeLogger::class),
             $this->entityManager,
             $clock,
+            $container->get(BrokerageFeeCalculator::class),
         );
         $portfolio = $this->plan->getPortfolio();
         self::assertNotNull($portfolio);
@@ -82,15 +84,15 @@ final class CashMovementRecorderTest extends EngineTestCase
         $this->waitingCycle();
 
         try {
-            $this->recorder->withdraw($this->portfolio, 5230.49, new \DateTimeImmutable('2026-12-11'));
+            $this->recorder->withdraw($this->portfolio, 5224.79, new \DateTimeImmutable('2026-12-11'));
             self::fail('Le retrait devait être refusé.');
         } catch (\DomainException $exception) {
-            self::assertSame('Retrait impossible : 5 230,48 € disponibles, une fois retirés les 2 269,52 € bloqués par les ordres en attente.', $exception->getMessage());
+            self::assertSame('Retrait impossible : 5 224,78 € disponibles, une fois retirés les 2 275,22 € bloqués par les ordres en attente.', $exception->getMessage());
         }
         self::assertSame(0, $this->entityManager->getRepository(CashMovement::class)->count());
 
         // Tout le disponible peut être retiré
-        $this->recorder->withdraw($this->portfolio, 5230.48, new \DateTimeImmutable('2026-12-11'));
+        $this->recorder->withdraw($this->portfolio, 5224.78, new \DateTimeImmutable('2026-12-11'));
         self::assertEqualsWithDelta(0.0, $this->recorder->availableCash($this->portfolio), 0.001);
     }
 
@@ -104,7 +106,8 @@ final class CashMovementRecorderTest extends EngineTestCase
         $r2->markPlaced(new \DateTimeImmutable('2027-03-10'))->setStatus(LineStatus::CANCELLED);
         $this->entityManager->flush();
 
-        self::assertEqualsWithDelta(7500 - 2269.52, $this->recorder->availableCash($this->portfolio), 0.001);
+        // Trois ordres, avec 1,90 € de frais chacun
+        self::assertEqualsWithDelta(7500 - 2269.52 - 3 * 1.90, $this->recorder->availableCash($this->portfolio), 0.001);
     }
 
     /**
@@ -200,7 +203,7 @@ final class CashMovementRecorderTest extends EngineTestCase
             $this->recorder->alignCashWithBroker($this->portfolio, 2000);
             self::fail('La correction devait être refusée.');
         } catch (\DomainException $exception) {
-            self::assertSame('Correction impossible : 5 230,48 € disponibles, une fois retirés les 2 269,52 € bloqués par les ordres en attente.', $exception->getMessage());
+            self::assertSame('Correction impossible : 5 224,78 € disponibles, une fois retirés les 2 275,22 € bloqués par les ordres en attente.', $exception->getMessage());
         }
         self::assertSame('7500.00', $this->portfolio->getInitialCapital());
     }

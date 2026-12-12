@@ -23,6 +23,7 @@ final readonly class Dashboard
      * @param list<LogEntry>          $journal       Entrées des dernières séances journalisées, des plus récentes aux plus anciennes
      * @param list<BrokerOrder>       $brokerOrders  Ordres à annuler chez le courtier, puis ordres en attente, avec leur état
      * @param \DateTimeImmutable|null $defaultExpiry Date de validité proposée pour un ordre saisi aujourd'hui
+     * @param float                   $orderFees     Frais de courtage estimés des ordres qui bloquent des espèces (€)
      */
     public function __construct(
         public TradingPlan $plan,
@@ -34,6 +35,7 @@ final readonly class Dashboard
         public array $journal = [],
         public array $brokerOrders = [],
         public ?\DateTimeImmutable $defaultExpiry = null,
+        public float $orderFees = 0.0,
     ) {
     }
 
@@ -81,7 +83,7 @@ final readonly class Dashboard
     }
 
     /**
-     * Montant bloqué par les ordres d'achat en attente (€).
+     * Montant bloqué par les ordres d'achat en attente (€), hors frais.
      */
     public function pendingOrdersAmount(): float
     {
@@ -105,7 +107,7 @@ final readonly class Dashboard
     }
 
     /**
-     * Montant que le courtier bloque encore pour les ordres à annuler (€), aux valeurs saisies chez lui.
+     * Montant que le courtier bloque encore pour les ordres à annuler (€), aux valeurs saisies chez lui, hors frais.
      */
     public function ordersToCancelAmount(): float
     {
@@ -116,11 +118,12 @@ final readonly class Dashboard
     }
 
     /**
-     * Montant bloqué chez le courtier (€) : ordres en attente, et ordres à annuler tant que leur annulation n'est pas confirmée.
+     * Montant bloqué chez le courtier (€), frais estimés compris : ordres en attente, et ordres à annuler tant que leur
+     * annulation n'est pas confirmée.
      */
     public function blockedAmount(): float
     {
-        return $this->pendingOrdersAmount() + $this->ordersToCancelAmount();
+        return $this->pendingOrdersAmount() + $this->ordersToCancelAmount() + $this->orderFees;
     }
 
     /**

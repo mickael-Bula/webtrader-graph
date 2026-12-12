@@ -32,6 +32,7 @@ final readonly class SaleRecorder
      * Enregistre la vente de parts d'une ligne. La quantité détenue et le statut de la ligne restent à mettre à jour.
      *
      * @param PlanValuation $valuation Valorisation du plan avant la vente, au prix de vente
+     * @param float         $fees      Frais de courtage de la vente (€), déduits de la plus-value
      */
     public function record(
         Line $line,
@@ -42,9 +43,10 @@ final readonly class SaleRecorder
         \DateTimeImmutable $date,
         LogOrigin $origin = LogOrigin::WORKFLOW,
         ?float $underlyingPrice = null,
+        float $fees = 0.0,
     ): Execution {
         $pru = $valuation->pru ?? throw new \LogicException('Le plan ne détient aucune part.');
-        $realizedPnl = $quantity * ($price - $pru);
+        $realizedPnl = $quantity * ($price - $pru) - $fees;
 
         $execution = (new Execution())
             ->setSide(ExecutionSide::SELL)
@@ -52,6 +54,7 @@ final readonly class SaleRecorder
             ->setTradeDate($date)
             ->setQuantity($quantity)
             ->setPrice(number_format($price, 4, '.', ''))
+            ->setFees(number_format($fees, 2, '.', ''))
             ->setUnderlyingPrice(null === $underlyingPrice ? null : number_format($underlyingPrice, 4, '.', ''))
             ->setPruBefore(number_format($pru, 4, '.', ''))
             ->setRealizedPnl(number_format($realizedPnl, 2, '.', ''))
@@ -61,18 +64,20 @@ final readonly class SaleRecorder
         $line->setSoldQuantity($line->getSoldQuantity() + $quantity);
 
         $message = sprintf(
-            '%s de %d %s%s à %s € (phase %d)',
+            '%s de %d %s%s à %s € (phase %d)%s',
             LogOrigin::USER === $origin ? 'Vente hors stratégie' : 'Vente',
             $quantity,
             $plan->getVehicle()?->getSymbol(),
             $line->isCore() ? ' du CORE' : '',
             number_format($price, 2, ',', ' '),
             $valuation->phase->value,
+            $fees > 0 ? sprintf(', frais %s €', number_format($fees, 2, ',', ' ')) : '',
         );
         $this->tradeLogger->log(LogAction::SELL, $message, $line, LogContext::CLOSED, $date, [
             'rank' => $line->getRank(),
             'quantity' => $quantity,
             'price' => $execution->getPrice(),
+            'fees' => $execution->getFees(),
             'pru' => $execution->getPruBefore(),
             'realizedPnl' => $execution->getRealizedPnl(),
             'phase' => $valuation->phase->value,
@@ -86,7 +91,10 @@ final readonly class SaleRecorder
     /**
      * Vend des parts CORE, en commençant par les lignes achetées le plus tôt.
      *
+     * C'est un seul ordre chez le courtier : ses frais sont répartis entre les lignes, selon les parts vendues.
+     *
      * @param PlanValuation $valuation Valorisation du plan avant la vente, au prix de vente
+     * @param float         $fees      Frais de courtage de l'ordre entier (€)
      */
     public function recordCore(
         TradingPlan $plan,
@@ -96,14 +104,20 @@ final readonly class SaleRecorder
         \DateTimeImmutable $date,
         LogOrigin $origin = LogOrigin::WORKFLOW,
         ?float $underlyingPrice = null,
+        float $fees = 0.0,
     ): void {
         if (0 === $quantity) {
             return;
         }
 
+        $orderQuantity = $quantity;
+        $remainingFees = $fees;
         foreach ($this->lineRepository->findCoreOldestFirst($plan) as $line) {
             $soldQuantity = min($quantity, $line->getQuantity());
-            $this->record($line, $plan, $soldQuantity, $price, $valuation, $date, $origin, $underlyingPrice);
+            // La dernière ligne prend le reste : la somme des parts est égale aux frais de l'ordre, au centime près
+            $lineFees = $soldQuantity === $quantity ? round($remainingFees, 2) : round($fees * $soldQuantity / $orderQuantity, 2);
+            $remainingFees -= $lineFees;
+            $this->record($line, $plan, $soldQuantity, $price, $valuation, $date, $origin, $underlyingPrice, $lineFees);
             $quantity -= $soldQuantity;
 
             $line->setQuantity($line->getQuantity() - $soldQuantity);

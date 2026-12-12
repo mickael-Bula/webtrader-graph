@@ -24,7 +24,7 @@ La commande affiche les séances traitées et ce qui a changé :
 
 ```
 Plan 1 (LVC.PA) : 1 séance traitée (08/12/2026)
-  08/12/2026  Achat de 39 LVC.PA à 19,36 €
+  08/12/2026  Achat de 39 LVC.PA à 19,36 €, frais 1,90 €
   08/12/2026  Ordre d'achat à saisir : 44 LVC.PA à 17,12 €
 ```
 
@@ -95,6 +95,25 @@ prochaine ouverture.
 | 5. Recalculer les ordres en attente | `LimitRefresher` |
 | 6. Signaler les ordres saisis à renouveler ou expirés | `OrderExpiryWatcher` |
 | 7. Enregistrer la valeur du plan et du portefeuille | `SnapshotRecorder` (dans `src/Service/`) |
+
+## Frais de courtage
+
+`BrokerageFeeCalculator` calcule les frais d'un ordre à partir de son montant et de la grille `app.brokerage_fees`
+(`config/services.yaml`), à modifier si les tarifs du courtier changent. Les opérations déjà enregistrées gardent leurs frais.
+
+| Élément | Prise en compte des frais |
+|---|---|
+| Espèces | Déduits, à l'achat comme à la vente |
+| PRU | Comprend les frais d'achat |
+| Plus-value réalisée | Diminuée des frais de vente |
+| Achat | Refusé si les espèces ne couvrent pas la ligne et ses frais |
+| Disponible, et limite d'un retrait | Les frais estimés des ordres en attente ou à annuler s'ajoutent au montant bloqué |
+| Cible de revente, quantités, vente de phase 2 | Calculées sur les prix, hors frais |
+
+La ligne de trading et le CORE vendus le même jour en phase 4 sont deux ordres, qui ont chacun leurs frais. Une vente de
+CORE qui touche plusieurs lignes est un seul ordre : ses frais sont répartis entre elles, selon les parts vendues.
+
+Les positions et les ventes saisies à la main sont encore enregistrées sans frais.
 
 ## Suivi des ordres chez le courtier
 
@@ -212,7 +231,7 @@ Un apport augmente le compte, donc la base du plan : l'exposition en pourcentage
 taille des lignes ne change pas.
 
 Un retrait ne peut pas dépasser le disponible : les espèces moins ce que bloquent les ordres en attente (quantité ×
-limite) et les ordres à annuler chez le courtier (quantité × limite saisies), pour que ces ordres puissent toujours
+limite) et les ordres à annuler chez le courtier (quantité × limite saisies), frais estimés compris, pour que ces ordres puissent toujours
 s'exécuter. Un mouvement saisi par erreur peut être supprimé (`delete()`) ; supprimer un apport revient à retirer son
 montant et suit la même limite. Le montant doit être positif et la date ne peut pas être future.
 

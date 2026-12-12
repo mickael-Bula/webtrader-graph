@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Broker;
 
+use App\Entity\Line;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 /**
@@ -68,5 +69,30 @@ final readonly class BrokerageFeeCalculator
         }
 
         throw new \LogicException('La dernière tranche de frais doit être sans borne.');
+    }
+
+    /**
+     * Frais à prévoir si tous ces ordres d'achat sont exécutés à leur limite (€) : chaque ordre a les siens.
+     *
+     * @param iterable<Line> $pendingOrders  Ordres en attente, à la quantité et à la limite calculées
+     * @param iterable<Line> $ordersToCancel Ordres à annuler chez le courtier, à la quantité et à la limite saisies chez lui
+     */
+    public function estimate(iterable $pendingOrders, iterable $ordersToCancel): float
+    {
+        $amounts = [];
+        foreach ($pendingOrders as $order) {
+            $amounts[] = $order->getInitialQuantity() * (float) $order->getVehicleBuyLimit();
+        }
+        foreach ($ordersToCancel as $order) {
+            $amounts[] = (int) $order->getPlacedQuantity() * (float) $order->getPlacedVehicleLimit();
+        }
+
+        $fees = 0.0;
+        foreach ($amounts as $amount) {
+            // Un ordre sans limite ne bloque rien
+            $fees += $amount > 0 ? $this->calculate($amount) : 0.0;
+        }
+
+        return $fees;
     }
 }

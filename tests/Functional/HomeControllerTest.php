@@ -90,9 +90,9 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorTextSame('#positions-count-badge', '2');
         self::assertSelectorTextContains('#portfolio-summary', 'Compte au 04/12/2026 : 7 790,00 €');
         self::assertSelectorTextContains('#portfolio-summary', 'Titres : 1 750,00 €');
-        // Espèces de 6 040 €, moins 757,68 € bloqués par l'ordre en attente
-        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 282,32 €');
-        self::assertSame('Espèces : 6 040,00 €, dont 757,68 € bloqués par 1 ordre en attente', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+        // Espèces de 6 040 €, moins l'ordre en attente : 757,68 € et 1,90 € de frais
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 280,42 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 759,58 € bloqués par 1 ordre en attente, frais estimés compris', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
         self::assertSelectorExists('#available-cash .decoration-dotted', 'Le soulignement qui invite au survol est absent.');
         self::assertSelectorTextContains('#portfolio-summary', '+/- latente : +290,00 €');
 
@@ -130,9 +130,9 @@ final class HomeControllerTest extends WebTestCase
 
         $this->client->request('GET', '/');
 
-        // 6 040 € d'espèces, moins 757,68 € pour R3 et 43 × 17,60 € pour R4
-        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 4 525,52 €');
-        self::assertSame('Espèces : 6 040,00 €, dont 1 514,48 € bloqués par 1 ordre en attente et 1 ordre à annuler chez le courtier', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+        // 6 040 € d'espèces, moins 757,68 € pour R3, 43 × 17,60 € pour R4 et 1,90 € de frais par ordre
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 4 521,72 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 1 518,28 € bloqués par 1 ordre en attente et 1 ordre à annuler chez le courtier, frais estimés compris', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
     }
 
     public function testUnOrdreAAnnulerSeulBloqueSonMontant(): void
@@ -141,8 +141,8 @@ final class HomeControllerTest extends WebTestCase
 
         $this->client->request('GET', '/');
 
-        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 283,20 €');
-        self::assertSame('Espèces : 6 040,00 €, dont 756,80 € bloqués par 1 ordre à annuler chez le courtier', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 281,30 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 758,70 € bloqués par 1 ordre à annuler chez le courtier, frais estimés compris', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
     }
 
     public function testAfficheLesOrdresEnAttente(): void

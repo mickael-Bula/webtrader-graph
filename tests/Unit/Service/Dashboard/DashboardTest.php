@@ -109,6 +109,17 @@ final class DashboardTest extends TestCase
         self::assertEqualsWithDelta(7000 - 743.75 - 720.0, $dashboard->availableCash(), 1e-9);
     }
 
+    public function testLeDisponibleDeduitLesFraisEstimesDesOrdres(): void
+    {
+        $pending = (new Line())->setInitialQuantity(35)->setVehicleBuyLimit('21.2500');
+
+        $dashboard = $this->dashboard(exposureValue: 3000, phase: Phase::TWO, pendingOrders: [$pending], orderFees: 1.90);
+
+        self::assertEqualsWithDelta(743.75, $dashboard->pendingOrdersAmount(), 1e-9);
+        self::assertEqualsWithDelta(743.75 + 1.90, $dashboard->blockedAmount(), 1e-9);
+        self::assertEqualsWithDelta(7000 - 743.75 - 1.90, $dashboard->availableCash(), 1e-9);
+    }
+
     public function testSansOrdreToutesLesEspecesSontDisponibles(): void
     {
         $dashboard = $this->dashboard(exposureValue: 3000, phase: Phase::TWO);
@@ -121,7 +132,7 @@ final class DashboardTest extends TestCase
      * @param list<Line>        $pendingOrders
      * @param list<BrokerOrder> $brokerOrders
      */
-    private function dashboard(float $exposureValue, Phase $phase, float $coreValue = 0, float $base = 10000, ?TradingPlan $plan = null, array $pendingOrders = [], array $brokerOrders = []): Dashboard
+    private function dashboard(float $exposureValue, Phase $phase, float $coreValue = 0, float $base = 10000, ?TradingPlan $plan = null, array $pendingOrders = [], array $brokerOrders = [], float $orderFees = 0.0): Dashboard
     {
         $date = new \DateTimeImmutable('2026-12-04');
         $quote = new QuoteData($date, 25, 25, 25, 25);
@@ -140,6 +151,6 @@ final class DashboardTest extends TestCase
             unrealizedPnl: 0,
         );
 
-        return new Dashboard($plan ?? new TradingPlan(), new MarketDay($date, $quote, $quote), $valuation, new CoreSummary([]), [], $pendingOrders, [], $brokerOrders);
+        return new Dashboard($plan ?? new TradingPlan(), new MarketDay($date, $quote, $quote), $valuation, new CoreSummary([]), [], $pendingOrders, [], $brokerOrders, orderFees: $orderFees);
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Engine;
 
+use App\Broker\BrokerageFeeCalculator;
 use App\Engine\PendingOrderRemover;
 use App\Engine\SaleProcessor;
 use App\Engine\SaleRecorder;
@@ -46,6 +47,7 @@ final class SaleProcessorTest extends EngineTestCase
             new SaleRecorder($container->get(LineRepository::class), $tradeLogger),
             $tradeLogger,
             $this->entityManager,
+            $container->get(BrokerageFeeCalculator::class),
         );
         $this->cycle = $this->addCycle();
     }
@@ -103,7 +105,9 @@ final class SaleProcessorTest extends EngineTestCase
         self::assertSame(33, $sale->getQuantity());
         self::assertSame('24.0000', $sale->getPrice());
         self::assertSame('20.0000', $sale->getPruBefore());
-        self::assertSame('132.00', $sale->getRealizedPnl());
+        // 33 × 4 €, moins les frais d'une vente de 792 €
+        self::assertSame('1.90', $sale->getFees());
+        self::assertSame('130.10', $sale->getRealizedPnl());
         self::assertSame(Phase::TWO, $sale->getPhase());
         // 960 / (2 500 + 160) €
         self::assertSame('36.09', $sale->getExposureBefore());
@@ -163,7 +167,9 @@ final class SaleProcessorTest extends EngineTestCase
         $this->assertClosed($line, 7);
         $this->assertClosed($oldCore, 3);
         self::assertSame(Phase::FOUR, $this->sales($oldCore)[0]->getPhase());
-        self::assertSame('12.00', $this->sales($oldCore)[0]->getRealizedPnl());
+        // Deux ordres distincts, de moins de 198 € : 0,5 % de 7 × 24 € et de 3 × 24 €
+        self::assertSame(['0.84', '0.36'], [$sale->getFees(), $this->sales($oldCore)[0]->getFees()]);
+        self::assertSame('11.64', $this->sales($oldCore)[0]->getRealizedPnl());
         self::assertSame([50, 40], [$middleCore->getQuantity(), $recentCore->getQuantity()]);
         $this->assertConsistent(90);
     }
@@ -223,6 +229,24 @@ final class SaleProcessorTest extends EngineTestCase
         $this->assertConsistent(90);
     }
 
+    /**
+     * Un seul ordre de 25 parts CORE à 24 € : 1,90 € de frais, répartis entre trois lignes de 7, 7 et 11 parts.
+     */
+    public function testLesFraisDUneVenteDeCoreSontRepartisEntreSesLignes(): void
+    {
+        $lines = [$this->hold(7, isCore: true, date: '2026-10-01'), $this->hold(7, isCore: true, date: '2026-10-02'), $this->hold(60, isCore: true, date: '2026-10-05')];
+        $date = new \DateTimeImmutable('2026-12-07');
+        $valuation = self::getContainer()->get(PlanValuator::class)->valuate($this->plan, 24, $date);
+
+        $saleRecorder = new SaleRecorder(self::getContainer()->get(LineRepository::class), self::getContainer()->get(TradeLogger::class));
+        $saleRecorder->recordCore($this->plan, 25, 24, $valuation, $date, fees: 1.90);
+
+        // 0,53 + 0,53 + le reste : la somme est bien de 1,90 €
+        self::assertSame(['0.53', '0.53', '0.84'], $this->each($lines, fn (Line $line) => $this->sales($line)[0]->getFees()));
+        self::assertSame(['27.47', '27.47', '43.16'], $this->each($lines, fn (Line $line) => $this->sales($line)[0]->getRealizedPnl()));
+        $this->assertConsistent(49);
+    }
+
     public function testVendALOuvertureSiElleDepasseLaCible(): void
     {
         $line = $this->hold(40);
@@ -230,7 +254,7 @@ final class SaleProcessorTest extends EngineTestCase
         $this->process(1600, high: 26, open: 25);
 
         self::assertSame('25.0000', $this->sales($line)[0]->getPrice());
-        self::assertSame('200.00', $this->sales($line)[0]->getRealizedPnl());
+        self::assertSame('198.10', $this->sales($line)[0]->getRealizedPnl());
     }
 
     public function testNeVendPasLeJourDeLAchat(): void
@@ -274,7 +298,7 @@ final class SaleProcessorTest extends EngineTestCase
 
         self::assertSame([$line], $this->process(2400));
         self::assertSame('21.0000', $this->sales($line)[0]->getPruBefore());
-        self::assertSame('120.00', $this->sales($line)[0]->getRealizedPnl());
+        self::assertSame('118.10', $this->sales($line)[0]->getRealizedPnl());
     }
 
     public function testUneVenteSupprimeLesOrdresEnAttenteDuMemeCycle(): void
@@ -305,7 +329,7 @@ final class SaleProcessorTest extends EngineTestCase
         $this->process(2500);
 
         $messages = array_map(static fn (LogEntry $entry): ?string => $entry->getMessage(), $this->logEntries());
-        self::assertSame(['Vente de 33 LVC.PA à 24,00 € (phase 2)', '7 LVC.PA conservées dans le CORE'], $messages);
+        self::assertSame(['Vente de 33 LVC.PA à 24,00 € (phase 2), frais 1,90 €', '7 LVC.PA conservées dans le CORE'], $messages);
     }
 
     /**

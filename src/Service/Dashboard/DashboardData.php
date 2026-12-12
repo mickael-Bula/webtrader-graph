@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service\Dashboard;
 
+use App\Broker\BrokerageFeeCalculator;
 use App\Broker\BrokerOrderStateResolver;
 use App\Broker\OrderPlacement;
 use App\Entity\Line;
@@ -34,6 +35,7 @@ final readonly class DashboardData
         private OrderPlacement $orderPlacement,
         private ClockInterface $clock,
         private ManualTrade $manualTrade,
+        private BrokerageFeeCalculator $feeCalculator,
     ) {
     }
 
@@ -62,6 +64,11 @@ final readonly class DashboardData
         }
 
         $pendingOrders = $this->lineRepository->findPendingOrders($plan);
+        $brokerOrders = $this->brokerOrders($plan, $pendingOrders);
+        $ordersToCancel = array_map(
+            static fn (BrokerOrder $order): Line => $order->line,
+            array_filter($brokerOrders, static fn (BrokerOrder $order): bool => BrokerOrderState::TO_CANCEL === $order->state),
+        );
 
         // Valorisé à la dernière clôture, mais avec les apports et retraits jusqu'à aujourd'hui : un mouvement saisi après
         // la dernière séance cotée compte tout de suite, comme dans la page Espèces et la limite de retrait
@@ -75,8 +82,9 @@ final readonly class DashboardData
             $tradingLines,
             $pendingOrders,
             $this->logEntryRepository->findRecentSessions($plan),
-            $this->brokerOrders($plan, $pendingOrders),
+            $brokerOrders,
             $this->orderPlacement->defaultExpiry(),
+            $this->feeCalculator->estimate($pendingOrders, $ordersToCancel),
         );
     }
 

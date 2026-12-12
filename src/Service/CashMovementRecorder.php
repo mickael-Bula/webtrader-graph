@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Broker\BrokerageFeeCalculator;
 use App\Broker\BrokerOrderStateResolver;
 use App\Entity\CashMovement;
 use App\Entity\Line;
@@ -34,6 +35,7 @@ final readonly class CashMovementRecorder
         private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
         private ClockInterface $clock,
+        private BrokerageFeeCalculator $feeCalculator,
     ) {
     }
 
@@ -165,21 +167,25 @@ final readonly class CashMovementRecorder
 
     /**
      * Montant bloqué par les ordres (€), calculé comme Dashboard::blockedAmount() : quantité × limite des ordres en
-     * attente, et quantité × limite saisies chez le courtier des ordres à y annuler.
+     * attente, et quantité × limite saisies chez le courtier des ordres à y annuler, plus les frais estimés.
      */
     private function blockedAmount(Portfolio $portfolio): float
     {
         $today = $this->today();
         $blocked = 0.0;
         foreach ($portfolio->getTradingPlans() as $plan) {
-            foreach ($this->lineRepository->findPendingOrders($plan) as $order) {
+            $pendingOrders = $this->lineRepository->findPendingOrders($plan);
+            $ordersToCancel = [];
+            foreach ($pendingOrders as $order) {
                 $blocked += $order->getInitialQuantity() * (float) $order->getVehicleBuyLimit();
             }
             foreach ($this->lineRepository->findPlacedOrders($plan) as $order) {
                 if ($this->isToCancel($order, $today)) {
                     $blocked += (int) $order->getPlacedQuantity() * (float) $order->getPlacedVehicleLimit();
+                    $ordersToCancel[] = $order;
                 }
             }
+            $blocked += $this->feeCalculator->estimate($pendingOrders, $ordersToCancel);
         }
 
         return $blocked;

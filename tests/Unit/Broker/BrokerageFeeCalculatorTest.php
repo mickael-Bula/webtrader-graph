@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Broker;
 
 use App\Broker\BrokerageFeeCalculator;
+use App\Entity\Line;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -30,6 +31,20 @@ final class BrokerageFeeCalculatorTest extends TestCase
     public function testUneGrilleGratuiteEstAcceptee(): void
     {
         self::assertSame(0.0, (new BrokerageFeeCalculator([['fixed' => 0]]))->calculate(750));
+    }
+
+    /**
+     * Les ordres ne sont pas additionnés : chacun paie ses propres frais. Un ordre sans limite ne compte pas.
+     */
+    public function testEstimeLesFraisDeChaqueOrdre(): void
+    {
+        $calculator = new BrokerageFeeCalculator([['up_to' => 100, 'fixed' => 1], ['fixed' => 5]]);
+        $pending = [(new Line())->setInitialQuantity(4)->setVehicleBuyLimit('20.0000'), (new Line())->setInitialQuantity(3)->setVehicleBuyLimit('20.0000'), (new Line())->setInitialQuantity(3)];
+        // Saisi à 120 €, puis recalculé à 60 € : le courtier prélèverait les frais du montant saisi
+        $toCancel = [(new Line())->setInitialQuantity(6)->setVehicleBuyLimit('20.0000')->markPlaced(new \DateTimeImmutable('2027-03-04'))->setVehicleBuyLimit('10.0000')];
+
+        self::assertSame(7.0, $calculator->estimate($pending, $toCancel));
+        self::assertSame(0.0, $calculator->estimate([], []));
     }
 
     #[TestWith([0.0])]

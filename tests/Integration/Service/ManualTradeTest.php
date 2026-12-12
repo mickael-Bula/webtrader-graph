@@ -623,8 +623,10 @@ final class ManualTradeTest extends EngineTestCase
         self::assertFalse($correction->isTargetReached);
 
         $valuation = $this->valuate(20.0);
-        self::assertEqualsWithDelta(7500 - 39 * 19.31, $valuation->cash, 0.001);
-        self::assertEqualsWithDelta(19.31, $valuation->pru, 0.0001);
+        // Les 1,90 € de frais enregistrés à l'achat ne changent pas
+        self::assertSame('1.90', $this->purchase($line)->getFees());
+        self::assertEqualsWithDelta(7500 - 39 * 19.31 - 1.90, $valuation->cash, 0.001);
+        self::assertEqualsWithDelta(19.31 + 1.90 / 39, $valuation->pru, 0.0001);
 
         $entry = $this->lastEntry();
         self::assertSame([LogAction::BUY, LogOrigin::USER], [$entry->getAction(), $entry->getOrigin()]);

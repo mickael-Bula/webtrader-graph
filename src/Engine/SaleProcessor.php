@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Engine;
 
+use App\Broker\BrokerageFeeCalculator;
 use App\Entity\Line;
 use App\Entity\TradingPlan;
 use App\Enum\ExecutionSide;
@@ -35,6 +36,7 @@ final readonly class SaleProcessor
         private SaleRecorder $saleRecorder,
         private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
+        private BrokerageFeeCalculator $feeCalculator,
     ) {
     }
 
@@ -56,7 +58,7 @@ final readonly class SaleProcessor
             }
 
             $this->sellLine($line, $plan, $decision, $price, $valuation, $marketDay);
-            $this->saleRecorder->recordCore($plan, $decision->soldCoreQuantity, $price, $valuation, $marketDay->date);
+            $this->saleRecorder->recordCore($plan, $decision->soldCoreQuantity, $price, $valuation, $marketDay->date, fees: $this->fees($decision->soldCoreQuantity, $price));
             $soldLines[] = $line;
 
             // La prochaine vente doit tenir compte de celle-ci
@@ -82,6 +84,14 @@ final readonly class SaleProcessor
         return $this->salesStrategySelector->select($valuation->phase)->decide($context);
     }
 
+    /**
+     * La ligne de trading et le CORE sont vendus par deux ordres distincts : chacun a ses frais.
+     */
+    private function fees(int $quantity, float $price): float
+    {
+        return 0 === $quantity ? 0.0 : $this->feeCalculator->calculate($quantity * $price);
+    }
+
     private function buyPrice(Line $line): float
     {
         foreach ($line->getExecutions() as $execution) {
@@ -97,7 +107,7 @@ final readonly class SaleProcessor
     {
         $cycle = $line->getCycle() ?? throw new \LogicException('La ligne doit avoir un cycle.');
 
-        $this->saleRecorder->record($line, $plan, $decision->soldQuantity, $price, $valuation, $marketDay->date);
+        $this->saleRecorder->record($line, $plan, $decision->soldQuantity, $price, $valuation, $marketDay->date, fees: $this->fees($decision->soldQuantity, $price));
         if ($decision->keptQuantity > 0) {
             $this->keepAsCore($line, $plan, $decision->keptQuantity, $marketDay);
         }
