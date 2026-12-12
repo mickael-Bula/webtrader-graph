@@ -13,6 +13,7 @@ use App\Enum\LogAction;
 use App\Enum\LogContext;
 use App\Enum\LogOrigin;
 use App\Repository\LineRepository;
+use App\Service\FeeSplitter;
 use App\Service\PlanValuation;
 use App\Service\TradeLogger;
 
@@ -25,6 +26,7 @@ final readonly class SaleRecorder
     public function __construct(
         private LineRepository $lineRepository,
         private TradeLogger $tradeLogger,
+        private FeeSplitter $feeSplitter,
     ) {
     }
 
@@ -110,26 +112,32 @@ final readonly class SaleRecorder
             return;
         }
 
-        $orderQuantity = $quantity;
-        $remainingFees = $fees;
+        // Les lignes vendues sont connues avant tout enregistrement : un manque de parts ne laisse aucune vente à moitié écrite
+        $sold = [];
+        $remaining = $quantity;
         foreach ($this->lineRepository->findCoreOldestFirst($plan) as $line) {
-            $soldQuantity = min($quantity, $line->getQuantity());
-            // La dernière ligne prend le reste : la somme des parts est égale aux frais de l'ordre, au centime près
-            $lineFees = $soldQuantity === $quantity ? round($remainingFees, 2) : round($fees * $soldQuantity / $orderQuantity, 2);
-            $remainingFees -= $lineFees;
-            $this->record($line, $plan, $soldQuantity, $price, $valuation, $date, $origin, $underlyingPrice, $lineFees);
-            $quantity -= $soldQuantity;
+            $soldQuantity = min($remaining, $line->getQuantity());
+            if ($soldQuantity <= 0) {
+                continue;
+            }
+            $sold[] = [$line, $soldQuantity];
+            $remaining -= $soldQuantity;
+            if (0 === $remaining) {
+                break;
+            }
+        }
+        if ($remaining > 0) {
+            throw new \LogicException(sprintf('Il manque %d parts CORE à vendre.', $remaining));
+        }
+
+        $lineFees = $this->feeSplitter->split($fees, array_map(static fn (array $item): int => $item[1], $sold));
+        foreach ($sold as $index => [$line, $soldQuantity]) {
+            $this->record($line, $plan, $soldQuantity, $price, $valuation, $date, $origin, $underlyingPrice, $lineFees[$index]);
 
             $line->setQuantity($line->getQuantity() - $soldQuantity);
             if (0 === $line->getQuantity()) {
                 $line->setStatus(LineStatus::CLOSED);
             }
-
-            if (0 === $quantity) {
-                return;
-            }
         }
-
-        throw new \LogicException(sprintf('Il manque %d parts CORE à vendre.', $quantity));
     }
 }

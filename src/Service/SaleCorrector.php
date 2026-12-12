@@ -27,6 +27,7 @@ final readonly class SaleCorrector
         private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
         private ClockInterface $clock,
+        private FeeSplitter $feeSplitter,
     ) {
     }
 
@@ -95,7 +96,7 @@ final readonly class SaleCorrector
         $this->denyOverdraft($plan, $quantity * ($correction->formerPrice - $price) + $fees - $formerFees);
 
         if ($correction->areFeesChanged()) {
-            $this->splitFees($order, $quantity, $fees);
+            $this->splitFees($order, $fees);
         }
         foreach ($order as $execution) {
             $execution->setPrice(number_format($price, 4, '.', ''));
@@ -125,19 +126,15 @@ final readonly class SaleCorrector
     }
 
     /**
-     * Le total réparti est arrondi à chaque ligne : la somme des parts est égale aux frais de l'ordre, au centime près.
+     * La somme des parts est égale aux frais de l'ordre, au centime près.
      *
      * @param list<Execution> $order
      */
-    private function splitFees(array $order, int $orderQuantity, float $fees): void
+    private function splitFees(array $order, float $fees): void
     {
-        $quantity = 0;
-        $allocated = 0.0;
-        foreach ($order as $execution) {
-            $quantity += (int) $execution->getQuantity();
-            $total = round($fees * $quantity / $orderQuantity, 2);
-            $execution->setFees(number_format($total - $allocated, 2, '.', ''));
-            $allocated = $total;
+        $shares = $this->feeSplitter->split($fees, array_map(static fn (Execution $execution): int => (int) $execution->getQuantity(), $order));
+        foreach ($order as $index => $execution) {
+            $execution->setFees(number_format($shares[$index], 2, '.', ''));
         }
     }
 

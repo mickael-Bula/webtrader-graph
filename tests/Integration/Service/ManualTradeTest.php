@@ -533,6 +533,32 @@ final class ManualTradeTest extends EngineTestCase
     /**
      * Seules les lignes CORE vendues doivent avoir été achetées avant la vente.
      */
+    /**
+     * 8 lignes d'une part, 0,04 € de frais : arrondir chaque part à 0,01 € en répartirait 0,07 €, et la dernière ligne
+     * aurait des frais négatifs, que la base refuse.
+     */
+    public function testRepartitLesFraisDUneVenteCoreSansFraisNegatifs(): void
+    {
+        $lines = [];
+        for ($day = 1; $day <= 8; ++$day) {
+            $lines[] = $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable(sprintf('2026-03-%02d', $day)), 1, 19.0, 7700.0, true, fees: 0.0));
+        }
+
+        $this->manualTrade->sellCore($this->plan, $this->sale(8, fees: 0.04));
+
+        $fees = [];
+        foreach ($lines as $line) {
+            foreach ($line->getExecutions() as $execution) {
+                if (ExecutionSide::SELL === $execution->getSide()) {
+                    $fees[] = (float) $execution->getFees();
+                }
+            }
+        }
+        self::assertCount(8, $fees);
+        self::assertSame([], array_filter($fees, static fn (float $fee): bool => $fee < 0));
+        self::assertEqualsWithDelta(0.04, array_sum($fees), 1e-9);
+    }
+
     public function testUneVenteDuCoreNeDependQueDesLignesVendues(): void
     {
         $june = $this->manualTrade->addPosition($this->plan, $this->core());

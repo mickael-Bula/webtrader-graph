@@ -20,6 +20,7 @@ use App\Enum\Phase;
 use App\MarketData\MarketDay;
 use App\Repository\LineRepository;
 use App\Repository\LogEntryRepository;
+use App\Service\FeeSplitter;
 use App\Service\PlanValuator;
 use App\Service\TradeLogger;
 use App\Strategy\Sale\SalesStrategySelector;
@@ -44,7 +45,7 @@ final class SaleProcessorTest extends EngineTestCase
             $container->get(PlanValuator::class),
             $container->get(SalesStrategySelector::class),
             new PendingOrderRemover($container->get(LogEntryRepository::class), $tradeLogger, $this->entityManager),
-            new SaleRecorder($container->get(LineRepository::class), $tradeLogger),
+            new SaleRecorder($container->get(LineRepository::class), $tradeLogger, new FeeSplitter()),
             $tradeLogger,
             $this->entityManager,
             $container->get(BrokerageFeeCalculator::class),
@@ -238,7 +239,7 @@ final class SaleProcessorTest extends EngineTestCase
         $date = new \DateTimeImmutable('2026-12-07');
         $valuation = self::getContainer()->get(PlanValuator::class)->valuate($this->plan, 24, $date);
 
-        $saleRecorder = new SaleRecorder(self::getContainer()->get(LineRepository::class), self::getContainer()->get(TradeLogger::class));
+        $saleRecorder = new SaleRecorder(self::getContainer()->get(LineRepository::class), self::getContainer()->get(TradeLogger::class), new FeeSplitter());
         $saleRecorder->recordCore($this->plan, 25, 24, $valuation, $date, fees: 1.90);
 
         // 0,53 + 0,53 + le reste : la somme est bien de 1,90 €
