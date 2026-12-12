@@ -234,7 +234,8 @@ final class HomeControllerTest extends WebTestCase
 
         $this->client->request('GET', '/');
 
-        $levels = json_decode($this->client->getCrawler()->filter('[data-dashboard-levels-value]')->attr('data-dashboard-levels-value') ?? '', true, flags: \JSON_THROW_ON_ERROR);
+        // Dans le panneau du bas, pour être redessinés quand ses formulaires le remplacent
+        $levels = json_decode($this->client->getCrawler()->filter('turbo-frame#bottom-panel [data-dashboard-target="levels"]')->attr('data-levels') ?? '', true, flags: \JSON_THROW_ON_ERROR);
         self::assertIsArray($levels);
         self::assertSame([['price' => 7360, 'title' => 'Achat R3', 'style' => 'trigger']], $levels['pending']['^FCHI']);
         self::assertSame(['Achat R3', 'PRU'], array_column($levels['pending']['LVC.PA'], 'title'));
@@ -248,13 +249,33 @@ final class HomeControllerTest extends WebTestCase
         self::assertCount(3, $this->client->getCrawler()->filter('#strategy-levels input[type="radio"]'));
     }
 
+    /**
+     * Les formulaires du panneau ne remplacent que lui ; les liens qui mènent à une autre page la chargent en entier.
+     */
+    public function testLePanneauDuBasSeMetAJourSansRechargerLaPage(): void
+    {
+        $this->createPortfolio();
+
+        $crawler = $this->client->request('GET', '/');
+
+        $panel = $crawler->filter('turbo-frame#bottom-panel');
+        self::assertCount(1, $panel);
+        self::assertCount(1, $panel->filter('#tab-orders form.order-withdraw'));
+        self::assertCount(1, $panel->filter('#portfolio-summary #available-cash'));
+        self::assertSame(['positions', 'orders', 'journal'], $panel->filter('.bottom-tab-btn')->each(static fn ($button): string => (string) $button->attr('data-dashboard-tab-param')));
+        self::assertSame(['dashboard#showTab'], array_values(array_unique($panel->filter('.bottom-tab-btn')->each(static fn ($button): string => (string) $button->attr('data-action')))));
+        self::assertSame('dashboard#toggleCore', $panel->filter('#core-toggle')->attr('data-action'));
+        self::assertSame('_top', $panel->filter('#add-position')->attr('data-turbo-frame'));
+    }
+
     public function testSansPortefeuilleAucunNiveauNiSelecteur(): void
     {
         $this->logIn();
 
         $this->client->request('GET', '/');
 
-        self::assertSelectorNotExists('[data-dashboard-levels-value]');
+        self::assertSelectorNotExists('[data-dashboard-target="levels"]');
+        self::assertSelectorExists('turbo-frame#bottom-panel a[href="/configuration"][data-turbo-frame="_top"]', 'Le lien vers la configuration doit charger toute la page.');
         self::assertSelectorNotExists('#strategy-levels');
     }
 

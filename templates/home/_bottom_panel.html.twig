@@ -3,15 +3,21 @@
 {% set activeTab = {ordres: 'orders', journal: 'journal'}[app.request.query.get('onglet')] ?? 'positions' %}
 {% macro tab_class(isActive) %}bottom-tab-btn whitespace-nowrap px-3 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 {{ isActive ? 'text-white border-tv-blue' : 'text-tv-muted hover:text-white border-transparent' }}{% endmacro %}
 <!-- ==================== 4. PANNEAU INFÉRIEUR COMPACT (POSITIONS, ORDRES & JOURNAL) ==================== -->
+{# Les formulaires du panneau ne remplacent que lui : le graphique n'est pas rechargé #}
+<turbo-frame id="bottom-panel" class="contents">
 <section class="bg-tv-panel border-t border-tv-border flex flex-col h-60 shrink-0">
+    {% if dashboard %}
+        {# Niveaux de la stratégie, redessinés sur le graphique à chaque mise à jour du panneau #}
+        <div hidden data-dashboard-target="levels" data-levels="{{ dashboard.chartLevels|json_encode }}"></div>
+    {% endif %}
     <!-- Barre d'onglets -->
     <div class="flex items-center justify-between px-4 border-b border-tv-border bg-tv-bg/40">
         <div class="flex items-center gap-1">
-            <button data-tab="positions" class="{{ _self.tab_class(activeTab == 'positions') }}">
+            <button type="button" data-tab="positions" data-action="dashboard#showTab" data-dashboard-tab-param="positions" class="{{ _self.tab_class(activeTab == 'positions') }}">
                 <span>Positions en cours</span>
                 <span id="positions-count-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums">{{ dashboard ? dashboard.heldLineCount : 0 }}</span>
             </button>
-            <button data-tab="orders" class="{{ _self.tab_class(activeTab == 'orders') }}">
+            <button type="button" data-tab="orders" data-action="dashboard#showTab" data-dashboard-tab-param="orders" class="{{ _self.tab_class(activeTab == 'orders') }}">
                 <span>Ordres en attente</span>
                 {% set brokerActions = dashboard ? dashboard.brokerActionCount : 0 %}
                 {% if brokerActions > 0 %}
@@ -20,7 +26,7 @@
                     <span id="orders-count-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums" title="Aucune action à faire chez le courtier">{{ dashboard ? dashboard.pendingOrders|length : 0 }}</span>
                 {% endif %}
             </button>
-            <button data-tab="journal" class="{{ _self.tab_class(activeTab == 'journal') }}">
+            <button type="button" data-tab="journal" data-action="dashboard#showTab" data-dashboard-tab-param="journal" class="{{ _self.tab_class(activeTab == 'journal') }}">
                 <span>Journal</span>
                 {% set lastEntry = dashboard ? dashboard.journal|first : null %}
                 <span id="journal-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums" title="Dernière séance journalisée">{{ lastEntry ? lastEntry.marketDate|date('d/m') : '—' }}</span>
@@ -47,7 +53,7 @@
 
     {% if dashboard is null %}
         <div id="tab-positions" class="bottom-tab-content {{ activeTab == 'positions' ? '' : 'hidden' }} flex-1 flex items-center justify-center p-4 text-xs text-tv-muted">
-            <p>Aucun portefeuille : <a href="{{ path('app_settings') }}" class="text-tv-blue hover:underline">configurez-le</a> pour appliquer la stratégie.</p>
+            <p>Aucun portefeuille : <a href="{{ path('app_settings') }}" data-turbo-frame="_top" class="text-tv-blue hover:underline">configurez-le</a> pour appliquer la stratégie.</p>
         </div>
         <div id="tab-orders" class="bottom-tab-content hidden"></div>
         <div id="tab-journal" class="bottom-tab-content hidden"></div>
@@ -57,3 +63,4 @@
         {{ include('home/_journal.html.twig') }}
     {% endif %}
 </section>
+</turbo-frame>

@@ -9,7 +9,7 @@
         {% for message in app.flashes('position_success') %}
             <p role="status" class="position-flash-success text-tv-green">{{ message }}</p>
         {% endfor %}
-        <a id="add-position" href="{{ path('app_position_new') }}" class="ml-auto text-tv-blue hover:text-white font-semibold transition-colors">+ Ajouter une position</a>
+        <a id="add-position" href="{{ path('app_position_new') }}" data-turbo-frame="_top" class="ml-auto text-tv-blue hover:text-white font-semibold transition-colors">+ Ajouter une position</a>
     </div>
     <table class="w-full text-left border-collapse">
         <thead>
@@ -34,7 +34,7 @@
                 <tbody id="core-summary" class="text-xs tabular-nums border-b border-tv-border/60">
                     <tr class="hover:bg-tv-hover/60 transition-colors">
                         <td class="py-2 px-4">
-                            <button type="button" id="core-toggle" aria-expanded="false" aria-controls="core-details" class="flex items-center gap-1.5 font-bold text-white">
+                            <button type="button" id="core-toggle" data-action="dashboard#toggleCore" aria-expanded="false" aria-controls="core-details" class="flex items-center gap-1.5 font-bold text-white">
                                 <span class="core-toggle-icon inline-block transition-transform" aria-hidden="true">▸</span>
                                 <span>CORE</span>
                                 <span class="font-normal text-tv-muted">({{ core.lines|length }} ligne{{ core.lines|length > 1 ? 's' }})</span>
