@@ -116,7 +116,26 @@ export default class extends Controller {
         resetState();
         state.levels = this.hasLevelsTarget ? JSON.parse(this.levelsTarget.dataset.levels) : {};
         initChart();
+        this.trackPanelSubmissions(this.abortController.signal);
         this.start(this.abortController.signal);
+    }
+
+    /**
+     * Garde le panneau du bas estompé de l'envoi d'un de ses formulaires jusqu'à son remplacement.
+     * Turbo retire aria-busy dès la réponse reçue, avant de remplacer le panneau : pendant cet intervalle,
+     * l'ancien panneau serait de nouveau cliquable, avec son formulaire encore ouvert.
+     */
+    trackPanelSubmissions(signal) {
+        const panel = this.element.querySelector('turbo-frame#bottom-panel');
+        if (!panel) return;
+
+        const release = () => panel.classList.remove('is-submitting');
+        panel.addEventListener('turbo:submit-start', () => panel.classList.add('is-submitting'), { signal });
+        panel.addEventListener('turbo:frame-render', release, { signal });
+        // Sans remplacement du panneau (erreur réseau ou serveur, réponse sans le cadre), il ne doit pas rester bloqué
+        panel.addEventListener('turbo:submit-end', (event) => { if (!event.detail.success) release(); }, { signal });
+        panel.addEventListener('turbo:frame-missing', release, { signal });
+        panel.addEventListener('turbo:fetch-request-error', release, { signal });
     }
 
     /**
