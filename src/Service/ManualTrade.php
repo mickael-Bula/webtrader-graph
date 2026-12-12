@@ -104,7 +104,7 @@ final readonly class ManualTrade
             ->setPrice($this->decimal($position->vehiclePrice))
             ->setFees(number_format($fees, 2, '.', ''))
             ->setUnderlyingPrice($this->decimal($position->underlyingPrice))
-            ->setExposureBefore(number_format(min($valuation->exposurePercent, 999.99), 2, '.', ''));
+            ->setExposureBefore(number_format(min($this->planValuator->valuateAt($plan, $position->vehiclePrice, $position->tradeDate)->exposurePercent, 999.99), 2, '.', ''));
 
         $line->addExecution($execution);
         $cycle->addLine($line);
@@ -207,15 +207,17 @@ final readonly class ManualTrade
         $this->validateSale($sale, $line->getQuantity(), 'La ligne');
         $this->denyBeforePurchase($line, $sale);
 
-        $valuation = $this->planValuator->valuate($plan, $sale->vehiclePrice, $sale->tradeDate);
+        // La situation du plan est celle de la date de vente : une vente antidatée ignore les achats qui la suivent
+        $valuation = $this->planValuator->valuateAt($plan, $sale->vehiclePrice, $sale->tradeDate);
         $fees = $this->fees($sale->fees, $sale->quantity, $sale->vehiclePrice);
-        $this->saleRecorder->record($line, $plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice, $fees);
+        $execution = $this->saleRecorder->record($line, $plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice, $fees);
 
         $line->setQuantity($line->getQuantity() - $sale->quantity);
         if (0 === $line->getQuantity()) {
             $line->setStatus(LineStatus::CLOSED);
         }
 
+        $this->recalculateLaterSales($plan, [$execution]);
         $this->entityManager->flush();
 
         return $fees;
@@ -245,10 +247,13 @@ final readonly class ManualTrade
             $remaining -= $line->getQuantity();
         }
 
-        $valuation = $this->planValuator->valuate($plan, $sale->vehiclePrice, $sale->tradeDate);
+        $valuation = $this->planValuator->valuateAt($plan, $sale->vehiclePrice, $sale->tradeDate);
         $fees = $this->fees($sale->fees, $sale->quantity, $sale->vehiclePrice);
-        $this->saleRecorder->recordCore($plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice, $fees);
+        $executions = $this->saleRecorder->recordCore($plan, $sale->quantity, $sale->vehiclePrice, $valuation, $sale->tradeDate, LogOrigin::USER, $sale->underlyingPrice, $fees);
 
+        if ([] !== $executions) {
+            $this->recalculateLaterSales($plan, $executions);
+        }
         $this->entityManager->flush();
 
         return $fees;
@@ -362,6 +367,42 @@ final readonly class ManualTrade
         $amount = round($quantity * $price, 2);
 
         return $amount > 0 ? $this->feeCalculator->calculate($amount) : 0.0;
+    }
+
+    /**
+     * Une vente antidatée change les parts détenues aux dates qui suivent : le PRU et la plus-value des ventes enregistrées
+     * après elle sont recalculés. Le résultat est écrit au journal si au moins une vente est touchée.
+     *
+     * @param non-empty-list<Execution> $order Ventes d'un même ordre : elles ont la même date et le même PRU, et seules les
+     *                                         ventes enregistrées après la dernière d'entre elles sont recalculées
+     */
+    private function recalculateLaterSales(TradingPlan $plan, array $order): void
+    {
+        // Les exécutions doivent être en base pour que le recalcul les trouve parmi les opérations du plan, et pour que
+        // leurs identifiants disent laquelle est la dernière
+        $this->entityManager->flush();
+        $last = $order[0];
+        foreach ($order as $sale) {
+            if ((int) $sale->getId() > (int) $last->getId()) {
+                $last = $sale;
+            }
+        }
+
+        $count = $this->saleRecalculator->recalculateAfter($plan, $last);
+        $line = $last->getLine();
+        if (0 === $count || null === $line) {
+            return;
+        }
+
+        $this->tradeLogger->log(
+            LogAction::SELL,
+            sprintf('Vente antidatée du %s : PRU et plus-value de %d %s recalculés', $last->getTradeDate()?->format('d/m/Y'), $count, 1 === $count ? 'vente postérieure' : 'ventes postérieures'),
+            $line,
+            LogContext::CLOSED,
+            $last->getTradeDate(),
+            ['recalculatedSales' => $count],
+            LogOrigin::USER,
+        );
     }
 
     private function denyNegativeFees(?float $fees): void

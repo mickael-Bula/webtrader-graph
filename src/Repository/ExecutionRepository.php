@@ -25,20 +25,24 @@ class ExecutionRepository extends ServiceEntityRepository
     /**
      * Retourne les achats et les ventes d'un plan, par ordre chronologique.
      *
+     * @param \DateTimeImmutable|null $until Date incluse jusqu'à laquelle on retient les opérations ; toutes, si absente
+     *
      * @return list<array{side: ExecutionSide, quantity: int, price: float, fees: float}>
      */
-    public function findTrades(TradingPlan $plan): array
+    public function findTrades(TradingPlan $plan, ?\DateTimeImmutable $until = null): array
     {
-        $rows = $this->createQueryBuilder('execution')
+        $builder = $this->createQueryBuilder('execution')
             ->select('execution.side, execution.quantity, execution.price, execution.fees')
             ->join('execution.line', 'line')
             ->join('line.cycle', 'cycle')
             ->where('cycle.tradingPlan = :plan')
             ->setParameter('plan', $plan)
             ->orderBy('execution.tradeDate', 'ASC')
-            ->addOrderBy('execution.id', 'ASC')
-            ->getQuery()
-            ->getArrayResult();
+            ->addOrderBy('execution.id', 'ASC');
+        if (null !== $until) {
+            $builder->andWhere('execution.tradeDate <= :until')->setParameter('until', $until, Types::DATE_IMMUTABLE);
+        }
+        $rows = $builder->getQuery()->getArrayResult();
 
         $trades = [];
         foreach ($rows as $row) {
@@ -134,18 +138,23 @@ class ExecutionRepository extends ServiceEntityRepository
 
     /**
      * Retourne l'effet des achats et des ventes sur la trésorerie : ventes − achats − frais (€).
+     *
+     * @param \DateTimeImmutable|null $until Date incluse jusqu'à laquelle on retient les opérations ; toutes, si absente
      */
-    public function sumCashFlows(Portfolio $portfolio): float
+    public function sumCashFlows(Portfolio $portfolio, ?\DateTimeImmutable $until = null): float
     {
-        return (float) $this->createQueryBuilder('execution')
+        $builder = $this->createQueryBuilder('execution')
             ->select('SUM(CASE WHEN execution.side = :buy THEN -execution.quantity * execution.price ELSE execution.quantity * execution.price END - execution.fees)')
             ->join('execution.line', 'line')
             ->join('line.cycle', 'cycle')
             ->join('cycle.tradingPlan', 'plan')
             ->where('plan.portfolio = :portfolio')
             ->setParameter('portfolio', $portfolio)
-            ->setParameter('buy', ExecutionSide::BUY)
-            ->getQuery()
-            ->getSingleScalarResult();
+            ->setParameter('buy', ExecutionSide::BUY);
+        if (null !== $until) {
+            $builder->andWhere('execution.tradeDate <= :until')->setParameter('until', $until, Types::DATE_IMMUTABLE);
+        }
+
+        return (float) $builder->getQuery()->getSingleScalarResult();
     }
 }

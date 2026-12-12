@@ -22,14 +22,15 @@ final readonly class SaleRecalculator
     }
 
     /**
-     * Recalcule les ventes qui suivent l'achat corrigé ; les précédentes n'en dépendent pas. La phase et les quantités
-     * vendues ne changent pas : ce sont des décisions déjà exécutées. Le flush() revient à l'appelant.
+     * Recalcule les ventes qui suivent une opération ajoutée ou corrigée, achat ou vente ; les précédentes n'en dépendent
+     * pas. La phase et les quantités vendues ne changent pas : ce sont des décisions déjà exécutées. L'opération doit être
+     * en base, et le flush() revient à l'appelant.
      *
      * @return int Nombre de ventes recalculées
      */
-    public function recalculateAfter(TradingPlan $plan, Execution $purchase): int
+    public function recalculateAfter(TradingPlan $plan, Execution $anchor): int
     {
-        return $this->recalculate($plan, $purchase, true);
+        return $this->recalculate($plan, $anchor, true);
     }
 
     /**
@@ -42,10 +43,10 @@ final readonly class SaleRecalculator
         return $this->recalculate($plan, $purchase, false);
     }
 
-    private function recalculate(TradingPlan $plan, Execution $purchase, bool $isPurchaseKept): int
+    private function recalculate(TradingPlan $plan, Execution $anchor, bool $isAnchorKept): int
     {
         $trades = [];
-        $isAfterPurchase = false;
+        $isAfterAnchor = false;
         $count = 0;
         foreach ($this->executionRepository->findChronological($plan) as $execution) {
             $side = $execution->getSide() ?? throw new \LogicException("Le sens de l'opération est obligatoire.");
@@ -53,7 +54,7 @@ final readonly class SaleRecalculator
             $price = (float) $execution->getPrice();
             $fees = (float) $execution->getFees();
 
-            if ($isAfterPurchase && ExecutionSide::SELL === $side) {
+            if ($isAfterAnchor && ExecutionSide::SELL === $side) {
                 $pru = $this->holdingCalculator->calculate($trades)->pru ?? throw new \DomainException('Une vente est enregistrée alors que le plan ne détient aucune part.');
                 $execution
                     ->setPruBefore(number_format($pru, 4, '.', ''))
@@ -61,9 +62,9 @@ final readonly class SaleRecalculator
                 ++$count;
             }
 
-            if ($execution === $purchase) {
-                $isAfterPurchase = true;
-                if (!$isPurchaseKept) {
+            if ($execution === $anchor) {
+                $isAfterAnchor = true;
+                if (!$isAnchorKept) {
                     continue;
                 }
             }

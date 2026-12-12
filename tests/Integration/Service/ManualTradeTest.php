@@ -25,6 +25,7 @@ use App\Enum\InstrumentType;
 use App\Enum\LineStatus;
 use App\Enum\LogAction;
 use App\Enum\LogOrigin;
+use App\Enum\Phase;
 use App\MarketData\QuoteData;
 use App\Repository\LineRepository;
 use App\Repository\QuoteRepository;
@@ -786,6 +787,92 @@ final class ManualTradeTest extends EngineTestCase
         self::assertSame(0, $this->lastEntry()->getPayload()['recalculatedSales'] ?? null);
     }
 
+    /**
+     * Capital de 7 500 €. 40 parts à 18 € le 1er septembre (L1), puis 160 parts à 22 € le 15 octobre (L2) : le PRU actuel
+     * est de 21,20 €. Dix parts de L1 sont vendues à 21 € le 20 septembre, saisies après coup.
+     */
+    public function testUneVenteAntidateeUtiliseLePruLaPhaseEtLExpositionDeSaDate(): void
+    {
+        $l1 = $this->addTradingLine('2026-09-01', 40, 18.0);
+        $this->addTradingLine('2026-10-15', 160, 22.0);
+
+        $this->manualTrade->sellLine($l1, $this->antedatedSale(10, '2026-09-20'));
+
+        $sale = $this->lastSale();
+        // Au 20 septembre, le plan détient 40 parts à 18 € : 10 × (21 − 18) = 30 € (21,20 € donnerait −2 €)
+        self::assertSame(['18.0000', '30.00'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+        // 840 € de parts pour 7 620 € de valeur (6 780 € d'espèces) : 11,02 %, phase 1 ; aujourd'hui, 56 %, phase 3
+        self::assertSame([Phase::ONE, '11.02'], [$sale->getPhase(), $sale->getExposureBefore()]);
+        self::assertSame(Phase::THREE, $this->valuate(21.0)->phase);
+        self::assertEqualsWithDelta(30.0, $this->valuate(21.0)->realizedPnl, 0.005);
+    }
+
+    /**
+     * Même situation, avec une vente de 10 parts de L2 à 23 € le 1er novembre, enregistrée avant : son PRU était de 21,20 €.
+     * La vente antidatée retire 10 parts de L1 avant l'achat de L2 : le PRU du 15 octobre devient 4 060 € / 190 parts.
+     */
+    public function testUneVenteAntidateeRecalculeLesVentesEnregistreesApresElle(): void
+    {
+        $l1 = $this->addTradingLine('2026-09-01', 40, 18.0);
+        $l2 = $this->addTradingLine('2026-10-15', 160, 22.0);
+        $this->manualTrade->sellLine($l2, new ManualSale(new \DateTimeImmutable('2026-11-01'), 10, 23.0, 8100.0, 0.0));
+        $later = $this->lastSale();
+        self::assertSame(['21.2000', '18.00'], [$later->getPruBefore(), $later->getRealizedPnl()]);
+        $phase = $later->getPhase();
+
+        $this->manualTrade->sellLine($l1, $this->antedatedSale(10, '2026-09-20'));
+
+        self::assertSame(['21.3684', '16.32'], [$later->getPruBefore(), $later->getRealizedPnl()]);
+        self::assertSame($phase, $later->getPhase());
+        $entry = $this->lastEntry();
+        self::assertSame(1, $entry->getPayload()['recalculatedSales'] ?? null);
+        self::assertSame('Vente antidatée du 20/09/2026 : PRU et plus-value de 1 vente postérieure recalculés', $entry->getMessage());
+        // La plus-value enregistrée rejoint celle que le plan recalcule : 30 € + 16,32 €
+        self::assertEqualsWithDelta(46.32, $this->valuate(23.0)->realizedPnl, 0.005);
+    }
+
+    public function testUneVenteNonAntidateeNeRecalculeRienEtNeJournaliseQueLaVente(): void
+    {
+        $l1 = $this->addTradingLine('2026-09-01', 40, 18.0);
+        $this->addTradingLine('2026-10-15', 160, 22.0);
+
+        $this->manualTrade->sellLine($l1, new ManualSale(new \DateTimeImmutable('2026-11-01'), 10, 21.0, 8100.0, 0.0));
+
+        $sale = $this->lastSale();
+        self::assertSame(['21.2000', '-2.00'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+        self::assertStringStartsWith('Vente hors stratégie de 10 LVC.PA', (string) $this->lastEntry()->getMessage());
+    }
+
+    /**
+     * Une vente de CORE antidatée utilise aussi la situation de sa date, et ne recalcule pas les ventes de son propre ordre.
+     */
+    public function testUneVenteCoreAntidateeUtiliseLaSituationDeSaDate(): void
+    {
+        $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-03-02'), 50, 19.0, 7700.0, true, fees: 0.0));
+        $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-06-15'), 50, 17.0, 7600.0, true, fees: 0.0));
+
+        // Au 1er avril, seules les 50 parts de mars sont détenues, à 19 € ; le PRU de ce jour-là est donc 19 €, pas 18 €
+        $this->manualTrade->sellCore($this->plan, new ManualSale(new \DateTimeImmutable('2026-04-01'), 20, 21.0, 8100.0, 0.0));
+
+        $sale = $this->lastSale();
+        self::assertSame(['19.0000', '40.00'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+        self::assertSame(0, $this->lastEntry()->getPayload()['recalculatedSales'] ?? 0);
+    }
+
+    /**
+     * L'exposition enregistrée avec un achat antidaté est celle de sa date ; les espèces restent vérifiées à l'état actuel.
+     */
+    public function testUnAchatAntidateEnregistreLExpositionDeSaDate(): void
+    {
+        $this->addTradingLine('2026-09-01', 40, 18.0);
+        $this->addTradingLine('2026-10-15', 160, 22.0);
+
+        $line = $this->addTradingLine('2026-09-10', 40, 19.0);
+
+        // Au 10 septembre : 40 parts de L1 à 19 € = 760 € pour 7 540 € de valeur ; aujourd'hui, plus de 50 %
+        self::assertSame('10.08', $this->manualTrade->findPurchase($line)?->getExposureBefore());
+    }
+
     public function testUneLigneVendueGardeSaCible(): void
     {
         $line = $this->manualTrade->addPosition($this->plan, $this->trading());
@@ -884,6 +971,16 @@ final class ManualTradeTest extends EngineTestCase
         }
 
         throw new \LogicException("La ligne n'a pas d'achat.");
+    }
+
+    private function addTradingLine(string $date, int $quantity, float $price): Line
+    {
+        return $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable($date), $quantity, $price, 7800.0, false, 30.0, fees: 0.0));
+    }
+
+    private function antedatedSale(int $quantity, string $date): ManualSale
+    {
+        return new ManualSale(new \DateTimeImmutable($date), $quantity, 21.0, 8100.0, 0.0);
     }
 
     private function lastSale(): Execution

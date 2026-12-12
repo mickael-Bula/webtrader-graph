@@ -97,6 +97,8 @@ final readonly class SaleRecorder
      *
      * @param PlanValuation $valuation Valorisation du plan avant la vente, au prix de vente
      * @param float         $fees      Frais de courtage de l'ordre entier (€)
+     *
+     * @return list<Execution> Ventes enregistrées, dans l'ordre : une par ligne vendue
      */
     public function recordCore(
         TradingPlan $plan,
@@ -107,9 +109,9 @@ final readonly class SaleRecorder
         LogOrigin $origin = LogOrigin::WORKFLOW,
         ?float $underlyingPrice = null,
         float $fees = 0.0,
-    ): void {
+    ): array {
         if (0 === $quantity) {
-            return;
+            return [];
         }
 
         // Les lignes vendues sont connues avant tout enregistrement : un manque de parts ne laisse aucune vente à moitié écrite
@@ -131,13 +133,16 @@ final readonly class SaleRecorder
         }
 
         $lineFees = $this->feeSplitter->split($fees, array_map(static fn (array $item): int => $item[1], $sold));
+        $executions = [];
         foreach ($sold as $index => [$line, $soldQuantity]) {
-            $this->record($line, $plan, $soldQuantity, $price, $valuation, $date, $origin, $underlyingPrice, $lineFees[$index]);
+            $executions[] = $this->record($line, $plan, $soldQuantity, $price, $valuation, $date, $origin, $underlyingPrice, $lineFees[$index]);
 
             $line->setQuantity($line->getQuantity() - $soldQuantity);
             if (0 === $line->getQuantity()) {
                 $line->setStatus(LineStatus::CLOSED);
             }
         }
+
+        return $executions;
     }
 }

@@ -151,6 +151,62 @@ class LineRepository extends ServiceEntityRepository
     }
 
     /**
+     * Compte les parts CORE qu'un plan détenait à une date incluse, d'après les opérations enregistrées.
+     *
+     * Les parts d'une ligne sont ses achats moins ses ventes jusqu'à la date. Un reliquat de phase 2 n'a pas d'achat propre :
+     * il compte, avec ses parts de départ, si sa ligne d'origine était achetée à cette date.
+     */
+    public function countCoreSharesAt(TradingPlan $plan, \DateTimeImmutable $date): int
+    {
+        $coreLines = $this->createQueryBuilder('line')
+            ->select('line.id AS id, IDENTITY(line.parentLine) AS parentId, line.initialQuantity AS initialQuantity')
+            ->join('line.cycle', 'cycle')
+            ->where('cycle.tradingPlan = :plan')
+            ->andWhere('line.isCore = true')
+            ->setParameter('plan', $plan)
+            ->getQuery()
+            ->getArrayResult();
+        if ([] === $coreLines) {
+            return 0;
+        }
+
+        $rows = $this->getEntityManager()->createQueryBuilder()
+            ->select('IDENTITY(execution.line) AS lineId, execution.side AS side, SUM(execution.quantity) AS quantity')
+            ->from(Execution::class, 'execution')
+            ->join('execution.line', 'line')
+            ->join('line.cycle', 'cycle')
+            ->where('cycle.tradingPlan = :plan')
+            ->andWhere('execution.tradeDate <= :date')
+            ->setParameter('plan', $plan)
+            ->setParameter('date', $date, Types::DATE_IMMUTABLE)
+            ->groupBy('execution.line')
+            ->addGroupBy('execution.side')
+            ->getQuery()
+            ->getArrayResult();
+
+        $bought = [];
+        $sold = [];
+        foreach ($rows as $row) {
+            if (ExecutionSide::BUY === $row['side']) {
+                $bought[(int) $row['lineId']] = (int) $row['quantity'];
+            } else {
+                $sold[(int) $row['lineId']] = (int) $row['quantity'];
+            }
+        }
+
+        $held = 0;
+        foreach ($coreLines as $line) {
+            $start = $bought[(int) $line['id']] ?? 0;
+            if (0 === $start && null !== $line['parentId'] && isset($bought[(int) $line['parentId']])) {
+                $start = (int) $line['initialQuantity'];
+            }
+            $held += max(0, $start - ($sold[(int) $line['id']] ?? 0));
+        }
+
+        return $held;
+    }
+
+    /**
      * Retourne les reliquats d'un plan, détenus ou vendus : les parts gratuites laissées par les ventes de phase 2.
      *
      * @return list<Line>

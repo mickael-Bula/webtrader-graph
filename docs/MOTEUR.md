@@ -210,6 +210,21 @@ La vente est enregistrée comme celle du moteur (`SaleRecorder`, partagé avec `
 du plan, plus-value réalisée à ce PRU, phase et exposition avant la vente. L'exécution et le journal sont d'origine
 `user` : « Vente hors stratégie de 20 LVC.PA à 21,50 € (phase 2) ».
 
+### Vente antidatée
+
+Une vente saisie après coup est calculée comme si elle avait été enregistrée le jour même : `PlanValuator::valuateAt()`
+ne retient que les opérations jusqu'à sa date, pour les parts détenues, le PRU, les espèces et donc l'exposition et la
+phase. À date égale, les opérations déjà saisies comptent avant la nouvelle, comme pour un achat. Les parts CORE d'un
+reliquat de phase 2 comptent dès l'achat de sa ligne d'origine. Sans opération postérieure, le résultat est celui de
+`valuate()`.
+
+La vente change les parts détenues aux dates suivantes : le PRU et la plus-value des ventes enregistrées **après** elle
+sont recalculés (`SaleRecalculator`, comme pour un achat antidaté). Leur phase et leurs quantités ne changent pas. Le
+nombre de ventes touchées est écrit au journal, dans une entrée à part, seulement s'il est supérieur à zéro. La
+vérification des espèces à la saisie reste faite à l'état actuel du plan.
+
+Le même calcul à la date s'applique à l'exposition enregistrée avec un achat antidaté (`addPosition()`).
+
 Les règles de phase ne s'appliquent pas : aucune part n'est conservée dans le CORE. Les ordres en attente du cycle sont
 gardés, car une vente décidée par l'utilisateur ne signifie pas un rebond du marché ; un cycle qui n'a plus ni ligne de
 trading ni ordre en attente est clôturé par le moteur à la séance suivante. Les instantanés déjà enregistrés ne sont pas
