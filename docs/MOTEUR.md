@@ -244,6 +244,14 @@ une correction de prix ou de frais s'y répercute.
 
 La somme des gains ne rejoint la plus-value fiscale, calculée au PRU, qu'une fois toutes les parts vendues.
 
+`SaleReport` regroupe les ventes par catégorie, par phase, par année et par mois de vente (`SaleStatistics`) :
+
+| Statistique | Calcul |
+|---|---|
+| Gain total, frais, parts gratuites | Somme des ventes du groupe |
+| Taux de réussite, gain moyen | Par vente. Le gain moyen ne se compare qu'au sein d'une catégorie |
+| Performance et durée moyennes | Par part vendue : une petite vente pèse moins qu'une ligne entière |
+
 ## Apports et retraits
 
 `CashMovementRecorder` enregistre les apports (`deposit()`) et les retraits (`withdraw()`) d'espèces d'un portefeuille,
