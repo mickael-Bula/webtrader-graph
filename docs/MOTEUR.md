@@ -130,8 +130,8 @@ si la position est CORE ; une cible de revente peut être donnée, sinon elle es
 
 | Élément créé | Contenu |
 |---|---|
-| Cycle | Origine `manual`, jamais actif ; point d'entrée au cours du CAC saisi. Clôturé dès sa création pour une position CORE, en cours sinon |
-| Ligne | Rang 1, en cours, avec la cible de revente (aucune en CORE) |
+| Cycle | Origine `manual`, jamais actif ; point d'entrée au cours du CAC saisi. Clôturé dès sa création pour une position CORE, en cours sinon. Une position de trading peut rejoindre un cycle manuel en cours du plan au lieu d'en créer un |
+| Ligne | Rang choisi, ou premier rang libre du cycle (1 dans un nouveau cycle, et toujours 1 en CORE) ; en cours, avec la cible de revente (aucune en CORE) |
 | Exécution | Achat d'origine `user`, à la date saisie |
 | Journal | « Position ajoutée à la main : achat de 100 LVC.PA à 18,00 € le 15/06/2026, en CORE » |
 
@@ -145,6 +145,17 @@ La saisie est refusée si la quantité ou un cours ne sont pas positifs, si la d
 suffisent pas, ou si la cible est déjà atteinte par le dernier cours : le moteur vendrait la position dès la séance
 suivante. Les espèces tiennent compte de tous les achats enregistrés, même postérieurs à la date saisie : l'argent
 investi depuis n'est plus disponible. Les ordres en attente ne se saisissent pas à la main.
+
+### Rang et cycle d'une position de trading
+
+Des achats d'un même cycle (A1 puis A2) se rangent ensemble : la seconde position rejoint le cycle de la première, au
+premier rang libre ou au rang choisi. Le cycle commence alors au plus ancien achat de ses lignes, et une ligne au rang 1
+fixe son point d'entrée. Le journal le précise : « …, R2 du cycle du 09/09/2026, cible 51,51 € ».
+
+Seul un cycle manuel en cours du plan peut recevoir une position : le cycle en attente du moteur passerait en cours et
+la grille serait recalculée, et un cycle clos n'a plus rien à vendre. Un rang déjà pris dans le cycle est refusé, comme
+un rang nul ; une position CORE garde son propre cycle, sans rang ni cycle à choisir. Un cycle manuel ne porte aucun
+ordre en attente : la revente d'une de ses lignes n'en retire donc aucun.
 
 ## Ventes hors stratégie
 

@@ -11,12 +11,15 @@ use App\Engine\PurchaseProcessor;
 use App\Engine\SaleProcessor;
 use App\Engine\SaleRecorder;
 use App\Entity\Cycle;
+use App\Entity\Instrument;
 use App\Entity\Line;
 use App\Entity\LogEntry;
+use App\Entity\TradingPlan;
 use App\Enum\BrokerOrderState;
 use App\Enum\CycleOrigin;
 use App\Enum\CycleStatus;
 use App\Enum\ExecutionSide;
+use App\Enum\InstrumentType;
 use App\Enum\LineStatus;
 use App\Enum\LogAction;
 use App\Enum\LogOrigin;
@@ -313,6 +316,120 @@ final class ManualTradeTest extends EngineTestCase
     }
 
     /**
+     * A1 puis A2, du même cycle d'achat : A2 rejoint le cycle de A1 au premier rang libre.
+     */
+    public function testUnePositionRejointUnCycleManuelAuPremierRangLibre(): void
+    {
+        $a1 = $this->manualTrade->addPosition($this->plan, $this->a1());
+        $cycle = $a1->getCycle();
+        self::assertInstanceOf(Cycle::class, $cycle);
+
+        $a2 = $this->manualTrade->addPosition($this->plan, $this->a2($cycle));
+
+        self::assertSame($cycle, $a2->getCycle());
+        self::assertSame([1, 2], [$a1->getRank(), $a2->getRank()]);
+        self::assertSame(CycleStatus::RUNNING, $cycle->getStatus());
+        self::assertFalse($cycle->isActive());
+        self::assertSame(['2026-09-09', '8229.0000', '8229.0000'], [$cycle->getTriggeredOn()?->format('Y-m-d'), $cycle->getEntrypoint(), $cycle->getReferenceHigh()]);
+        self::assertSame('Position ajoutée à la main : achat de 20 LVC.PA à 42,93 € le 15/09/2026, R2 du cycle du 09/09/2026, cible 51,51 €', $this->logEntries()[1]->getMessage());
+        self::assertSame(1, $this->entityManager->getRepository(Cycle::class)->count(['origin' => CycleOrigin::MANUAL]));
+    }
+
+    public function testUnRangChoisiEstGarde(): void
+    {
+        $a1 = $this->manualTrade->addPosition($this->plan, $this->a1());
+        $cycle = $a1->getCycle();
+        self::assertInstanceOf(Cycle::class, $cycle);
+
+        self::assertSame(3, $this->manualTrade->addPosition($this->plan, $this->a2($cycle, rank: 3))->getRank());
+    }
+
+    public function testUnNouveauCyclePeutCommencerAUnAutreRang(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->a2(rank: 2));
+
+        self::assertSame(2, $line->getRank());
+        self::assertSame('Position ajoutée à la main : achat de 20 LVC.PA à 42,93 € le 15/09/2026, R2, cible 51,51 €', $this->logEntries()[0]->getMessage());
+    }
+
+    /**
+     * A2 saisi d'abord au rang 2, puis A1 au rang 1 : le cycle commence à l'achat de A1, à son cours du CAC.
+     */
+    public function testUnRang1PlusAncienFixeLeDebutDuCycle(): void
+    {
+        $a2 = $this->manualTrade->addPosition($this->plan, $this->a2(rank: 2));
+        $cycle = $a2->getCycle();
+        self::assertInstanceOf(Cycle::class, $cycle);
+
+        $this->manualTrade->addPosition($this->plan, $this->a1($cycle));
+
+        self::assertSame(['2026-09-09', '8229.0000', '8229.0000'], [$cycle->getTriggeredOn()?->format('Y-m-d'), $cycle->getEntrypoint(), $cycle->getReferenceHigh()]);
+    }
+
+    public function testRefuseUnRangDejaPris(): void
+    {
+        $a1 = $this->manualTrade->addPosition($this->plan, $this->a1());
+        $cycle = $a1->getCycle();
+        self::assertInstanceOf(Cycle::class, $cycle);
+
+        try {
+            $this->manualTrade->addPosition($this->plan, $this->a2($cycle, rank: 1));
+            self::fail('Le rang devait être refusé.');
+        } catch (\DomainException $exception) {
+            self::assertSame('Le rang 1 est déjà pris dans ce cycle.', $exception->getMessage());
+        }
+        self::assertCount(1, $cycle->getLines());
+    }
+
+    public function testRefuseLeCycleEnAttenteDuMoteur(): void
+    {
+        $this->expectExceptionObject(new \DomainException('Seul un cycle manuel en cours de ce plan peut recevoir une position.'));
+
+        $this->manualTrade->addPosition($this->plan, $this->a2($this->waitingCycle()));
+    }
+
+    public function testRefuseUnCycleManuelClos(): void
+    {
+        $coreCycle = $this->manualTrade->addPosition($this->plan, $this->core())->getCycle();
+        self::assertInstanceOf(Cycle::class, $coreCycle);
+
+        $this->expectExceptionObject(new \DomainException('Seul un cycle manuel en cours de ce plan peut recevoir une position.'));
+
+        $this->manualTrade->addPosition($this->plan, $this->a2($coreCycle));
+    }
+
+    public function testRefuseLeCycleDUnAutrePlan(): void
+    {
+        // Un portefeuille n'a qu'un plan par véhicule
+        $otherVehicle = (new Instrument())->setSymbol('CL2.PA')->setName('CL2')->setType(InstrumentType::ETF)->setLeverage('2.00');
+        $otherPlan = (new TradingPlan())->setVehicle($otherVehicle)->setPositionSize('750.00');
+        ($this->plan->getPortfolio() ?? self::fail())->addTradingPlan($otherPlan);
+        $this->entityManager->persist($otherVehicle);
+        $this->entityManager->persist($otherPlan);
+        $this->entityManager->flush();
+        $otherCycle = $this->manualTrade->addPosition($otherPlan, $this->a1())->getCycle();
+        self::assertInstanceOf(Cycle::class, $otherCycle);
+
+        $this->expectExceptionObject(new \DomainException('Seul un cycle manuel en cours de ce plan peut recevoir une position.'));
+
+        $this->manualTrade->addPosition($this->plan, $this->a2($otherCycle));
+    }
+
+    public function testUnePositionCoreNeChoisitNiCycleNiRang(): void
+    {
+        $this->expectExceptionObject(new \DomainException('Une position CORE a son propre cycle : ni cycle ni rang à choisir.'));
+
+        $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-06-15'), 100, 18.0, 7600.0, true, rank: 2));
+    }
+
+    public function testRefuseUnRangNul(): void
+    {
+        $this->expectExceptionObject(new \DomainException('Le rang doit être supérieur à zéro.'));
+
+        $this->manualTrade->addPosition($this->plan, $this->a2(rank: 0));
+    }
+
+    /**
      * CORE de 100 parts à 18 € et ligne de trading de 40 parts à 20 € : PRU de 2 600 € / 140 parts.
      */
     public function testVendUneLigneDeTradingHorsStrategie(): void
@@ -521,6 +638,16 @@ final class ManualTradeTest extends EngineTestCase
     private function trading(?float $target = null): ManualPosition
     {
         return new ManualPosition(new \DateTimeImmutable('2026-10-01'), 40, 20.0, 7800.0, false, $target);
+    }
+
+    private function a1(?Cycle $cycle = null): ManualPosition
+    {
+        return new ManualPosition(new \DateTimeImmutable('2026-09-09'), 18, 44.67, 8229.0, false, cycle: $cycle);
+    }
+
+    private function a2(?Cycle $cycle = null, ?int $rank = null): ManualPosition
+    {
+        return new ManualPosition(new \DateTimeImmutable('2026-09-15'), 20, 42.925, 8080.0, false, cycle: $cycle, rank: $rank);
     }
 
     private function sale(int $quantity, string $date = '2026-12-10'): ManualSale

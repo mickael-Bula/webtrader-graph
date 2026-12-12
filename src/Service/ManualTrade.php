@@ -43,10 +43,12 @@ final readonly class ManualTrade
     }
 
     /**
-     * Enregistre une position déjà achetée chez le courtier, dans un cycle manuel qui lui est propre.
+     * Enregistre une position déjà achetée chez le courtier, dans un cycle manuel.
      *
      * Le cycle n'est jamais actif : il ne déplace pas la grille du moteur. Une position CORE n'ayant rien à vendre
-     * avant la phase 4, son cycle est clôturé dès sa création, comme un cycle du moteur qui ne garde que du CORE.
+     * avant la phase 4, elle a son propre cycle, clôturé dès sa création, comme un cycle du moteur qui ne garde que du
+     * CORE. Une position de trading crée un cycle en cours, ou rejoint un cycle manuel en cours du plan, au rang choisi
+     * ou au premier rang libre.
      *
      * @throws \DomainException si la saisie est incohérente ou si les espèces ne suffisent pas
      */
@@ -54,6 +56,8 @@ final readonly class ManualTrade
     {
         $vehicle = $plan->getVehicle() ?? throw new \LogicException('Le plan doit avoir un véhicule.');
         $this->validate($position);
+        $joinedCycle = $this->joinableCycle($plan, $position);
+        $rank = $this->rank($joinedCycle, $position);
 
         $cost = $position->quantity * $position->vehiclePrice;
         $valuation = $this->planValuator->valuate($plan, $position->vehiclePrice, $position->tradeDate);
@@ -65,7 +69,7 @@ final readonly class ManualTrade
 
         $sellTarget = $this->sellTarget($plan, $vehicle, $position);
 
-        $cycle = (new Cycle())
+        $cycle = $joinedCycle ?? (new Cycle())
             ->setOrigin(CycleOrigin::MANUAL)
             ->setIsActive(false)
             ->setStatus($position->isCore ? CycleStatus::CLOSED : CycleStatus::RUNNING)
@@ -73,9 +77,12 @@ final readonly class ManualTrade
             ->setReferenceHigh($this->decimal($position->underlyingPrice))
             ->setTriggeredOn($position->tradeDate)
             ->setClosedOn($position->isCore ? $position->tradeDate : null);
+        if (null !== $joinedCycle) {
+            $this->extend($joinedCycle, $position, $rank);
+        }
 
         $line = (new Line())
-            ->setRank(1)
+            ->setRank($rank)
             ->setIsCore($position->isCore)
             ->setStatus(LineStatus::RUNNING)
             ->setUnderlyingBuyLimit($this->decimal($position->underlyingPrice))
@@ -97,13 +104,15 @@ final readonly class ManualTrade
         $cycle->addLine($line);
         $plan->addCycle($cycle);
         $this->entityManager->persist($cycle);
+        $this->entityManager->persist($line);
 
         $message = sprintf(
-            'Position ajoutée à la main : achat de %d %s à %s € le %s, %s',
+            'Position ajoutée à la main : achat de %d %s à %s € le %s, %s%s',
             $position->quantity,
             $vehicle->getSymbol(),
             $this->format($position->vehiclePrice),
             $position->tradeDate->format('d/m/Y'),
+            $this->placement($joinedCycle, $rank),
             null === $sellTarget ? 'en CORE' : sprintf('cible %s €', $this->format($sellTarget)),
         );
         $this->tradeLogger->log(LogAction::BUY, $message, $line, LogContext::RUNNING, $position->tradeDate, [
@@ -112,6 +121,8 @@ final readonly class ManualTrade
             'underlyingPrice' => $execution->getUnderlyingPrice(),
             'vehicleSellTarget' => $line->getVehicleSellTarget(),
             'isCore' => $position->isCore,
+            'rank' => $rank,
+            'joinedCycle' => $joinedCycle?->getId(),
         ], LogOrigin::USER);
 
         $this->entityManager->flush();
@@ -258,6 +269,73 @@ final readonly class ManualTrade
         return null === $parent ? null : $this->purchaseDate($parent);
     }
 
+    /**
+     * Cycle manuel en cours du plan à rejoindre ; null pour une position qui crée son propre cycle.
+     *
+     * Le cycle en attente du moteur ne peut pas recevoir de position : il passerait en cours, et la grille serait recalculée.
+     */
+    private function joinableCycle(TradingPlan $plan, ManualPosition $position): ?Cycle
+    {
+        $cycle = $position->cycle;
+        if (null === $cycle) {
+            return null;
+        }
+        if (CycleOrigin::MANUAL !== $cycle->getOrigin() || CycleStatus::RUNNING !== $cycle->getStatus() || $cycle->getTradingPlan() !== $plan) {
+            throw new \DomainException('Seul un cycle manuel en cours de ce plan peut recevoir une position.');
+        }
+
+        return $cycle;
+    }
+
+    /**
+     * Rang choisi, ou premier rang libre du cycle rejoint ; 1 dans un nouveau cycle.
+     */
+    private function rank(?Cycle $cycle, ManualPosition $position): int
+    {
+        $taken = null === $cycle ? [] : array_values(array_filter(array_map(static fn (Line $line): ?int => $line->getRank(), $cycle->getLines()->toArray())));
+        if (null !== $position->rank) {
+            if (in_array($position->rank, $taken, true)) {
+                throw new \DomainException(sprintf('Le rang %d est déjà pris dans ce cycle.', $position->rank));
+            }
+
+            return $position->rank;
+        }
+
+        $rank = 1;
+        while (in_array($rank, $taken, true)) {
+            ++$rank;
+        }
+
+        return $rank;
+    }
+
+    /**
+     * Le cycle rejoint commence au plus ancien achat de ses lignes ; une ligne au rang 1 fixe son point d'entrée.
+     */
+    private function extend(Cycle $cycle, ManualPosition $position, int $rank): void
+    {
+        if (null === $cycle->getTriggeredOn() || $position->tradeDate < $cycle->getTriggeredOn()) {
+            $cycle->setTriggeredOn($position->tradeDate);
+        }
+        if (1 === $rank) {
+            $cycle
+                ->setEntrypoint($this->decimal($position->underlyingPrice))
+                ->setReferenceHigh($this->decimal(max($position->underlyingPrice, (float) $cycle->getReferenceHigh())));
+        }
+    }
+
+    /**
+     * Place de la ligne dans le journal : rien pour le rang 1 d'un nouveau cycle, comme avant le choix du rang.
+     */
+    private function placement(?Cycle $joinedCycle, int $rank): string
+    {
+        if (null !== $joinedCycle) {
+            return sprintf('R%d du cycle du %s, ', $rank, $joinedCycle->getTriggeredOn()?->format('d/m/Y'));
+        }
+
+        return 1 === $rank ? '' : sprintf('R%d, ', $rank);
+    }
+
     private function validate(ManualPosition $position): void
     {
         if ($position->quantity <= 0) {
@@ -268,6 +346,12 @@ final readonly class ManualTrade
         }
         if ($position->tradeDate > $this->today()) {
             throw new \DomainException("La date d'achat ne peut pas être dans le futur.");
+        }
+        if ($position->isCore && (null !== $position->cycle || null !== $position->rank)) {
+            throw new \DomainException('Une position CORE a son propre cycle : ni cycle ni rang à choisir.');
+        }
+        if (null !== $position->rank && $position->rank <= 0) {
+            throw new \DomainException('Le rang doit être supérieur à zéro.');
         }
         if ($position->isCore && null !== $position->vehicleSellTarget) {
             throw new \DomainException("Une position CORE n'a pas de cible de revente.");
