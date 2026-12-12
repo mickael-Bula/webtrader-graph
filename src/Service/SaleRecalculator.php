@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Service;
+
+use App\Entity\Execution;
+use App\Entity\TradingPlan;
+use App\Enum\ExecutionSide;
+use App\Repository\ExecutionRepository;
+use App\Strategy\HoldingCalculator;
+
+/**
+ * Met à jour le PRU et la plus-value enregistrés avec les ventes, après la correction d'un achat.
+ */
+final readonly class SaleRecalculator
+{
+    public function __construct(
+        private ExecutionRepository $executionRepository,
+        private HoldingCalculator $holdingCalculator,
+    ) {
+    }
+
+    /**
+     * Recalcule les ventes qui suivent l'achat corrigé ; les précédentes n'en dépendent pas. La phase et les quantités
+     * vendues ne changent pas : ce sont des décisions déjà exécutées. Le flush() revient à l'appelant.
+     *
+     * @return int Nombre de ventes recalculées
+     */
+    public function recalculateAfter(TradingPlan $plan, Execution $purchase): int
+    {
+        $trades = [];
+        $isAfterPurchase = false;
+        $count = 0;
+        foreach ($this->executionRepository->findChronological($plan) as $execution) {
+            $side = $execution->getSide() ?? throw new \LogicException("Le sens de l'opération est obligatoire.");
+            $quantity = (int) $execution->getQuantity();
+            $price = (float) $execution->getPrice();
+            $fees = (float) $execution->getFees();
+
+            if ($isAfterPurchase && ExecutionSide::SELL === $side) {
+                $pru = $this->holdingCalculator->calculate($trades)->pru ?? throw new \DomainException('Une vente est enregistrée alors que le plan ne détient aucune part.');
+                $execution
+                    ->setPruBefore(number_format($pru, 4, '.', ''))
+                    ->setRealizedPnl(number_format($quantity * ($price - $pru) - $fees, 2, '.', ''));
+                ++$count;
+            }
+
+            $trades[] = ['side' => $side, 'quantity' => $quantity, 'price' => $price, 'fees' => $fees];
+            $isAfterPurchase = $isAfterPurchase || $execution === $purchase;
+        }
+
+        return $count;
+    }
+}

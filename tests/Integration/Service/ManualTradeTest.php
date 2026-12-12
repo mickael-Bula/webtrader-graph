@@ -11,6 +11,7 @@ use App\Engine\PurchaseProcessor;
 use App\Engine\SaleProcessor;
 use App\Engine\SaleRecorder;
 use App\Entity\Cycle;
+use App\Entity\Execution;
 use App\Entity\Instrument;
 use App\Entity\Line;
 use App\Entity\LogEntry;
@@ -29,7 +30,9 @@ use App\Repository\QuoteRepository;
 use App\Service\ManualPosition;
 use App\Service\ManualSale;
 use App\Service\ManualTrade;
+use App\Service\PlanValuation;
 use App\Service\PlanValuator;
+use App\Service\SaleRecalculator;
 use App\Service\TradeLogger;
 use App\Strategy\SellTargetCalculator;
 use App\Tests\Integration\Engine\EngineTestCase;
@@ -55,6 +58,7 @@ final class ManualTradeTest extends EngineTestCase
             $container->get(PendingOrderRemover::class),
             $container->get(SaleRecorder::class),
             $container->get(LineRepository::class),
+            $container->get(SaleRecalculator::class),
         );
     }
 
@@ -598,6 +602,219 @@ final class ManualTradeTest extends EngineTestCase
         $this->expectExceptionObject(new \DomainException("La date de vente précède l'achat des parts vendues, le 15/06/2026."));
 
         $this->manualTrade->sellCore($this->plan, $this->sale(10, date: '2026-06-14'));
+    }
+
+    public function testCorrigeLePrixDUnAchatDuMoteurEtSaCible(): void
+    {
+        // Sans part CORE à constituer, le moteur achète une ligne de trading
+        $this->plan->setCoreTargetPercent('0.00');
+        $line = $this->rank($this->waitingCycle(), 1);
+        self::getContainer()->get(PurchaseProcessor::class)->process($this->plan, $this->marketDay(7520, 19.36, date: '2026-12-07'));
+        self::assertSame('23.2300', $line->getVehicleSellTarget());
+
+        $correction = $this->manualTrade->correctPurchasePrice($line, 19.31);
+
+        self::assertSame('19.3100', $this->purchase($line)->getPrice());
+        self::assertSame('23.1700', $line->getVehicleSellTarget());
+        // La limite reste celle de l'ordre calculé par le moteur
+        self::assertSame('19.3600', $line->getVehicleBuyLimit());
+        self::assertSame([19.36, 19.31, 23.23, 23.17], [$correction->formerPrice, $correction->price, $correction->formerTarget, $correction->target]);
+        self::assertTrue($correction->isTargetChanged());
+        self::assertFalse($correction->isTargetReached);
+
+        $valuation = $this->valuate(20.0);
+        self::assertEqualsWithDelta(7500 - 39 * 19.31, $valuation->cash, 0.001);
+        self::assertEqualsWithDelta(19.31, $valuation->pru, 0.0001);
+
+        $entry = $this->lastEntry();
+        self::assertSame([LogAction::BUY, LogOrigin::USER], [$entry->getAction(), $entry->getOrigin()]);
+        self::assertSame('2026-12-11', $entry->getMarketDate()?->format('Y-m-d'));
+        self::assertSame("Prix d'achat corrigé : 39 LVC.PA du 07/12/2026, 19,36 € → 19,31 €, cible 23,23 € → 23,17 €", $entry->getMessage());
+    }
+
+    public function testLaLimiteDUnePositionManuelleSuitSonPrixCorrige(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        $this->manualTrade->correctPurchasePrice($line, 20.125);
+
+        self::assertSame(['20.1250', '20.1250'], [$this->purchase($line)->getPrice(), $line->getVehicleBuyLimit()]);
+        self::assertSame("Prix d'achat corrigé : 40 LVC.PA du 01/10/2026, 20,00 € → 20,125 €, cible 24,00 € → 24,15 €", $this->lastEntry()->getMessage());
+    }
+
+    public function testCorrigeLePrixDUnePositionCoreSansLuiDonnerDeCible(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->core());
+
+        $correction = $this->manualTrade->correctPurchasePrice($line, 17.5);
+
+        self::assertNull($line->getVehicleSellTarget());
+        self::assertFalse($correction->isTargetChanged());
+        self::assertSame("Prix d'achat corrigé : 100 LVC.PA du 15/06/2026, 18,00 € → 17,50 €", $this->lastEntry()->getMessage());
+    }
+
+    public function testGardeUneCibleSaisieALaMain(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading(target: 26.5));
+
+        $correction = $this->manualTrade->correctPurchasePrice($line, 19.5);
+
+        self::assertSame('26.5000', $line->getVehicleSellTarget());
+        self::assertFalse($correction->isTargetChanged());
+    }
+
+    public function testRecalculeUneCibleSaisieQuiNeDepassePlusLePrix(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading(target: 21.0));
+
+        $this->manualTrade->correctPurchasePrice($line, 21.0);
+
+        self::assertSame('25.2000', $line->getVehicleSellTarget());
+    }
+
+    /**
+     * Le CORE à 18 € et 40 parts à 20 € donnent un PRU de 18,5714 € ; à 21,40 €, il passe à 18,9714 €.
+     */
+    public function testRecalculeLesVentesPosterieuresEtLaCibleDuReste(): void
+    {
+        $this->manualTrade->addPosition($this->plan, $this->core());
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+        $this->manualTrade->sellLine($line, $this->sale(10));
+        $sale = $line->getExecutions()->last();
+        self::assertNotFalse($sale);
+        self::assertSame(['18.5714', '29.29'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+        $phase = $sale->getPhase();
+
+        $this->manualTrade->correctPurchasePrice($line, 21.4);
+
+        self::assertSame(['18.9714', '25.29'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+        self::assertSame($phase, $sale->getPhase());
+        self::assertSame([30, '25.6800'], [$line->getQuantity(), $line->getVehicleSellTarget()]);
+        // La plus-value enregistrée rejoint celle que le plan recalcule
+        self::assertEqualsWithDelta(25.29, $this->valuate(21.0)->realizedPnl, 0.005);
+    }
+
+    public function testNeRecalculePasUneVenteAnterieureALAchatCorrige(): void
+    {
+        $this->manualTrade->addPosition($this->plan, $this->core());
+        $this->manualTrade->sellCore($this->plan, $this->sale(10, date: '2026-07-01'));
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        $this->manualTrade->correctPurchasePrice($line, 21.4);
+
+        self::assertSame(0, $this->lastEntry()->getPayload()['recalculatedSales'] ?? null);
+    }
+
+    public function testUneLigneVendueGardeSaCible(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+        $this->manualTrade->sellLine($line, $this->sale(40));
+
+        $this->manualTrade->correctPurchasePrice($line, 19.5);
+
+        self::assertSame('24.0000', $line->getVehicleSellTarget());
+        $sale = $line->getExecutions()->last();
+        self::assertNotFalse($sale);
+        self::assertSame(['19.5000', '80.00'], [$sale->getPruBefore(), $sale->getRealizedPnl()]);
+    }
+
+    public function testLeReliquatCorrigeLAchatDeSaLigneDOrigine(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+        $this->manualTrade->sellLine($line, $this->sale(33));
+        // Même résultat qu'une vente du moteur en phase 2 : les 7 parts restantes passent dans une ligne CORE
+        $line->setQuantity(0)->setStatus(LineStatus::CLOSED);
+        $remainder = (new Line())->setParentLine($line)->setIsCore(true)->setStatus(LineStatus::RUNNING)
+            ->setUnderlyingBuyLimit('7800.0000')->setInitialQuantity(7)->setQuantity(7);
+        $line->getCycle()?->addLine($remainder);
+        $this->entityManager->persist($remainder);
+        $this->entityManager->flush();
+
+        $this->manualTrade->correctPurchasePrice($remainder, 19.5);
+
+        self::assertSame('19.5000', $this->purchase($line)->getPrice());
+        self::assertCount(0, $remainder->getExecutions());
+        self::assertNull($remainder->getVehicleSellTarget());
+        self::assertSame($line, $this->lastEntry()->getLine());
+    }
+
+    public function testSignaleUneNouvelleCibleDejaAtteinte(): void
+    {
+        $this->quote('2026-12-10', 23.5);
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        $correction = $this->manualTrade->correctPurchasePrice($line, 19.5);
+
+        self::assertSame(23.4, $correction->target);
+        self::assertTrue($correction->isTargetReached);
+    }
+
+    /**
+     * @return iterable<string, array{float, string}>
+     */
+    public static function invalidPrices(): iterable
+    {
+        yield 'prix nul' => [0.0, 'Le prix doit être supérieur à zéro.'];
+        yield 'prix négatif' => [-1.0, 'Le prix doit être supérieur à zéro.'];
+        yield 'prix inchangé' => [20.0, 'Ce prix est déjà celui qui est enregistré.'];
+        // 7 500 € de capital pour 40 parts : 187,50 € au plus
+        yield 'espèces insuffisantes' => [187.51, 'Espèces insuffisantes : 6 700,00 € disponibles pour un surcoût de 6 700,40 €.'];
+    }
+
+    #[DataProvider('invalidPrices')]
+    public function testRefuseUnPrixIncoherent(float $price, string $message): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        try {
+            $this->manualTrade->correctPurchasePrice($line, $price);
+            self::fail('Le prix aurait dû être refusé.');
+        } catch (\DomainException $exception) {
+            self::assertSame($message, $exception->getMessage());
+        }
+        self::assertSame(['20.0000', '24.0000'], [$this->purchase($line)->getPrice(), $line->getVehicleSellTarget()]);
+        self::assertCount(1, $this->logEntries());
+    }
+
+    public function testAccepteUnPrixQuiEpuiseLesEspeces(): void
+    {
+        $line = $this->manualTrade->addPosition($this->plan, $this->trading());
+
+        $this->manualTrade->correctPurchasePrice($line, 187.5);
+
+        self::assertEqualsWithDelta(0.0, $this->valuate(20.0)->cash, 0.001);
+    }
+
+    public function testRefuseDeCorrigerUnOrdreEnAttente(): void
+    {
+        $line = $this->rank($this->waitingCycle(), 1);
+
+        $this->expectExceptionObject(new \DomainException("Cette ligne n'a pas encore été achetée."));
+
+        $this->manualTrade->correctPurchasePrice($line, 19.0);
+    }
+
+    private function purchase(Line $line): Execution
+    {
+        foreach ($line->getExecutions() as $execution) {
+            if (ExecutionSide::BUY === $execution->getSide()) {
+                return $execution;
+            }
+        }
+
+        throw new \LogicException("La ligne n'a pas d'achat.");
+    }
+
+    private function lastEntry(): LogEntry
+    {
+        $entries = $this->logEntries();
+
+        return end($entries) ?: throw new \LogicException('Le journal est vide.');
+    }
+
+    private function valuate(float $vehiclePrice): PlanValuation
+    {
+        return self::getContainer()->get(PlanValuator::class)->valuate($this->plan, $vehiclePrice, new \DateTimeImmutable('2026-12-11'));
     }
 
     /**

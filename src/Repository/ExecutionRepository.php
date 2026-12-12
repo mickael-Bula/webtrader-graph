@@ -53,6 +53,24 @@ class ExecutionRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne les opérations d'un plan dans le même ordre que findTrades(), pour les modifier.
+     *
+     * @return list<Execution>
+     */
+    public function findChronological(TradingPlan $plan): array
+    {
+        return array_values($this->createQueryBuilder('execution')
+            ->join('execution.line', 'line')
+            ->join('line.cycle', 'cycle')
+            ->where('cycle.tradingPlan = :plan')
+            ->setParameter('plan', $plan)
+            ->orderBy('execution.tradeDate', 'ASC')
+            ->addOrderBy('execution.id', 'ASC')
+            ->getQuery()
+            ->getResult());
+    }
+
+    /**
      * Retourne l'effet des achats et des ventes sur la trésorerie : ventes − achats − frais (€).
      */
     public function sumCashFlows(Portfolio $portfolio): float

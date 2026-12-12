@@ -179,6 +179,28 @@ recalculés.
 La vente est refusée si la quantité est nulle ou dépasse les parts détenues, si un cours n'est pas positif, si la date
 est future ou si elle précède l'achat des parts vendues.
 
+## Prix d'achat réel
+
+Le moteur enregistre un achat à la limite, ou à l'ouverture si elle est plus basse. `ManualTrade::correctPurchasePrice()`
+remplace ce prix par celui payé chez le courtier. C'est le prix d'exécution, hors frais, et non le PRU du courtier.
+
+| Élément | Effet |
+|---|---|
+| Espèces, PRU, exposition, phase du plan | Recalculés avec le nouveau prix |
+| Cible de revente | Recalculée si la ligne est encore détenue, même en partie. Une cible saisie à la main est gardée, sauf si elle ne dépasse plus le prix payé |
+| Ventes postérieures à l'achat | PRU et plus-value recalculés (`SaleRecalculator`) ; la phase et les quantités vendues ne changent pas |
+| Limite d'achat | Inchangée pour un ordre du moteur ; égale au prix pour une position ajoutée à la main |
+| Instantanés déjà enregistrés | Inchangés |
+
+Un reliquat de phase 2 n'a pas d'achat propre : c'est l'achat de sa ligne d'origine qui est corrigé.
+
+La correction est refusée si la ligne n'a pas été achetée, si le prix n'est pas positif ou ne change pas, ou si le surcoût
+dépasse les espèces. Une nouvelle cible déjà atteinte par le dernier cours est acceptée, mais signalée : le moteur peut
+vendre la ligne dès la séance suivante.
+
+La correction est journalisée avec l'action `buy` et l'origine `user`, à la date du jour : « Prix d'achat corrigé :
+39 LVC.PA du 07/12/2026, 19,36 € → 19,31 €, cible 23,23 € → 23,17 € ».
+
 ## Apports et retraits
 
 `CashMovementRecorder` enregistre les apports (`deposit()`) et les retraits (`withdraw()`) d'espèces d'un portefeuille,

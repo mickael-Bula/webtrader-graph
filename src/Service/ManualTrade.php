@@ -25,7 +25,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
 
 /**
- * Actions saisies à la main, hors du moteur : positions déjà achetées, ordres retirés, ventes hors stratégie.
+ * Actions saisies à la main, hors du moteur : positions déjà achetées, ordres retirés, ventes hors stratégie,
+ * prix d'achat corrigés.
  */
 final readonly class ManualTrade
 {
@@ -39,6 +40,7 @@ final readonly class ManualTrade
         private PendingOrderRemover $pendingOrderRemover,
         private SaleRecorder $saleRecorder,
         private LineRepository $lineRepository,
+        private SaleRecalculator $saleRecalculator,
     ) {
     }
 
@@ -229,6 +231,106 @@ final readonly class ManualTrade
         $this->entityManager->flush();
     }
 
+    /**
+     * Remplace le prix d'achat enregistré par le prix payé chez le courtier, hors frais.
+     *
+     * Un reliquat de phase 2 n'a pas d'achat propre : c'est l'achat de sa ligne d'origine qui est corrigé. Les ventes
+     * déjà enregistrées gardent leur phase et leurs quantités ; leur PRU et leur plus-value sont recalculés.
+     *
+     * @throws \DomainException si la ligne n'a pas été achetée, si le prix est incohérent ou si les espèces ne suffisent pas
+     */
+    public function correctPurchasePrice(Line $line, float $price): PriceCorrection
+    {
+        $purchase = $this->purchase($line) ?? throw new \DomainException("Cette ligne n'a pas encore été achetée.");
+        $boughtLine = $purchase->getLine() ?? throw new \LogicException("L'achat doit appartenir à une ligne.");
+        $cycle = $boughtLine->getCycle() ?? throw new \LogicException('La ligne doit avoir un cycle.');
+        $plan = $cycle->getTradingPlan() ?? throw new \LogicException('La ligne doit appartenir à un plan.');
+        $vehicle = $plan->getVehicle() ?? throw new \LogicException('Le plan doit avoir un véhicule.');
+
+        // Le prix est enregistré avec quatre décimales : tout est calculé à partir de cette valeur
+        $price = round($price, 4);
+        $formerPrice = (float) $purchase->getPrice();
+        if ($price <= 0) {
+            throw new \DomainException('Le prix doit être supérieur à zéro.');
+        }
+        if ($this->decimal($price) === $purchase->getPrice()) {
+            throw new \DomainException('Ce prix est déjà celui qui est enregistré.');
+        }
+        $this->denyOverdraft($plan, (int) $purchase->getQuantity() * ($price - $formerPrice));
+
+        $formerTarget = $boughtLine->getVehicleSellTarget();
+        $target = $this->correctedTarget($boughtLine, $plan, $vehicle, $formerPrice, $price);
+
+        $purchase->setPrice($this->decimal($price));
+        $boughtLine->setVehicleSellTarget($target);
+        if (CycleOrigin::MANUAL === $cycle->getOrigin()) {
+            // Sans ordre calculé par le moteur, la limite d'une position saisie à la main est son prix d'achat
+            $boughtLine->setVehicleBuyLimit($this->decimal($price));
+        }
+        $recalculatedSales = $this->saleRecalculator->recalculateAfter($plan, $purchase);
+
+        $lastClose = $this->quoteRepository->findLastClose($vehicle, $this->today());
+        $correction = new PriceCorrection(
+            $formerPrice,
+            $price,
+            null === $formerTarget ? null : (float) $formerTarget,
+            null === $target ? null : (float) $target,
+            $formerTarget !== $target && null !== $target && null !== $lastClose && (float) $target <= $lastClose,
+        );
+
+        $message = sprintf(
+            "Prix d'achat corrigé : %d %s du %s, %s € → %s €%s",
+            $purchase->getQuantity(),
+            $vehicle->getSymbol(),
+            $purchase->getTradeDate()?->format('d/m/Y'),
+            $this->formatPrice($formerPrice),
+            $this->formatPrice($price),
+            $correction->isTargetChanged() ? sprintf(', cible %s € → %s €', $this->format((float) $formerTarget), $this->format((float) $target)) : '',
+        );
+        $this->tradeLogger->log(LogAction::BUY, $message, $boughtLine, LogContext::RUNNING, $this->today(), [
+            'formerPrice' => $this->decimal($formerPrice),
+            'price' => $purchase->getPrice(),
+            'formerVehicleSellTarget' => $formerTarget,
+            'vehicleSellTarget' => $target,
+            'recalculatedSales' => $recalculatedSales,
+        ], LogOrigin::USER);
+
+        $this->entityManager->flush();
+
+        return $correction;
+    }
+
+    /**
+     * La cible suit le prix corrigé si elle vient du calcul et que la ligne est encore détenue. Une cible saisie à la main
+     * est gardée, sauf si elle ne dépasse plus le prix payé.
+     */
+    private function correctedTarget(Line $line, TradingPlan $plan, Instrument $vehicle, float $formerPrice, float $price): ?string
+    {
+        $formerTarget = $line->getVehicleSellTarget();
+        if (null === $formerTarget || LineStatus::RUNNING !== $line->getStatus()) {
+            return $formerTarget;
+        }
+
+        $calculate = fn (float $buyPrice): string => $this->decimal($this->sellTargetCalculator->calculate($buyPrice, (float) $plan->getSellTargetPercent(), (float) $vehicle->getLeverage()));
+        if ($formerTarget !== $calculate($formerPrice) && (float) $formerTarget > $price) {
+            return $formerTarget;
+        }
+
+        return $calculate($price);
+    }
+
+    /**
+     * Une baisse du prix est toujours acceptée : elle rend des espèces.
+     */
+    private function denyOverdraft(TradingPlan $plan, float $extraCost): void
+    {
+        $portfolio = $plan->getPortfolio() ?? throw new \LogicException('Le plan doit avoir un portefeuille.');
+        $cash = $this->planValuator->cash($portfolio, $this->today());
+        if ($extraCost > 0 && round($cash - $extraCost, 2) < 0) {
+            throw new \DomainException(sprintf('Espèces insuffisantes : %s € disponibles pour un surcoût de %s €.', $this->format($cash), $this->format($extraCost)));
+        }
+    }
+
     private function validateSale(ManualSale $sale, int $heldQuantity, string $holder): void
     {
         if ($sale->quantity <= 0) {
@@ -247,26 +349,26 @@ final readonly class ManualTrade
 
     private function denyBeforePurchase(Line $line, ManualSale $sale): void
     {
-        $purchaseDate = $this->purchaseDate($line);
+        $purchaseDate = $this->purchase($line)?->getTradeDate();
         if (null !== $purchaseDate && $sale->tradeDate < $purchaseDate) {
             throw new \DomainException(sprintf("La date de vente précède l'achat des parts vendues, le %s.", $purchaseDate->format('d/m/Y')));
         }
     }
 
     /**
-     * Un reliquat de phase 2 n'a pas d'achat propre : il prend la date d'achat de sa ligne d'origine.
+     * Un reliquat de phase 2 n'a pas d'achat propre : son achat est celui de sa ligne d'origine.
      */
-    private function purchaseDate(Line $line): ?\DateTimeImmutable
+    private function purchase(Line $line): ?Execution
     {
         foreach ($line->getExecutions() as $execution) {
             if (ExecutionSide::BUY === $execution->getSide()) {
-                return $execution->getTradeDate();
+                return $execution;
             }
         }
 
         $parent = $line->getParentLine();
 
-        return null === $parent ? null : $this->purchaseDate($parent);
+        return null === $parent ? null : $this->purchase($parent);
     }
 
     /**
@@ -394,5 +496,15 @@ final readonly class ManualTrade
     private function format(float $value): string
     {
         return number_format($value, 2, ',', ' ');
+    }
+
+    /**
+     * Un prix d'exécution peut avoir plus de deux décimales : 42,925 €.
+     */
+    private function formatPrice(float $value): string
+    {
+        $decimals = strlen(rtrim(substr($this->decimal($value), -4), '0'));
+
+        return number_format($value, max(2, $decimals), ',', ' ');
     }
 }
