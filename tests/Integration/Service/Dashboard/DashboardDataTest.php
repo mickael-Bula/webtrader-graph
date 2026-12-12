@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Service\Dashboard;
 
+use App\Entity\CashMovement;
 use App\Entity\Cycle;
 use App\Entity\Execution;
 use App\Entity\Line;
 use App\Entity\User;
+use App\Enum\CashMovementType;
 use App\Enum\CycleStatus;
 use App\Enum\ExecutionSide;
 use App\Enum\LineStatus;
@@ -147,6 +149,25 @@ final class DashboardDataTest extends EngineTestCase
 
         self::assertSame([$waiting->getId()], array_map(static fn (Line $line): ?int => $line->getId(), $dashboard->pendingOrders));
         self::assertSame(1, $dashboard->heldLineCount());
+    }
+
+    /**
+     * Un apport daté d'aujourd'hui, après la dernière séance cotée, compte dans les espèces du dashboard.
+     */
+    public function testCompteLesApportsEtRetraitsJusquAAujourdHui(): void
+    {
+        $portfolio = $this->plan->getPortfolio() ?? self::fail();
+        $portfolio->addCashMovement((new CashMovement())->setType(CashMovementType::DEPOSIT)->setAmount('1000.00')->setValueDate(new \DateTimeImmutable('today')));
+        $portfolio->addCashMovement((new CashMovement())->setType(CashMovementType::WITHDRAWAL)->setAmount('200.00')->setValueDate(new \DateTimeImmutable('today')));
+        foreach ($portfolio->getCashMovements() as $movement) {
+            $this->entityManager->persist($movement);
+        }
+        $this->entityManager->flush();
+
+        $dashboard = $this->build();
+
+        self::assertSame('2026-12-04', $dashboard->marketDay->date->format('Y-m-d'));
+        self::assertSame(8300.0, $dashboard->valuation->cash);
     }
 
     private function build(): Dashboard

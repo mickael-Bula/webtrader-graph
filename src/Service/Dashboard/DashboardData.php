@@ -63,10 +63,14 @@ final readonly class DashboardData
 
         $pendingOrders = $this->lineRepository->findPendingOrders($plan);
 
+        // Valorisé à la dernière clôture, mais avec les apports et retraits jusqu'à aujourd'hui : un mouvement saisi après
+        // la dernière séance cotée compte tout de suite, comme dans la page Espèces et la limite de retrait
+        $today = $this->clock->now()->setTime(0, 0);
+
         return new Dashboard(
             $plan,
             $marketDay,
-            $this->planValuator->valuate($plan, $close, $marketDay->date),
+            $this->planValuator->valuate($plan, $close, max($today, $marketDay->date)),
             new CoreSummary($coreLines),
             $tradingLines,
             $pendingOrders,
