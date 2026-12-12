@@ -1,0 +1,48 @@
+{% import 'home/_money.html.twig' as money %}
+{# Le gain moyen ne se compare qu'au sein d'une catégorie : une vente de phase 2 ne vise qu'à récupérer le capital #}
+{% set withAverageGain = grouping == 'categorie' %}
+
+{# Changer de regroupement ne recharge que ce cadre #}
+<turbo-frame id="performance-groups" class="block">
+    <section class="bg-tv-panel border border-tv-border rounded-xl p-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+            <h2 class="text-base font-semibold text-white">Statistiques</h2>
+            <nav aria-label="Regrouper par" class="flex rounded-lg border border-tv-border p-0.5 text-xs">
+                {% for key, label in groupings %}
+                    <a href="{{ path('app_performance', {groupe: key}) }}"{% if key == grouping %} aria-current="true"{% endif %} class="rounded-md px-3 py-1 transition-colors {{ key == grouping ? 'bg-tv-blue text-white font-semibold' : 'text-tv-muted hover:text-white' }}">{{ label }}</a>
+                {% endfor %}
+            </nav>
+        </div>
+        <div class="overflow-x-auto">
+            <table id="sale-groups" class="w-full text-left border-collapse text-xs tabular-nums whitespace-nowrap">
+                <thead>
+                    <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border">
+                        <th class="py-2 pr-3 font-medium">{{ groupings[grouping] }}</th>
+                        <th class="py-2 px-3 font-medium text-right">Ventes</th>
+                        <th class="py-2 px-3 font-medium text-right">Gagnantes</th>
+                        <th class="py-2 px-3 font-medium text-right">Parts</th>
+                        <th class="py-2 px-3 font-medium text-right">Perf. par part</th>
+                        <th class="py-2 px-3 font-medium text-right">Durée</th>
+                        {% if withAverageGain %}<th class="py-2 px-3 font-medium text-right">Gain moyen</th>{% endif %}
+                        <th class="py-2 pl-3 font-medium text-right">Gain total</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-tv-border/60">
+                    {% for group in groups %}
+                        {% set stats = group.statistics %}
+                        <tr>
+                            <td class="py-2 pr-3 font-semibold text-white">{{ group.label }}</td>
+                            <td class="py-2 px-3 text-right text-tv-text">{{ stats.count }}</td>
+                            <td class="py-2 px-3 text-right text-tv-text">{{ stats.winningPercent|number_format(0, ',', ' ') }} %</td>
+                            <td class="py-2 px-3 text-right text-tv-text">{{ stats.quantity }}</td>
+                            <td class="py-2 px-3 text-right {{ money.trend(stats.averagePricePerformance) }}">{{ money.signed(stats.averagePricePerformance, '%') }}</td>
+                            <td class="py-2 px-3 text-right text-tv-text">{{ stats.averageHoldingDays|number_format(0, ',', ' ') }} j</td>
+                            {% if withAverageGain %}<td class="py-2 px-3 text-right text-tv-text">{{ money.signed(stats.averageGain) }}</td>{% endif %}
+                            <td class="py-2 pl-3 text-right font-semibold {{ stats.roundingGap ? 'text-tv-text' : money.trend(stats.totalGain) }}">{{ money.signed(stats.totalGain) }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</turbo-frame>

@@ -6,9 +6,11 @@ namespace App\Tests\Unit\Service\Dashboard;
 
 use App\Entity\Line;
 use App\Entity\TradingPlan;
+use App\Enum\BrokerOrderState;
 use App\Enum\Phase;
 use App\MarketData\MarketDay;
 use App\MarketData\QuoteData;
+use App\Service\Dashboard\BrokerOrder;
 use App\Service\Dashboard\CoreSummary;
 use App\Service\Dashboard\Dashboard;
 use App\Service\PlanValuation;
@@ -93,6 +95,31 @@ final class DashboardTest extends TestCase
         self::assertEqualsWithDelta(7000 - 1492.63, $dashboard->availableCash(), 1e-9);
     }
 
+    public function testLeDisponibleDeduitAussiLesOrdresAAnnulerAuMontantSaisi(): void
+    {
+        $pending = (new Line())->setInitialQuantity(35)->setVehicleBuyLimit('21.2500');
+        // Saisi à 40 parts à 18 €, recalculé à 17,50 € depuis : le courtier bloque le montant saisi
+        $toCancel = (new Line())->setInitialQuantity(40)->setVehicleBuyLimit('18.0000')->markPlaced(new \DateTimeImmutable('2027-03-04'))->setVehicleBuyLimit('17.5000');
+
+        $dashboard = $this->dashboard(exposureValue: 3000, phase: Phase::TWO, pendingOrders: [$pending], brokerOrders: [new BrokerOrder($toCancel, BrokerOrderState::TO_CANCEL), new BrokerOrder($pending, BrokerOrderState::TO_PLACE)]);
+
+        self::assertSame([$toCancel], $dashboard->ordersToCancel());
+        self::assertEqualsWithDelta(720.0, $dashboard->ordersToCancelAmount(), 1e-9);
+        self::assertEqualsWithDelta(743.75 + 720.0, $dashboard->blockedAmount(), 1e-9);
+        self::assertEqualsWithDelta(7000 - 743.75 - 720.0, $dashboard->availableCash(), 1e-9);
+    }
+
+    public function testLeDisponibleDeduitLesFraisEstimesDesOrdres(): void
+    {
+        $pending = (new Line())->setInitialQuantity(35)->setVehicleBuyLimit('21.2500');
+
+        $dashboard = $this->dashboard(exposureValue: 3000, phase: Phase::TWO, pendingOrders: [$pending], orderFees: 1.90);
+
+        self::assertEqualsWithDelta(743.75, $dashboard->pendingOrdersAmount(), 1e-9);
+        self::assertEqualsWithDelta(743.75 + 1.90, $dashboard->blockedAmount(), 1e-9);
+        self::assertEqualsWithDelta(7000 - 743.75 - 1.90, $dashboard->availableCash(), 1e-9);
+    }
+
     public function testSansOrdreToutesLesEspecesSontDisponibles(): void
     {
         $dashboard = $this->dashboard(exposureValue: 3000, phase: Phase::TWO);
@@ -102,9 +129,10 @@ final class DashboardTest extends TestCase
     }
 
     /**
-     * @param list<Line> $pendingOrders
+     * @param list<Line>        $pendingOrders
+     * @param list<BrokerOrder> $brokerOrders
      */
-    private function dashboard(float $exposureValue, Phase $phase, float $coreValue = 0, float $base = 10000, ?TradingPlan $plan = null, array $pendingOrders = []): Dashboard
+    private function dashboard(float $exposureValue, Phase $phase, float $coreValue = 0, float $base = 10000, ?TradingPlan $plan = null, array $pendingOrders = [], array $brokerOrders = [], float $orderFees = 0.0): Dashboard
     {
         $date = new \DateTimeImmutable('2026-12-04');
         $quote = new QuoteData($date, 25, 25, 25, 25);
@@ -123,6 +151,6 @@ final class DashboardTest extends TestCase
             unrealizedPnl: 0,
         );
 
-        return new Dashboard($plan ?? new TradingPlan(), new MarketDay($date, $quote, $quote), $valuation, new CoreSummary([]), [], $pendingOrders);
+        return new Dashboard($plan ?? new TradingPlan(), new MarketDay($date, $quote, $quote), $valuation, new CoreSummary([]), [], $pendingOrders, [], $brokerOrders, orderFees: $orderFees);
     }
 }

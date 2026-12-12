@@ -28,3 +28,15 @@
         <p role="alert" class="mb-1 text-sm text-tv-red">{{ error.message }}</p>
     {%- endfor -%}
 {% endblock %}
+
+{# Boutons radio ou cases à cocher : chaque choix sur une ligne, à côté de son libellé #}
+{% block choice_widget_expanded %}
+    <div {{ block('widget_container_attributes') }}>
+        {%- for child in form %}
+            <label class="flex items-center gap-2 py-1 text-sm text-tv-text cursor-pointer">
+                {{- form_widget(child, {attr: {class: 'accent-tv-blue'}}) -}}
+                <span>{{ child.vars.label|trans({}, choice_translation_domain) }}</span>
+            </label>
+        {% endfor -%}
+    </div>
+{% endblock %}

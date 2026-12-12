@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Engine;
 
-use App\Entity\Execution;
+use App\Broker\BrokerageFeeCalculator;
 use App\Entity\Line;
 use App\Entity\TradingPlan;
 use App\Enum\ExecutionSide;
@@ -33,8 +33,10 @@ final readonly class SaleProcessor
         private PlanValuator $planValuator,
         private SalesStrategySelector $salesStrategySelector,
         private PendingOrderRemover $pendingOrderRemover,
+        private SaleRecorder $saleRecorder,
         private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
+        private BrokerageFeeCalculator $feeCalculator,
     ) {
     }
 
@@ -56,7 +58,7 @@ final readonly class SaleProcessor
             }
 
             $this->sellLine($line, $plan, $decision, $price, $valuation, $marketDay);
-            $this->sellCore($plan, $decision->soldCoreQuantity, $price, $valuation, $marketDay);
+            $this->saleRecorder->recordCore($plan, $decision->soldCoreQuantity, $price, $valuation, $marketDay->date, fees: $this->fees($decision->soldCoreQuantity, $price));
             $soldLines[] = $line;
 
             // La prochaine vente doit tenir compte de celle-ci
@@ -82,6 +84,14 @@ final readonly class SaleProcessor
         return $this->salesStrategySelector->select($valuation->phase)->decide($context);
     }
 
+    /**
+     * La ligne de trading et le CORE sont vendus par deux ordres distincts : chacun a ses frais.
+     */
+    private function fees(int $quantity, float $price): float
+    {
+        return 0 === $quantity ? 0.0 : $this->feeCalculator->calculate($quantity * $price);
+    }
+
     private function buyPrice(Line $line): float
     {
         foreach ($line->getExecutions() as $execution) {
@@ -97,7 +107,7 @@ final readonly class SaleProcessor
     {
         $cycle = $line->getCycle() ?? throw new \LogicException('La ligne doit avoir un cycle.');
 
-        $this->execute($line, $plan, $decision->soldQuantity, $price, $valuation, $marketDay);
+        $this->saleRecorder->record($line, $plan, $decision->soldQuantity, $price, $valuation, $marketDay->date, fees: $this->fees($decision->soldQuantity, $price));
         if ($decision->keptQuantity > 0) {
             $this->keepAsCore($line, $plan, $decision->keptQuantity, $marketDay);
         }
@@ -123,69 +133,5 @@ final readonly class SaleProcessor
 
         $message = sprintf('%d %s conservées dans le CORE', $quantity, $plan->getVehicle()?->getSymbol());
         $this->tradeLogger->log(LogAction::SELL, $message, $coreLine, LogContext::RUNNING, $marketDay->date, ['quantity' => $quantity]);
-    }
-
-    /**
-     * Vend des parts CORE, en commençant par les lignes les plus récentes.
-     */
-    private function sellCore(TradingPlan $plan, int $quantity, float $price, PlanValuation $valuation, MarketDay $marketDay): void
-    {
-        if (0 === $quantity) {
-            return;
-        }
-
-        foreach ($this->lineRepository->findCoreLifo($plan) as $line) {
-            $soldQuantity = min($quantity, $line->getQuantity());
-            $this->execute($line, $plan, $soldQuantity, $price, $valuation, $marketDay);
-            $quantity -= $soldQuantity;
-
-            $line->setQuantity($line->getQuantity() - $soldQuantity);
-            if (0 === $line->getQuantity()) {
-                $line->setStatus(LineStatus::CLOSED);
-            }
-
-            if (0 === $quantity) {
-                return;
-            }
-        }
-
-        throw new \LogicException(sprintf('Il manque %d parts CORE à vendre.', $quantity));
-    }
-
-    private function execute(Line $line, TradingPlan $plan, int $quantity, float $price, PlanValuation $valuation, MarketDay $marketDay): void
-    {
-        $pru = $valuation->pru ?? throw new \LogicException('Le plan ne détient aucune part.');
-        $realizedPnl = $quantity * ($price - $pru);
-
-        $execution = (new Execution())
-            ->setSide(ExecutionSide::SELL)
-            ->setTradeDate($marketDay->date)
-            ->setQuantity($quantity)
-            ->setPrice(number_format($price, 4, '.', ''))
-            ->setPruBefore(number_format($pru, 4, '.', ''))
-            ->setRealizedPnl(number_format($realizedPnl, 2, '.', ''))
-            ->setPhase($valuation->phase)
-            ->setExposureBefore(number_format(min($valuation->exposurePercent, 999.99), 2, '.', ''));
-        $line->addExecution($execution);
-        $line->setSoldQuantity($line->getSoldQuantity() + $quantity);
-
-        $message = sprintf(
-            'Vente de %d %s%s à %s € (phase %d)',
-            $quantity,
-            $plan->getVehicle()?->getSymbol(),
-            $line->isCore() ? ' du CORE' : '',
-            number_format($price, 2, ',', ' '),
-            $valuation->phase->value,
-        );
-        $this->tradeLogger->log(LogAction::SELL, $message, $line, LogContext::CLOSED, $marketDay->date, [
-            'rank' => $line->getRank(),
-            'quantity' => $quantity,
-            'price' => $execution->getPrice(),
-            'pru' => $execution->getPruBefore(),
-            'realizedPnl' => $execution->getRealizedPnl(),
-            'phase' => $valuation->phase->value,
-            'exposure' => $execution->getExposureBefore(),
-            'isCore' => $line->isCore(),
-        ]);
     }
 }

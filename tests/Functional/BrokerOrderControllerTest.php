@@ -81,8 +81,36 @@ final class BrokerOrderControllerTest extends WebTestCase
         self::assertSame(['À annuler', 'À jour', 'À renouveler', 'À modifier'], $this->states($crawler));
         self::assertSame('Saisi : 43 à 17,60 €', $crawler->filter('.broker-state span:first-child')->eq(3)->attr('title'));
         self::assertStringContainsString('line-through', $crawler->filter('.broker-order')->first()->filter('td')->eq(3)->attr('class') ?? '');
-        self::assertSame(['Annulé', '', 'Saisi OK', 'Saisi OK'], $crawler->filter('.broker-order td:last-child')->each(static fn (Crawler $cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['Annulé', 'Retirer', "Saisi Valable jusqu'au OK Annuler Retirer", "Saisi Valable jusqu'au OK Annuler Retirer"], $crawler->filter('.broker-order td:last-child')->each(static fn (Crawler $cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
         self::assertSelectorTextSame('#orders-count-badge', '3');
+    }
+
+    /**
+     * Les formulaires « Saisi » s'ouvrent dans une fenêtre flottante, qui se referme sans enregistrer.
+     */
+    public function testLesFormulairesSaisiSOuvrentDansUneFenetreQuiSeReferme(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        foreach (['#all-orders-placed', '.order-placed'] as $selector) {
+            $popover = $crawler->filter($selector)->first();
+            self::assertSame('popover', $popover->attr('data-controller'), $selector);
+            self::assertStringContainsString('absolute', $popover->filter('form')->attr('class') ?? '', $selector);
+            self::assertSame('Annuler', trim($popover->filter('button[data-action="popover#close"]')->text()), $selector);
+            self::assertSame('button', $popover->filter('button[data-action="popover#close"]')->attr('type'), 'Le bouton Annuler ne doit pas envoyer le formulaire.');
+        }
+    }
+
+    /**
+     * Pendant l'envoi, le bouton l'indique : un clic ne semble plus perdu quand la réponse tarde.
+     */
+    public function testLesBoutonsDuPanneauIndiquentLEnvoiEnCours(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        $buttons = $crawler->filter('#tab-orders form button[type="submit"]');
+        self::assertGreaterThan(0, $buttons->count());
+        self::assertSame(['Envoi…'], array_values(array_unique($buttons->each(static fn (Crawler $button): string => (string) $button->attr('data-turbo-submits-with')))));
     }
 
     public function testUnOrdreExpireEstASaisirDeNouveau(): void
@@ -120,6 +148,53 @@ final class BrokerOrderControllerTest extends WebTestCase
         self::assertSame(['À jour', 'À saisir', 'À saisir'], $this->states($crawler));
         $order = $this->reload(1);
         self::assertSame([39, '19.3600', $expiresAt], [$order->getPlacedQuantity(), $order->getPlacedVehicleLimit(), $order->getExpiresAt()?->format('Y-m-d')]);
+    }
+
+    /**
+     * Le même formulaire envoyé deux fois, par exemple quand la réponse tarde : pas de message d'erreur.
+     */
+    public function testUnDeuxiemeEnvoiDeLaSaisieNEstPasUneErreur(): void
+    {
+        $form = $this->client->request('GET', '/')->filter('.order-placed form')->first()->form(['expiresAt' => (new \DateTimeImmutable('+3 months'))->format('Y-m-d')]);
+        $this->client->submit($form);
+        $this->client->followRedirect();
+
+        $this->client->submit($form);
+
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', "L'ordre R1 est déjà enregistré comme saisi.");
+        self::assertSelectorNotExists('.broker-flash-error');
+        self::assertSame(['À jour', 'À saisir', 'À saisir'], $this->states($crawler));
+    }
+
+    public function testUnDeuxiemeEnvoiDeLaSaisieGroupeeNEstPasUneErreur(): void
+    {
+        $form = $this->client->request('GET', '/')->filter('#all-orders-placed form')->form(['expiresAt' => (new \DateTimeImmutable('+3 months'))->format('Y-m-d')]);
+        $this->client->submit($form);
+        $this->client->followRedirect();
+
+        $this->client->submit($form);
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', 'Les ordres sont déjà enregistrés comme saisis.');
+        self::assertSelectorNotExists('.broker-flash-error');
+    }
+
+    /**
+     * Une réussite disparaît seule ; une erreur reste jusqu'à ce qu'on la ferme. Les deux ont une croix.
+     */
+    public function testLesMessagesSeFermentEtSeulesLesReussitesDisparaissentSeules(): void
+    {
+        // Chaque message ne s'affiche qu'une fois : une saisie valide, puis une date passée
+        foreach (['success' => ['+3 months', '5000'], 'error' => ['2020-01-01', '0']] as $type => [$expiresAt, $delay]) {
+            $form = $this->client->request('GET', '/')->filter('.order-placed form')->first()->form(['expiresAt' => (new \DateTimeImmutable($expiresAt))->format('Y-m-d')]);
+            $this->client->submit($form);
+
+            $flash = $this->client->followRedirect()->filter(".broker-flash-{$type}")->closest('[data-controller="flash"]');
+            self::assertNotNull($flash, $type);
+            self::assertSame($delay, $flash->attr('data-flash-auto-hide-value'), $type);
+            self::assertSame('button', $flash->filter('button[data-action="flash#close"]')->attr('type'), $type);
+        }
     }
 
     public function testLaPageRevientSurLOngletDesOrdres(): void
@@ -175,6 +250,92 @@ final class BrokerOrderControllerTest extends WebTestCase
         self::assertSelectorTextSame('.broker-flash-success', "L'annulation de l'ordre R2 est enregistrée.");
         self::assertSame(['À saisir', 'À saisir'], $this->states($crawler));
         self::assertNull($this->reload(2)->getPlacedQuantity());
+    }
+
+    public function testRetireUnOrdreJamaisSaisi(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+        $form = $crawler->filter('form.order-withdraw')->eq(1);
+        self::assertSame("Retirer l'ordre R2 ?", $form->attr('data-turbo-confirm'));
+        self::assertSame('Retirer', $form->attr('data-confirm-label'));
+        $id = $this->orders[2]->getId();
+
+        $this->client->submit($form->form());
+
+        self::assertResponseRedirects('/?onglet=ordres', 303);
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', "L'ordre R2 est retiré.");
+        self::assertSame(['À saisir', 'À saisir'], $this->states($crawler));
+        $this->entityManager->clear();
+        self::assertNull($this->entityManager->find(Line::class, $id));
+    }
+
+    /**
+     * La confirmation passe par une modale de la page, et non par la fenêtre du navigateur (assets/confirm_dialog.js).
+     */
+    public function testLaPageContientLaModaleDeConfirmation(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        $dialog = $crawler->filter('dialog#confirm-dialog');
+        self::assertCount(1, $dialog);
+        self::assertSame('dialog', $dialog->filter('form')->attr('method'));
+        self::assertCount(1, $dialog->filter('[data-confirm-message]'));
+        self::assertSame(['cancel', 'confirm'], $dialog->filter('button')->each(static fn (Crawler $button): string => (string) $button->attr('value')));
+        self::assertNotNull($dialog->filter('button[value="cancel"]')->attr('autofocus'), 'Le focus doit aller sur Annuler.');
+    }
+
+    public function testUnOrdreSaisiRetireResteAAnnulerChezLeCourtier(): void
+    {
+        $this->orders[2]->markPlaced(new \DateTimeImmutable('+6 months'));
+        $this->entityManager->flush();
+        $crawler = $this->client->request('GET', '/');
+
+        $this->client->submit($crawler->filter('form.order-withdraw')->eq(1)->form());
+
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', "L'ordre R2 est retiré : annulez-le chez le courtier, puis confirmez avec « Annulé ».");
+        self::assertSame(['À annuler', 'À saisir', 'À saisir'], $this->states($crawler));
+        self::assertSame(LineStatus::CANCELLED, $this->reload(2)->getStatus());
+    }
+
+    public function testLeDernierOrdreDuCycleEnAttenteNePeutPasEtreRetire(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+        $lastForm = $crawler->filter('form.order-withdraw')->eq(2)->form();
+        $this->client->submit($crawler->filter('form.order-withdraw')->eq(0)->form());
+        $crawler = $this->client->request('GET', '/');
+        $this->client->submit($crawler->filter('form.order-withdraw')->eq(0)->form());
+
+        $crawler = $this->client->request('GET', '/');
+        self::assertCount(0, $crawler->filter('form.order-withdraw'));
+        self::assertSame('Dernier ordre du cycle en attente : le moteur en a besoin pour suivre le marché.', $crawler->filter('.order-withdraw-disabled')->attr('title'));
+
+        // Un formulaire affiché avant les deux retraits est refusé
+        $this->client->submit($lastForm);
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-error', "C'est le dernier ordre du cycle en attente : le moteur en a besoin pour suivre le marché.");
+        self::assertSame(LineStatus::WAITING, $this->reload(3)->getStatus());
+    }
+
+    public function testRefuseDeRetirerAvecUnJetonInvalide(): void
+    {
+        $this->client->request('POST', sprintf('/ordres/%d/retirer', $this->orders[1]->getId()), ['_token' => 'faux']);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame(LineStatus::WAITING, $this->reload(1)->getStatus());
+    }
+
+    public function testNePeutPasRetirerLOrdreDUnAutreUtilisateur(): void
+    {
+        $other = (new User())->setEmail('autre@example.com')->setPassword('inutilisé');
+        $this->entityManager->persist($other);
+        $this->entityManager->flush();
+        $this->client->loginUser($other);
+
+        $this->client->request('POST', sprintf('/ordres/%d/retirer', $this->orders[1]->getId()), ['_token' => 'faux']);
+
+        self::assertResponseStatusCodeSame(404);
     }
 
     public function testRefuseUnJetonInvalide(): void

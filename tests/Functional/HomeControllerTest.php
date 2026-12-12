@@ -90,19 +90,21 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorTextSame('#positions-count-badge', '2');
         self::assertSelectorTextContains('#portfolio-summary', 'Compte au 04/12/2026 : 7 790,00 €');
         self::assertSelectorTextContains('#portfolio-summary', 'Titres : 1 750,00 €');
-        // Espèces de 6 040 €, moins 757,68 € bloqués par l'ordre en attente
-        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 282,32 €');
-        self::assertSame('Espèces : 6 040,00 €, dont 757,68 € bloqués par 1 ordre en attente', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+        // Espèces de 6 040 €, moins l'ordre en attente : 757,68 € et 1,90 € de frais
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 280,42 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 759,58 € bloqués par 1 ordre en attente, frais estimés compris', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
         self::assertSelectorExists('#available-cash .decoration-dotted', 'Le soulignement qui invite au survol est absent.');
         self::assertSelectorTextContains('#portfolio-summary', '+/- latente : +290,00 €');
 
         $core = $this->client->getCrawler()->filter('#core-summary td');
-        self::assertSame(['▸ CORE (1 ligne)', '40', '20,00 €', '25,00 €', '1 000,00 €', '+200,00 € (+25,00 %)', '—'], $core->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['▸ CORE (1 ligne)', '40', '20,00 €', '25,00 €', '1 000,00 €', '+200,00 € (+25,00 %)', '—', 'Vendre'], $core->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
         self::assertSelectorExists('#core-details.hidden');
         self::assertSelectorTextContains('#core-details', 'Rang 1 · 01/12/2026');
+        // Les parts CORE se vendent depuis la synthèse, pas ligne par ligne
+        self::assertSelectorNotExists('#core-details a.line-sell');
 
         $trading = $this->client->getCrawler()->filter('#trading-lines td');
-        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €', 'Corriger Vendre'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
 
         // PRU fiscal : (800 + 660) / 70 = 20,86 €
         self::assertSelectorTextContains('#plan-total', '20,86 € PRU');
@@ -119,6 +121,30 @@ final class HomeControllerTest extends WebTestCase
         self::assertSame('Espèces : 6 040,00 €', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
     }
 
+    /**
+     * L'ordre R4, saisi puis retiré, reste valable chez le courtier tant que son annulation n'y est pas confirmée.
+     */
+    public function testUnOrdreAAnnulerResteBloqueChezLeCourtier(): void
+    {
+        $this->addOrderToCancel($this->createPortfolio());
+
+        $this->client->request('GET', '/');
+
+        // 6 040 € d'espèces, moins 757,68 € pour R3, 43 × 17,60 € pour R4 et 1,90 € de frais par ordre
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 4 521,72 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 1 518,28 € bloqués par 1 ordre en attente et 1 ordre à annuler chez le courtier, frais estimés compris', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+    }
+
+    public function testUnOrdreAAnnulerSeulBloqueSonMontant(): void
+    {
+        $this->addOrderToCancel($this->createPortfolio(withPendingOrder: false));
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 281,30 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 758,70 € bloqués par 1 ordre à annuler chez le courtier, frais estimés compris', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+    }
+
     public function testAfficheLesOrdresEnAttente(): void
     {
         $this->createPortfolio();
@@ -127,7 +153,7 @@ final class HomeControllerTest extends WebTestCase
 
         self::assertSelectorTextSame('#orders-count-badge', '1');
         $cells = $this->client->getCrawler()->filter('#orders-tbody td');
-        self::assertSame(['Rang 3 CORE', '8 000,00', '7 360,00', '18,48 €', '41', '757,68 €', 'À saisir', 'Saisi OK'], $cells->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['Rang 3 CORE', '8 000,00', '7 360,00', '18,48 €', '41', '757,68 €', 'À saisir', "Saisi Valable jusqu'au OK Annuler Retirer"], $cells->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
     }
 
     private function logIn(): User
@@ -210,7 +236,8 @@ final class HomeControllerTest extends WebTestCase
 
         $this->client->request('GET', '/');
 
-        $levels = json_decode($this->client->getCrawler()->filter('[data-dashboard-levels-value]')->attr('data-dashboard-levels-value') ?? '', true, flags: \JSON_THROW_ON_ERROR);
+        // Dans le panneau du bas, pour être redessinés quand ses formulaires le remplacent
+        $levels = json_decode($this->client->getCrawler()->filter('turbo-frame#bottom-panel [data-dashboard-target="levels"]')->attr('data-levels') ?? '', true, flags: \JSON_THROW_ON_ERROR);
         self::assertIsArray($levels);
         self::assertSame([['price' => 7360, 'title' => 'Achat R3', 'style' => 'trigger']], $levels['pending']['^FCHI']);
         self::assertSame(['Achat R3', 'PRU'], array_column($levels['pending']['LVC.PA'], 'title'));
@@ -224,13 +251,33 @@ final class HomeControllerTest extends WebTestCase
         self::assertCount(3, $this->client->getCrawler()->filter('#strategy-levels input[type="radio"]'));
     }
 
+    /**
+     * Les formulaires du panneau ne remplacent que lui ; les liens qui mènent à une autre page la chargent en entier.
+     */
+    public function testLePanneauDuBasSeMetAJourSansRechargerLaPage(): void
+    {
+        $this->createPortfolio();
+
+        $crawler = $this->client->request('GET', '/');
+
+        $panel = $crawler->filter('turbo-frame#bottom-panel');
+        self::assertCount(1, $panel);
+        self::assertCount(1, $panel->filter('#tab-orders form.order-withdraw'));
+        self::assertCount(1, $panel->filter('#portfolio-summary #available-cash'));
+        self::assertSame(['positions', 'orders', 'journal'], $panel->filter('.bottom-tab-btn')->each(static fn ($button): string => (string) $button->attr('data-dashboard-tab-param')));
+        self::assertSame(['dashboard#showTab'], array_values(array_unique($panel->filter('.bottom-tab-btn')->each(static fn ($button): string => (string) $button->attr('data-action')))));
+        self::assertSame('dashboard#toggleCore', $panel->filter('#core-toggle')->attr('data-action'));
+        self::assertSame('_top', $panel->filter('#add-position')->attr('data-turbo-frame'));
+    }
+
     public function testSansPortefeuilleAucunNiveauNiSelecteur(): void
     {
         $this->logIn();
 
         $this->client->request('GET', '/');
 
-        self::assertSelectorNotExists('[data-dashboard-levels-value]');
+        self::assertSelectorNotExists('[data-dashboard-target="levels"]');
+        self::assertSelectorExists('turbo-frame#bottom-panel a[href="/configuration"][data-turbo-frame="_top"]', 'Le lien vers la configuration doit charger toute la page.');
         self::assertSelectorNotExists('#strategy-levels');
     }
 
@@ -267,6 +314,23 @@ final class HomeControllerTest extends WebTestCase
 
         self::assertSelectorTextSame('#journal-badge', '—');
         self::assertSelectorTextContains('#tab-journal', 'Aucune entrée');
+    }
+
+    /**
+     * R4 saisi à 43 parts à 17,60 €, puis recalculé à 17,00 € avant d'être retiré : le courtier bloque le montant saisi.
+     */
+    private function addOrderToCancel(TradingPlan $plan): void
+    {
+        $cycle = $plan->getCycles()->first();
+        self::assertInstanceOf(Cycle::class, $cycle);
+        $order = (new Line())->setRank(4)->setIsCore(true)->setUnderlyingBuyLimit('7200')->setVehicleBuyLimit('17.6000')->setInitialQuantity(43)
+            ->markPlaced(new \DateTimeImmutable('+6 months'))
+            ->setVehicleBuyLimit('17.0000')
+            ->setStatus(LineStatus::CANCELLED);
+        $cycle->addLine($order);
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        $entityManager->persist($order);
+        $entityManager->flush();
     }
 
     /**

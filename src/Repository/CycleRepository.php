@@ -40,6 +40,19 @@ class CycleRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne les cycles manuels en cours du plan, du plus ancien au plus récent : ceux qu'une position peut rejoindre.
+     *
+     * @return list<Cycle>
+     */
+    public function findRunningManual(TradingPlan $plan): array
+    {
+        return $this->findBy(
+            ['tradingPlan' => $plan, 'status' => CycleStatus::RUNNING, 'origin' => CycleOrigin::MANUAL],
+            ['triggeredOn' => 'ASC', 'id' => 'ASC'],
+        );
+    }
+
+    /**
      * Retourne les cycles en cours qui n'ont plus d'ordre en attente, même destiné au CORE, ni de ligne de trading en cours.
      *
      * @return list<Cycle>

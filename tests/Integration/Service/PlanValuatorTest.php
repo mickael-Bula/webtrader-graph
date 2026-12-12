@@ -105,6 +105,90 @@ final class PlanValuatorTest extends KernelTestCase
         self::assertEqualsWithDelta(400, $valuation->unrealizedPnl, 1e-6);
     }
 
+    public function testValuateAtSansOperationPosterieureDonneLeResultatDeValuate(): void
+    {
+        $core = $this->addLine(40, isCore: true);
+        $this->execute($core, ExecutionSide::BUY, 40, 40, '2026-12-01');
+        $trading = $this->addLine(0, status: LineStatus::CLOSED);
+        $this->execute($trading, ExecutionSide::BUY, 60, 40, '2026-12-01');
+        $this->execute($trading, ExecutionSide::SELL, 60, 48, '2026-12-03', fees: '5.00');
+
+        $current = $this->valuate(50);
+        $atDate = $this->valuateAt(50, '2026-12-04');
+
+        self::assertEquals($current, $atDate);
+    }
+
+    /**
+     * Le CORE de 40 parts à 40 € et 20 parts de trading à 50 € sont achetés les 1er et 3 décembre ; 10 parts du CORE sont
+     * vendues le 5, et 10 autres parts CORE achetées le 8.
+     */
+    public function testValuateAtIgnoreLesOperationsPosterieuresALaDate(): void
+    {
+        $coreA = $this->addLine(30, isCore: true);
+        $this->execute($coreA, ExecutionSide::BUY, 40, 40, '2026-12-01');
+        $this->execute($coreA, ExecutionSide::SELL, 10, 50, '2026-12-05');
+        $trading = $this->addLine(20);
+        $this->execute($trading, ExecutionSide::BUY, 20, 50, '2026-12-03');
+        $coreB = $this->addLine(10, isCore: true);
+        $this->execute($coreB, ExecutionSide::BUY, 10, 60, '2026-12-08');
+        $this->entityManager->flush();
+
+        $beforeSale = $this->valuateAt(50, '2026-12-04');
+
+        self::assertSame([60, 40], [$beforeSale->quantity, $beforeSale->coreQuantity]);
+        self::assertEqualsWithDelta(2600 / 60, $beforeSale->pru, 1e-6);
+        self::assertEqualsWithDelta(10000 - 1600 - 1000, $beforeSale->cash, 1e-6);
+        self::assertEqualsWithDelta(3000, $beforeSale->exposureValue, 1e-6);
+        self::assertEqualsWithDelta(2000, $beforeSale->coreValue, 1e-6);
+        self::assertEqualsWithDelta(10400, $beforeSale->equity, 1e-6);
+        self::assertEqualsWithDelta(3000 / 10400 * 100, $beforeSale->exposurePercent, 1e-4);
+        self::assertEqualsWithDelta(0.0, $beforeSale->realizedPnl, 1e-6);
+
+        // Le jour de la vente, l'opération du jour compte : les opérations déjà saisies sont avant la nouvelle
+        $afterSale = $this->valuateAt(50, '2026-12-05');
+
+        self::assertSame([50, 30], [$afterSale->quantity, $afterSale->coreQuantity]);
+        self::assertEqualsWithDelta(2600 / 60, $afterSale->pru, 1e-6);
+        self::assertEqualsWithDelta(10000 - 1600 - 1000 + 500, $afterSale->cash, 1e-6);
+        self::assertEqualsWithDelta(10 * (50 - 2600 / 60), $afterSale->realizedPnl, 1e-6);
+
+        // L'état actuel du plan est celui de la fin : 60 parts, dont 40 de CORE
+        $current = $this->valuate(50);
+        self::assertSame([60, 40], [$current->quantity, $current->coreQuantity]);
+        self::assertNotEquals($beforeSale->cash, $current->cash);
+    }
+
+    public function testValuateAtUnePhaseDifferenteDeLEtatActuel(): void
+    {
+        // 20 parts à 40 € le 1er, puis 200 parts à 40 € le 10 : 8 % d'exposition au 5, 88 % ensuite
+        $first = $this->addLine(20);
+        $this->execute($first, ExecutionSide::BUY, 20, 40, '2026-12-01');
+        $second = $this->addLine(200);
+        $this->execute($second, ExecutionSide::BUY, 200, 40, '2026-12-10');
+        $this->entityManager->flush();
+
+        $atDate = $this->valuateAt(40, '2026-12-05');
+        $current = $this->planValuator->valuate($this->plan, 40, new \DateTimeImmutable('2026-12-11'));
+
+        self::assertSame(Phase::ONE, $atDate->phase);
+        self::assertEqualsWithDelta(800 / 10000 * 100, $atDate->exposurePercent, 1e-4);
+        self::assertSame(Phase::FOUR, $current->phase);
+    }
+
+    public function testValuateAtCompteUnReliquatDontLaLigneDOrigineEstAchetee(): void
+    {
+        $origin = $this->addLine(0, status: LineStatus::CLOSED);
+        $this->execute($origin, ExecutionSide::BUY, 40, 40, '2026-12-01');
+        $this->execute($origin, ExecutionSide::SELL, 30, 48, '2026-12-03');
+        $remainder = $this->addLine(10, isCore: true)->setParentLine($origin)->setInitialQuantity(10);
+        $this->entityManager->flush();
+
+        self::assertSame(0, $this->valuateAt(50, '2026-11-30')->quantity);
+        self::assertSame([10, 10], [$this->valuateAt(50, '2026-12-03')->quantity, $this->valuateAt(50, '2026-12-03')->coreQuantity]);
+        self::assertSame(10, $remainder->getQuantity());
+    }
+
     public function testLaValeurEstLeCapitalPlusLesPlusValues(): void
     {
         $line = $this->addLine(17);
@@ -233,6 +317,13 @@ final class PlanValuatorTest extends KernelTestCase
         $this->entityManager->flush();
 
         return $this->planValuator->valuate($plan ?? $this->plan, $price, new \DateTimeImmutable('2026-12-04'));
+    }
+
+    private function valuateAt(float $price, string $date): PlanValuation
+    {
+        $this->entityManager->flush();
+
+        return $this->planValuator->valuateAt($this->plan, $price, new \DateTimeImmutable($date));
     }
 
     private function addPlan(string $symbol): TradingPlan

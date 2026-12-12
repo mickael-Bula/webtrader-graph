@@ -1,0 +1,37 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Performance - WebTrader{% endblock %}
+
+{% block body %}
+    {{ include('layout/_header.html.twig') }}
+
+    <main class="w-full max-w-7xl mx-auto p-4 py-6 space-y-5 text-sm leading-relaxed">
+        <div>
+            <h1 class="text-2xl font-bold text-white mb-1">Performance</h1>
+            <p class="text-tv-muted">
+                Chaque vente est comparée à l'achat de sa propre ligne, et non au PRU. Les gains sont nets de frais ; la
+                performance par part ne dépend ni de la quantité ni de la phase.
+            </p>
+        </div>
+
+        {% for message in app.flashes('performance_success') %}
+            {# Le message disparaît seul après 5 s #}
+            <div data-controller="flash" data-flash-auto-hide-value="5000" class="flex items-center gap-3 rounded-lg px-4 py-2 text-xs transition-opacity duration-200 text-tv-green bg-tv-green/10">
+                <p class="performance-flash-success flex-1">{{ message }}</p>
+                <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+            </div>
+        {% endfor %}
+
+        {% if performance.report.sales is empty %}
+            <p id="no-sales" class="bg-tv-panel border border-tv-border rounded-xl p-4 text-tv-muted">
+                Aucune vente pour l'instant : les statistiques apparaîtront ici dès la première.
+            </p>
+            {{ include('performance/_held_lots.html.twig') }}
+        {% else %}
+            {{ include('performance/_summary.html.twig') }}
+            {{ include('performance/_groups.html.twig') }}
+            {{ include('performance/_sales.html.twig') }}
+            {{ include('performance/_held_lots.html.twig') }}
+        {% endif %}
+    </main>
+{% endblock %}

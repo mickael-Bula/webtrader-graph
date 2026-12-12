@@ -1,0 +1,36 @@
+{% import 'home/_money.html.twig' as money %}
+{% set overall = performance.report.overall %}
+
+<section aria-label="Synthèse">
+    <dl id="performance-summary" class="grid grid-cols-2 lg:grid-cols-5 gap-3 tabular-nums">
+        <div class="bg-tv-panel border border-tv-border rounded-xl p-4">
+            <dt class="text-xs text-tv-muted">Gain des ventes</dt>
+            <dd id="total-gain" class="text-xl font-bold {{ overall.roundingGap ? 'text-white' : money.trend(overall.totalGain) }}">{{ money.signed(overall.totalGain) }}</dd>
+            <dd class="text-xs text-tv-muted">dont {{ money.amount(overall.totalFees) }} de frais déduits</dd>
+        </div>
+        <div class="bg-tv-panel border border-tv-border rounded-xl p-4">
+            <dt class="text-xs text-tv-muted">Ventes gagnantes</dt>
+            <dd id="winning-rate" class="text-xl font-bold text-white">{{ overall.winningPercent|number_format(0, ',', ' ') }} %</dd>
+            <dd class="text-xs text-tv-muted">{{ overall.winningCount }} sur {{ overall.count }}</dd>
+        </div>
+        <div class="bg-tv-panel border border-tv-border rounded-xl p-4">
+            <dt class="text-xs text-tv-muted">Performance par part</dt>
+            <dd id="average-performance" class="text-xl font-bold {{ money.trend(overall.averagePricePerformance) }}">{{ money.signed(overall.averagePricePerformance, '%') }}</dd>
+            <dd class="text-xs text-tv-muted">moyenne des {{ overall.quantity }} parts vendues</dd>
+        </div>
+        <div class="bg-tv-panel border border-tv-border rounded-xl p-4">
+            <dt class="text-xs text-tv-muted">Durée moyenne</dt>
+            <dd id="average-days" class="text-xl font-bold text-white">{{ overall.averageHoldingDays|number_format(0, ',', ' ') }} j</dd>
+            <dd class="text-xs text-tv-muted">entre l'achat et la vente</dd>
+        </div>
+        <div class="bg-tv-panel border border-tv-border rounded-xl p-4">
+            <dt class="text-xs text-tv-muted">Parts gratuites</dt>
+            <dd id="free-shares" class="text-xl font-bold text-white">{{ overall.freeShares }}</dd>
+            <dd class="text-xs text-tv-muted">laissées par les ventes de phase 2</dd>
+        </div>
+    </dl>
+    <p id="fiscal-gain" class="mt-2 text-xs text-tv-muted">
+        Plus-value fiscale, calculée au PRU : <span class="tabular-nums {{ money.trend(performance.valuation.realizedPnl) }}">{{ money.signed(performance.valuation.realizedPnl) }}</span>.
+        Elle ne rejoint le gain des ventes qu'une fois toutes les parts vendues.
+    </p>
+</section>

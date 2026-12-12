@@ -15,6 +15,7 @@ final readonly class BrokerOrder
     public function __construct(
         public Line $line,
         public BrokerOrderState $state,
+        public bool $withdrawable = false,
     ) {
     }
 }

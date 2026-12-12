@@ -1,0 +1,120 @@
+{% extends 'base.html.twig' %}
+{% import 'home/_money.html.twig' as money %}
+
+{% block title %}Espèces - WebTrader{% endblock %}
+
+{% block body %}
+    {{ include('layout/_header.html.twig') }}
+
+    {# Deux colonnes sur grand écran, à la hauteur de la fenêtre : seul l'historique défile s'il s'allonge #}
+    <main class="w-full max-w-6xl mx-auto p-4 text-sm leading-relaxed grid gap-5 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:h-[calc(100dvh-3rem)]">
+        <div class="flex flex-col gap-4 lg:overflow-y-auto">
+            <div>
+                <h1 class="text-2xl font-bold text-white mb-1">Apports et retraits</h1>
+                <p class="text-tv-muted">
+                    Un apport augmente la base du plan, donc baisse l'exposition en pourcentage ; la taille des lignes ne
+                    change pas. Un retrait ne peut pas dépasser le disponible.
+                </p>
+                <p id="cash-summary" class="mt-1 text-tv-muted">
+                    Capital initial : <span class="text-white tabular-nums whitespace-nowrap">{{ money.amount(portfolio.initialCapital) }}</span>
+                    · Espèces : <span class="text-white tabular-nums whitespace-nowrap">{{ money.amount(cash) }}</span>
+                    · Disponible : <span class="text-white tabular-nums whitespace-nowrap">{{ money.amount(available) }}</span>
+                </p>
+            </div>
+
+            {% set close = '<button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>' %}
+            {% for type, messages in {success: app.flashes('cash_success'), error: app.flashes('cash_error')} %}
+                {% for message in messages %}
+                    {# Les réussites disparaissent seules après 5 s ; une erreur reste jusqu'à ce qu'on la ferme #}
+                    <div data-controller="flash" data-flash-auto-hide-value="{{ type == 'success' ? 5000 : 0 }}" class="flex items-center gap-3 rounded-lg px-4 py-2 text-xs transition-opacity duration-200 {{ type == 'success' ? 'text-tv-green bg-tv-green/10' : 'text-tv-red bg-tv-red/10' }}">
+                        <p class="cash-flash-{{ type }} flex-1">{{ message }}</p>
+                        {{ close|raw }}
+                    </div>
+                {% endfor %}
+            {% endfor %}
+
+            {{ form_start(form, {attr: {class: 'space-y-3 bg-tv-panel border border-tv-border rounded-xl p-4', novalidate: 'novalidate'}}) }}
+                {{ form_errors(form) }}
+                {# Apport et retrait côte à côte #}
+                {{ form_row(form.type, {attr: {class: 'flex gap-6'}}) }}
+                <div class="grid grid-cols-2 gap-3">
+                    {{ form_row(form.amount) }}
+                    {{ form_row(form.valueDate) }}
+                </div>
+                {{ form_rest(form) }}
+
+                <div class="flex gap-3 pt-1">
+                    <a href="{{ path('app_home') }}" class="flex-1 text-center border border-tv-border hover:bg-tv-hover rounded-lg px-3 py-2 font-semibold text-tv-text transition-colors">
+                        Retour au dashboard
+                    </a>
+                    <button type="submit" class="flex-1 bg-tv-blue hover:bg-tv-blue/80 rounded-lg px-3 py-2 font-semibold text-white transition-colors">
+                        Enregistrer
+                    </button>
+                </div>
+            {{ form_end(form) }}
+
+            {# Correction d'une erreur de départ : ni apport ni retrait, le capital initial est modifié #}
+            <section id="capital-correction" class="bg-tv-panel border border-tv-border rounded-xl p-4">
+                <h2 class="text-base font-semibold text-white mb-1">Corriger le capital initial</h2>
+                <p class="mb-3 text-xs text-tv-muted">
+                    Recale les espèces sur le solde du courtier, par exemple après avoir saisi des titres achetés avant la
+                    stratégie. Le capital initial est corrigé de l'écart, sans créer d'apport ni de retrait.
+                </p>
+                <form method="post" action="{{ path('app_cash_capital') }}" class="flex items-start gap-3" data-turbo-confirm="Corriger le capital initial pour que les espèces égalent ce solde ?" data-confirm-label="Corriger">
+                    <input type="hidden" name="_token" value="{{ csrf_token('cash-capital') }}">
+                    <label class="flex-1 text-tv-text">
+                        <span class="sr-only">Solde espèces chez le courtier (€)</span>
+                        <input type="number" name="brokerCash" step="0.01" min="0" required placeholder="Solde espèces chez le courtier (€)" class="w-full bg-tv-bg border border-tv-border rounded-lg px-3 py-2 text-white tabular-nums focus:border-tv-blue focus:outline-none">
+                        <span class="block mt-1 text-xs text-tv-muted">Le solde total, sans déduire les ordres en attente.</span>
+                    </label>
+                    <button type="submit" class="bg-tv-blue hover:bg-tv-blue/80 rounded-lg px-4 py-2 font-semibold text-white transition-colors">Corriger</button>
+                </form>
+            </section>
+        </div>
+
+        <section class="flex flex-col min-h-0 bg-tv-panel border border-tv-border rounded-xl p-4">
+            <h2 class="text-base font-semibold text-white mb-2">Historique</h2>
+            <div class="flex-1 min-h-0 overflow-y-auto">
+            <table id="cash-movements" class="w-full text-left border-collapse text-xs tabular-nums">
+                <thead class="sticky top-0 bg-tv-panel">
+                    <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border">
+                        <th class="py-2 pr-3 font-medium">Date</th>
+                        <th class="py-2 px-3 font-medium">Mouvement</th>
+                        <th class="py-2 px-3 font-medium text-right">Montant</th>
+                        <th class="py-2 px-3 font-medium">Commentaire</th>
+                        <th class="py-2 pl-3 font-medium text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-tv-border/60">
+                    {% for movement in movements %}
+                        {% set isDeposit = movement.type.value == 'deposit' %}
+                        <tr class="cash-movement">
+                            <td class="py-2 pr-3 text-tv-text">{{ movement.valueDate|date('d/m/Y') }}</td>
+                            <td class="py-2 px-3 text-tv-text">{{ isDeposit ? 'Apport' : 'Retrait' }}</td>
+                            <td class="py-2 px-3 text-right font-semibold {{ isDeposit ? 'text-tv-green' : 'text-tv-red' }}">{{ money.signed(isDeposit ? movement.amount : -movement.amount) }}</td>
+                            <td class="py-2 px-3 text-tv-muted">{{ movement.comment }}</td>
+                            <td class="py-2 pl-3 text-right">
+                                <form method="post" action="{{ path('app_cash_delete', {id: movement.id}) }}" class="cash-delete inline" data-turbo-confirm="Supprimer {{ isDeposit ? 'l\'apport' : 'le retrait' }} de {{ money.amount(movement.amount) }} du {{ movement.valueDate|date('d/m/Y') }} ?" data-confirm-label="Supprimer">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('cash-delete-' ~ movement.id) }}">
+                                    <button type="submit" class="text-tv-muted hover:text-tv-red hover:underline">Supprimer</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="5" class="py-6 text-center text-tv-muted">Aucun apport ni retrait</td></tr>
+                    {% endfor %}
+                </tbody>
+                {% if movements is not empty %}
+                    <tfoot class="sticky bottom-0 bg-tv-panel border-t border-tv-border">
+                        <tr id="cash-total">
+                            <td colspan="2" class="py-2 pr-3 font-bold text-white">Total</td>
+                            <td class="py-2 px-3 text-right font-semibold {{ money.trend(netTotal) }}">{{ money.signed(netTotal) }}</td>
+                            <td colspan="2"></td>
+                        </tr>
+                    </tfoot>
+                {% endif %}
+            </table>
+            </div>
+        </section>
+    </main>
+{% endblock %}

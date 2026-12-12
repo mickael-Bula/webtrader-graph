@@ -1,0 +1,55 @@
+{% import 'home/_money.html.twig' as money %}
+
+<section class="bg-tv-panel border border-tv-border rounded-xl p-4">
+    <h2 class="text-base font-semibold text-white">Lots détenus</h2>
+    <p class="mb-2 text-xs text-tv-muted">
+        Au cours du {{ performance.quoteDate|date('d/m/Y') }}, avant frais de vente. Des parts gratuites n'ont pas de coût :
+        toute leur valeur est un gain.
+    </p>
+    <div class="overflow-x-auto">
+        <table id="held-lots" class="w-full text-left border-collapse text-xs tabular-nums whitespace-nowrap">
+            <thead>
+                <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border">
+                    <th class="py-2 pr-3 font-medium">Achat</th>
+                    <th class="py-2 px-3 font-medium">Catégorie</th>
+                    <th class="py-2 px-3 font-medium text-right">Durée</th>
+                    <th class="py-2 px-3 font-medium text-right">Qté</th>
+                    <th class="py-2 px-3 font-medium text-right">Prix d'achat</th>
+                    <th class="py-2 px-3 font-medium text-right">Cours</th>
+                    <th class="py-2 px-3 font-medium text-right">Valeur</th>
+                    <th class="py-2 px-3 font-medium text-right">Perf. par part</th>
+                    <th class="py-2 pl-3 font-medium text-right">Gain latent</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-tv-border/60">
+                {% for lot in performance.heldLots %}
+                    <tr class="held-lot hover:bg-tv-hover/60 transition-colors">
+                        <td class="py-2 pr-3 text-white">{{ lot.buyDate|date('d/m/Y') }}</td>
+                        <td class="py-2 px-3 text-tv-text">{{ lot.category.label }}</td>
+                        <td class="py-2 px-3 text-right text-tv-text">{{ lot.holdingDays }} j</td>
+                        <td class="py-2 px-3 text-right text-tv-text">{{ lot.quantity }}</td>
+                        <td class="py-2 px-3 text-right text-tv-muted">{{ money.amount(lot.buyPrice) }}</td>
+                        <td class="py-2 px-3 text-right text-white">{{ money.amount(lot.close) }}</td>
+                        <td class="py-2 px-3 text-right text-white">{{ money.amount(lot.value) }}</td>
+                        <td class="py-2 px-3 text-right font-semibold {{ money.trend(lot.pricePerformance) }}">{{ money.signed(lot.pricePerformance, '%') }}</td>
+                        <td class="py-2 pl-3 text-right font-semibold {{ money.trend(lot.unrealizedGain) }}">{{ money.signed(lot.unrealizedGain) }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="9" class="py-6 text-center text-tv-muted">Aucune part détenue</td></tr>
+                {% endfor %}
+            </tbody>
+            {% if performance.heldLots is not empty %}
+                <tfoot class="border-t border-tv-border">
+                    <tr id="held-total">
+                        <td colspan="3" class="py-2 pr-3 font-bold text-white">Total</td>
+                        <td class="py-2 px-3 text-right text-tv-text">{{ performance.heldQuantity }}</td>
+                        <td colspan="2"></td>
+                        <td class="py-2 px-3 text-right font-semibold text-white">{{ money.amount(performance.heldValue) }}</td>
+                        <td></td>
+                        <td class="py-2 pl-3 text-right font-semibold {{ money.trend(performance.unrealizedGain) }}">{{ money.signed(performance.unrealizedGain) }}</td>
+                    </tr>
+                </tfoot>
+            {% endif %}
+        </table>
+    </div>
+</section>

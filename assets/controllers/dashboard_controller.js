@@ -95,36 +95,7 @@ function bindUIEvents(signal) {
         fitChart();
     });
 
-    // 5. Onglets du panneau inférieur (Positions / Ordres / Journal)
-    document.querySelectorAll('.bottom-tab-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            const targetTab = e.currentTarget.getAttribute('data-tab');
-
-            // Seules les classes d'état changent : les autres (dont whitespace-nowrap) restent celles du template
-            document.querySelectorAll('.bottom-tab-btn').forEach(b => {
-                const isActive = b === e.currentTarget;
-                b.classList.toggle('text-white', isActive);
-                b.classList.toggle('border-tv-blue', isActive);
-                b.classList.toggle('text-tv-muted', !isActive);
-                b.classList.toggle('hover:text-white', !isActive);
-                b.classList.toggle('border-transparent', !isActive);
-            });
-
-            document.querySelectorAll('.bottom-tab-content').forEach(c => c.classList.add('hidden'));
-            document.getElementById(`tab-${targetTab}`).classList.remove('hidden');
-        });
-    });
-
-    // 6. Détail des lignes CORE, replié par défaut
-    const coreToggle = document.getElementById('core-toggle');
-    coreToggle?.addEventListener('click', () => {
-        const isExpanded = coreToggle.getAttribute('aria-expanded') === 'true';
-        coreToggle.setAttribute('aria-expanded', String(!isExpanded));
-        coreToggle.querySelector('.core-toggle-icon').classList.toggle('rotate-90', !isExpanded);
-        document.getElementById('core-details').classList.toggle('hidden', isExpanded);
-    });
-
-    // 7. Écouteurs du simulateur de position (Entrée, SL, TP)
+    // 5. Écouteurs du simulateur de position (Entrée, SL, TP)
     ['sim-entry', 'sim-sl', 'sim-tp'].forEach(id => {
         document.getElementById(id).addEventListener('input', calculateRiskReward);
     });
@@ -135,15 +106,79 @@ function bindUIEvents(signal) {
  * Démarre le dashboard à l'affichage de la page et le nettoie quand Turbo la quitte
  */
 export default class extends Controller {
-    static values = { quotesUrl: String, levels: Object };
+    static values = { quotesUrl: String };
+    static targets = ['levels'];
 
     connect() {
         this.abortController = new AbortController();
+        this.chartReady = false;
 
         resetState();
-        state.levels = this.levelsValue;
+        state.levels = this.hasLevelsTarget ? JSON.parse(this.levelsTarget.dataset.levels) : {};
         initChart();
+        this.trackPanelSubmissions(this.abortController.signal);
         this.start(this.abortController.signal);
+    }
+
+    /**
+     * Garde le panneau du bas estompé de l'envoi d'un de ses formulaires jusqu'à son remplacement.
+     * Turbo retire aria-busy dès la réponse reçue, avant de remplacer le panneau : pendant cet intervalle,
+     * l'ancien panneau serait de nouveau cliquable, avec son formulaire encore ouvert.
+     */
+    trackPanelSubmissions(signal) {
+        const panel = this.element.querySelector('turbo-frame#bottom-panel');
+        if (!panel) return;
+
+        const release = () => panel.classList.remove('is-submitting');
+        panel.addEventListener('turbo:submit-start', () => panel.classList.add('is-submitting'), { signal });
+        panel.addEventListener('turbo:frame-render', release, { signal });
+        // Sans remplacement du panneau (erreur réseau ou serveur, réponse sans le cadre), il ne doit pas rester bloqué
+        panel.addEventListener('turbo:submit-end', (event) => { if (!event.detail.success) release(); }, { signal });
+        // Réponse sans le panneau (page de connexion après une session expirée, page d'erreur) : l'afficher en entier
+        // plutôt que le texte « Content missing » de Turbo à la place du panneau
+        panel.addEventListener('turbo:frame-missing', (event) => {
+            release();
+            event.preventDefault();
+            event.detail.visit(event.detail.response);
+        }, { signal });
+        panel.addEventListener('turbo:fetch-request-error', release, { signal });
+    }
+
+    /**
+     * Le panneau du bas a été remplacé (Turbo Frame) : les niveaux de la stratégie ont pu changer
+     */
+    levelsTargetConnected(element) {
+        state.levels = JSON.parse(element.dataset.levels);
+        if (this.chartReady) renderActiveChart(false);
+    }
+
+    /**
+     * Affiche un onglet du panneau du bas. Une action Stimulus reste active quand Turbo remplace le panneau.
+     */
+    showTab({ params: { tab }, currentTarget }) {
+        // Seules les classes d'état changent : les autres (dont whitespace-nowrap) restent celles du template
+        this.element.querySelectorAll('.bottom-tab-btn').forEach((button) => {
+            const isActive = button === currentTarget;
+            button.classList.toggle('text-white', isActive);
+            button.classList.toggle('border-tv-blue', isActive);
+            button.classList.toggle('text-tv-muted', !isActive);
+            button.classList.toggle('hover:text-white', !isActive);
+            button.classList.toggle('border-transparent', !isActive);
+        });
+
+        this.element.querySelectorAll('.bottom-tab-content').forEach((content) => {
+            content.classList.toggle('hidden', content.id !== `tab-${tab}`);
+        });
+    }
+
+    /**
+     * Déplie ou replie le détail des lignes CORE
+     */
+    toggleCore({ currentTarget }) {
+        const isExpanded = currentTarget.getAttribute('aria-expanded') === 'true';
+        currentTarget.setAttribute('aria-expanded', String(!isExpanded));
+        currentTarget.querySelector('.core-toggle-icon').classList.toggle('rotate-90', !isExpanded);
+        this.element.querySelector('#core-details').classList.toggle('hidden', isExpanded);
     }
 
     /**
@@ -164,6 +199,7 @@ export default class extends Controller {
         renderWatchlist(selectAsset);
         renderActiveChart(true);
         bindUIEvents(signal);
+        this.chartReady = true;
     }
 
     disconnect() {

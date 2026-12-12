@@ -96,34 +96,34 @@ final class DailyStrategyEngineTest extends EngineTestCase
 
         self::assertSame([
             // Les seuils suivent la hausse jusqu'à 8 200 : 7 708, 7 544 et 7 380
-            '09/12 Achat de 37 LVC.PA à 20,33 €',
-            '10/12 Achat de 39 LVC.PA à 19,40 €',
-            '14/12 Achat de 41 LVC.PA à 18,48 €',
+            '09/12 Achat de 37 LVC.PA à 20,33 €, frais 1,90 €',
+            '10/12 Achat de 39 LVC.PA à 19,40 €, frais 1,90 €',
+            '14/12 Achat de 41 LVC.PA à 18,48 €, frais 1,90 €',
             // Deuxième cycle : 6 % sous 7 708. Le CORE dépasse 25 %, ce sont des lignes de trading
-            '14/12 Achat de 42 LVC.PA à 17,93 €',
+            '14/12 Achat de 42 LVC.PA à 17,93 €, frais 1,90 €',
             // Le premier cycle n'a plus que du CORE
             '14/12 Cycle clôturé (plus haut de 8 200,00)',
-            '15/12 Achat de 44 LVC.PA à 17,12 €',
-            '16/12 Achat de 46 LVC.PA à 16,30 €',
-            '17/12 Achat de 47 LVC.PA à 15,82 €',
-            '18/12 Achat de 50 LVC.PA à 15,11 €',
-            '21/12 Achat de 52 LVC.PA à 14,39 €',
+            '15/12 Achat de 44 LVC.PA à 17,12 €, frais 1,90 €',
+            '16/12 Achat de 46 LVC.PA à 16,30 €, frais 1,90 €',
+            '17/12 Achat de 47 LVC.PA à 15,82 €, frais 1,90 €',
+            '18/12 Achat de 50 LVC.PA à 15,11 €, frais 1,90 €',
+            '21/12 Achat de 52 LVC.PA à 14,39 €, frais 1,90 €',
             // Rebond, avec 90 % d'exposition : il faut vendre 68 parts pour repasser sous 75 %
-            '24/12 Vente de 52 LVC.PA à 17,27 € (phase 4)',
-            '24/12 Vente de 16 LVC.PA du CORE à 17,27 € (phase 4)',
+            '24/12 Vente de 52 LVC.PA à 17,27 € (phase 4), frais 1,90 €',
+            '24/12 Vente de 17 LVC.PA du CORE à 17,27 € (phase 4), frais 0,99 €',
             // 76 % d'exposition : la ligne suffit
-            '28/12 Vente de 50 LVC.PA à 18,13 € (phase 4)',
-            '29/12 Vente de 47 LVC.PA à 18,98 € (phase 3)',
-            '29/12 Vente de 46 LVC.PA à 19,56 € (phase 3)',
+            '28/12 Vente de 50 LVC.PA à 18,13 € (phase 4), frais 1,90 €',
+            '29/12 Vente de 47 LVC.PA à 18,98 € (phase 3), frais 1,90 €',
+            '29/12 Vente de 46 LVC.PA à 19,56 € (phase 3), frais 1,90 €',
             '29/12 Cycle clôturé (plus haut de 7 245,52)',
             // Capital engagé : 44 x 17,12 € = 36,7 parts à 20,54 €
-            '30/12 Vente de 37 LVC.PA à 20,54 € (phase 2)',
+            '30/12 Vente de 37 LVC.PA à 20,54 € (phase 2), frais 1,90 €',
             '30/12 7 LVC.PA conservées dans le CORE',
-            '31/12 Vente de 35 LVC.PA à 21,52 € (phase 2)',
+            '31/12 Vente de 35 LVC.PA à 21,52 € (phase 2), frais 1,90 €',
             '31/12 7 LVC.PA conservées dans le CORE',
             '31/12 Cycle clôturé (plus haut de 7 708,00)',
             // Les seuils ont suivi la hausse jusqu'à 8 650 : 8 131
-            '07/01 Achat de 34 LVC.PA à 22,26 €',
+            '07/01 Achat de 34 LVC.PA à 22,26 €, frais 1,90 €',
         ], $this->journal());
 
         self::assertSame(self::LAST_DAY, $this->plan->getLastProcessedDate()?->format('Y-m-d'));
@@ -184,16 +184,16 @@ final class DailyStrategyEngineTest extends EngineTestCase
         // Chaque valeur est celle du jour, même si toutes les séances sont traitées ensemble
         self::assertSame('7500.00', $snapshots[0]->getTotalEquity());
         self::assertSame('0.00', $snapshots[0]->getExposurePercent());
-        self::assertSame('8657.93', $snapshots[21]->getTotalEquity());
-        self::assertSame('572.05', $snapshots[21]->getRealizedPnlCumulative());
-        self::assertSame('585.88', $snapshots[21]->getUnrealizedPnl());
+        self::assertSame('8621.67', $snapshots[21]->getTotalEquity());
+        self::assertSame('547.72', $snapshots[21]->getRealizedPnlCumulative());
+        self::assertSame('573.95', $snapshots[21]->getUnrealizedPnl());
 
         $planSnapshots = $this->entityManager->getRepository(TradingPlanSnapshot::class)->findBy([], ['snapshotDate' => 'ASC']);
         self::assertCount(22, $planSnapshots);
         self::assertSame(Phase::ONE, $planSnapshots[0]->getPhase());
         self::assertSame(Phase::FOUR, $planSnapshots[10]->getPhase());
         self::assertSame(Phase::TWO, $planSnapshots[21]->getPhase());
-        self::assertSame('38.10', $planSnapshots[21]->getExposurePercent());
+        self::assertSame('38.01', $planSnapshots[21]->getExposurePercent());
     }
 
     public function testRelancerLeMoteurNeChangeRien(): void

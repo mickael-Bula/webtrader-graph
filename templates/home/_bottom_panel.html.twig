@@ -3,15 +3,22 @@
 {% set activeTab = {ordres: 'orders', journal: 'journal'}[app.request.query.get('onglet')] ?? 'positions' %}
 {% macro tab_class(isActive) %}bottom-tab-btn whitespace-nowrap px-3 py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 {{ isActive ? 'text-white border-tv-blue' : 'text-tv-muted hover:text-white border-transparent' }}{% endmacro %}
 <!-- ==================== 4. PANNEAU INFÉRIEUR COMPACT (POSITIONS, ORDRES & JOURNAL) ==================== -->
+{# Les formulaires du panneau ne remplacent que lui : le graphique n'est pas rechargé #}
+<turbo-frame id="bottom-panel" class="contents">
 <section class="bg-tv-panel border-t border-tv-border flex flex-col h-60 shrink-0">
-    <!-- Barre d'onglets -->
-    <div class="flex items-center justify-between px-4 border-b border-tv-border bg-tv-bg/40">
+    {% if dashboard %}
+        {# Niveaux de la stratégie, redessinés sur le graphique à chaque mise à jour du panneau #}
+        <div hidden data-dashboard-target="levels" data-levels="{{ dashboard.chartLevels|json_encode }}"></div>
+    {% endif %}
+    <!-- Barre d'onglets : c'est sa largeur, et non celle de la fenêtre, qui décide de ce que montre le résumé -->
+    <div class="[container-type:inline-size] border-b border-tv-border bg-tv-bg/40">
+    <div class="flex items-center justify-between px-4">
         <div class="flex items-center gap-1">
-            <button data-tab="positions" class="{{ _self.tab_class(activeTab == 'positions') }}">
+            <button type="button" data-tab="positions" data-action="dashboard#showTab" data-dashboard-tab-param="positions" class="{{ _self.tab_class(activeTab == 'positions') }}">
                 <span>Positions en cours</span>
                 <span id="positions-count-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums">{{ dashboard ? dashboard.heldLineCount : 0 }}</span>
             </button>
-            <button data-tab="orders" class="{{ _self.tab_class(activeTab == 'orders') }}">
+            <button type="button" data-tab="orders" data-action="dashboard#showTab" data-dashboard-tab-param="orders" class="{{ _self.tab_class(activeTab == 'orders') }}">
                 <span>Ordres en attente</span>
                 {% set brokerActions = dashboard ? dashboard.brokerActionCount : 0 %}
                 {% if brokerActions > 0 %}
@@ -20,7 +27,7 @@
                     <span id="orders-count-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums" title="Aucune action à faire chez le courtier">{{ dashboard ? dashboard.pendingOrders|length : 0 }}</span>
                 {% endif %}
             </button>
-            <button data-tab="journal" class="{{ _self.tab_class(activeTab == 'journal') }}">
+            <button type="button" data-tab="journal" data-action="dashboard#showTab" data-dashboard-tab-param="journal" class="{{ _self.tab_class(activeTab == 'journal') }}">
                 <span>Journal</span>
                 {% set lastEntry = dashboard ? dashboard.journal|first : null %}
                 <span id="journal-badge" class="bg-tv-hover text-tv-text px-1.5 py-0.5 rounded-full text-[10px] tabular-nums" title="Dernière séance journalisée">{{ lastEntry ? lastEntry.marketDate|date('d/m') : '—' }}</span>
@@ -30,23 +37,26 @@
         {% if dashboard %}
             {% set valuation = dashboard.valuation %}
             <!-- Résumé du portefeuille à la dernière clôture -->
-            <div id="portfolio-summary" class="hidden sm:flex items-center gap-4 text-xs whitespace-nowrap">
-                {# Faute de place, le compte et les titres ne s'affichent qu'à partir de 1 480 px #}
+            <div id="portfolio-summary" class="flex items-center gap-4 text-xs whitespace-nowrap">
+                {# Faute de place, les titres disparaissent d'abord, puis le compte et la plus-value latente, visibles ailleurs sur la page #}
                 {% set orderCount = dashboard.pendingOrders|length %}
-                <span class="hidden min-[1480px]:inline text-tv-muted">Compte au {{ dashboard.marketDay.date|date('d/m/Y') }} : <strong class="text-white tabular-nums">{{ money.amount(valuation.equity) }}</strong></span>
-                <span class="hidden min-[1480px]:inline text-tv-muted">Titres : <strong class="text-white tabular-nums">{{ money.amount(dashboard.securitiesValue) }}</strong></span>
-                <span id="available-cash" class="text-tv-muted cursor-help" title="Espèces : {{ money.amount(valuation.cash) }}{% if orderCount > 0 %}, dont {{ money.amount(dashboard.pendingOrdersAmount) }} bloqués par {{ orderCount }} ordre{{ orderCount > 1 ? 's' }} en attente{% endif %}">
+                {% set cancelCount = dashboard.ordersToCancel|length %}
+                <span class="hidden [@container(min-width:1120px)]:inline text-tv-muted">Compte au {{ dashboard.marketDay.date|date('d/m/Y') }} : <strong class="text-white tabular-nums">{{ money.amount(valuation.equity) }}</strong></span>
+                <span class="hidden [@container(min-width:1260px)]:inline text-tv-muted">Titres : <strong class="text-white tabular-nums">{{ money.amount(dashboard.securitiesValue) }}</strong></span>
+                <span id="available-cash" class="hidden [@container(min-width:720px)]:inline text-tv-muted cursor-help" title="Espèces : {{ money.amount(valuation.cash) }}{% if orderCount + cancelCount > 0 %}, dont {{ money.amount(dashboard.blockedAmount) }} bloqués par {% if orderCount > 0 %}{{ orderCount }} ordre{{ orderCount > 1 ? 's' }} en attente{% endif %}{% if orderCount > 0 and cancelCount > 0 %} et {% endif %}{% if cancelCount > 0 %}{{ cancelCount }} ordre{{ cancelCount > 1 ? 's' }} à annuler chez le courtier{% endif %}, frais estimés compris{% endif %}">
                     {#- Le soulignement pointillé signale l'infobulle qui détaille le disponible -#}
                     <span class="underline decoration-dotted decoration-tv-muted underline-offset-4">Disponible</span> : <strong class="text-white tabular-nums">{{ money.amount(dashboard.availableCash) }}</strong>
                 </span>
-                <span class="text-tv-muted">+/- latente : <strong class="{{ money.trend(valuation.unrealizedPnl) }} tabular-nums">{{ money.signed(valuation.unrealizedPnl) }}</strong></span>
+                <a id="cash-link" href="{{ path('app_cash') }}" data-turbo-frame="_top" class="hidden [@container(min-width:560px)]:inline text-tv-blue hover:text-white transition-colors">Apport / retrait</a>
+                <span class="hidden [@container(min-width:880px)]:inline text-tv-muted">+/- latente : <strong class="{{ money.trend(valuation.unrealizedPnl) }} tabular-nums">{{ money.signed(valuation.unrealizedPnl) }}</strong></span>
             </div>
         {% endif %}
+    </div>
     </div>
 
     {% if dashboard is null %}
         <div id="tab-positions" class="bottom-tab-content {{ activeTab == 'positions' ? '' : 'hidden' }} flex-1 flex items-center justify-center p-4 text-xs text-tv-muted">
-            <p>Aucun portefeuille : <a href="{{ path('app_settings') }}" class="text-tv-blue hover:underline">configurez-le</a> pour appliquer la stratégie.</p>
+            <p>Aucun portefeuille : <a href="{{ path('app_settings') }}" data-turbo-frame="_top" class="text-tv-blue hover:underline">configurez-le</a> pour appliquer la stratégie.</p>
         </div>
         <div id="tab-orders" class="bottom-tab-content hidden"></div>
         <div id="tab-journal" class="bottom-tab-content hidden"></div>
@@ -56,3 +66,4 @@
         {{ include('home/_journal.html.twig') }}
     {% endif %}
 </section>
+</turbo-frame>

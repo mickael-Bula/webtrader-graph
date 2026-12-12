@@ -29,3 +29,15 @@ body {
 ::-webkit-scrollbar-thumb:hover {
     background: #363A45;
 }
+
+/* Panneau du bas de l'envoi d'un de ses formulaires jusqu'à son remplacement (classe posée par dashboard_controller.js).
+   Le panneau s'estompe et ne reçoit plus de clic, ce qui évite un deuxième envoi. */
+turbo-frame#bottom-panel.is-submitting > section {
+    opacity: 0.6;
+    cursor: wait;
+    transition: opacity 150ms;
+}
+
+turbo-frame#bottom-panel.is-submitting > section * {
+    pointer-events: none;
+}

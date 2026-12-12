@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Engine;
 
+use App\Broker\BrokerageFeeCalculator;
 use App\Entity\Cycle;
 use App\Entity\Execution;
 use App\Entity\Line;
@@ -37,6 +38,7 @@ final readonly class PurchaseProcessor
         private PendingOrderRemover $pendingOrderRemover,
         private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
+        private BrokerageFeeCalculator $feeCalculator,
     ) {
     }
 
@@ -60,14 +62,16 @@ final readonly class PurchaseProcessor
             // Si le cours ouvre sous la limite, l'ordre est exécuté à l'ouverture
             $price = min((float) $limit, (float) $marketDay->vehicle->open);
             $valuation = $this->planValuator->valuate($plan, $price, $marketDay->date);
-            if ($valuation->cash < $line->getInitialQuantity() * $price) {
-                $this->logRefusal($line, $plan, $price, $valuation, $marketDay);
+            $amount = $line->getInitialQuantity() * $price;
+            $fees = $this->feeCalculator->calculate($amount);
+            if ($valuation->cash < $amount + $fees) {
+                $this->logRefusal($line, $plan, $price, $fees, $valuation, $marketDay);
 
                 // Acheter une ligne plus basse désorganiserait le cycle
                 break;
             }
 
-            $this->buy($line, $plan, $price, $valuation, $marketDay);
+            $this->buy($line, $plan, $price, $fees, $valuation, $marketDay);
             $boughtLines[] = $line;
 
             $cycle = $line->getCycle();
@@ -88,7 +92,7 @@ final readonly class PurchaseProcessor
         return $boughtLines;
     }
 
-    private function buy(Line $line, TradingPlan $plan, float $price, PlanValuation $valuation, MarketDay $marketDay): void
+    private function buy(Line $line, TradingPlan $plan, float $price, float $fees, PlanValuation $valuation, MarketDay $marketDay): void
     {
         $quantity = $line->getInitialQuantity();
 
@@ -106,14 +110,16 @@ final readonly class PurchaseProcessor
             ->setTradeDate($marketDay->date)
             ->setQuantity($quantity)
             ->setPrice($this->decimal($price))
+            ->setFees(number_format($fees, 2, '.', ''))
             ->setExposureBefore(number_format(min($valuation->exposurePercent, 999.99), 2, '.', ''));
         $line->addExecution($execution);
 
-        $message = sprintf('Achat de %d %s à %s €', $quantity, $plan->getVehicle()?->getSymbol(), $this->format($price));
+        $message = sprintf('Achat de %d %s à %s €, frais %s €', $quantity, $plan->getVehicle()?->getSymbol(), $this->format($price), $this->format($fees));
         $this->tradeLogger->log(LogAction::BUY, $message, $line, LogContext::RUNNING, $marketDay->date, [
             'rank' => $line->getRank(),
             'quantity' => $quantity,
             'price' => $execution->getPrice(),
+            'fees' => $execution->getFees(),
             'vehicleBuyLimit' => $line->getVehicleBuyLimit(),
             'vehicleSellTarget' => $line->getVehicleSellTarget(),
             'isCore' => $line->isCore(),
@@ -151,19 +157,21 @@ final readonly class PurchaseProcessor
         $this->entityManager->flush();
     }
 
-    private function logRefusal(Line $line, TradingPlan $plan, float $price, PlanValuation $valuation, MarketDay $marketDay): void
+    private function logRefusal(Line $line, TradingPlan $plan, float $price, float $fees, PlanValuation $valuation, MarketDay $marketDay): void
     {
         $message = sprintf(
-            'Achat impossible de %d %s à %s € : il ne reste que %s € de trésorerie',
+            'Achat impossible de %d %s à %s €, frais %s € : il ne reste que %s € de trésorerie',
             $line->getInitialQuantity(),
             $plan->getVehicle()?->getSymbol(),
             $this->format($price),
+            $this->format($fees),
             $this->format($valuation->cash),
         );
         $this->tradeLogger->log(LogAction::BUY, $message, $line, LogContext::WAITING, $marketDay->date, [
             'rank' => $line->getRank(),
             'quantity' => $line->getInitialQuantity(),
             'price' => $this->decimal($price),
+            'fees' => number_format($fees, 2, '.', ''),
             'cash' => round($valuation->cash, 2),
         ]);
         $this->entityManager->flush();

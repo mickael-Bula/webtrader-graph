@@ -22,6 +22,22 @@ class CashMovementRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne les mouvements d'un portefeuille, du plus récent au plus ancien.
+     *
+     * @return list<CashMovement>
+     */
+    public function findByPortfolio(Portfolio $portfolio): array
+    {
+        return array_values($this->createQueryBuilder('movement')
+            ->where('movement.portfolio = :portfolio')
+            ->setParameter('portfolio', $portfolio)
+            ->orderBy('movement.valueDate', 'DESC')
+            ->addOrderBy('movement.id', 'DESC')
+            ->getQuery()
+            ->getResult());
+    }
+
+    /**
      * Retourne le total des apports moins celui des retraits, jusqu'à une date incluse (€).
      */
     public function sumUntil(Portfolio $portfolio, \DateTimeImmutable $date): float

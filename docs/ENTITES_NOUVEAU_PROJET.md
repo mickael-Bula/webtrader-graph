@@ -90,7 +90,7 @@ du portefeuille (`allocation_percent`), sur laquelle les phases sont calculées.
 | `Phase` | `1`, `2`, `3`, `4` (`int` backed) | `Execution.phase`, `TradingPlanSnapshot.phase`. À compléter par `label()`, `color()`, `description()` (dans `PortfolioService` de l'ancien projet) |
 | `CashMovementType` | `deposit`, `withdrawal` | `CashMovement.type` |
 | `ImportStatus` | `running`, `success`, `partial`, `failed` | `QuoteImport.status` |
-| `LogAction` | `pending_order_create`, `buy`, `sell`, `trailing_adjustment`, `position_cleanup`, `setup` | `LogEntry.action` (repris de l'ancien projet) |
+| `LogAction` | `pending_order_create`, `buy`, `sell`, `trailing_adjustment`, `position_cleanup`, `setup`, `cash_movement` | `LogEntry.action` (repris de l'ancien projet ; `cash_movement` ajouté pour les apports et retraits) |
 | `LogContext` | `waiting`, `running`, `closed`, `entrypoint`, `param` | `LogEntry.context` (repris, avec des valeurs ASCII : `en attente` → `waiting`) |
 | `LogOrigin` | `user`, `workflow` | `LogEntry.origin`, `Execution.origin` (repris) |
 
@@ -255,8 +255,8 @@ Contraintes :
 | `referenceHigh` | `string` | `NUMERIC(14,4)` | `NOT NULL`, `CHECK (> 0)` ; plus haut à partir duquel la grille est calculée (mis à jour par le trailing tant que le cycle est `waiting`) |
 | `referenceHighVehicle` | `?string` | `NUMERIC(14,4)` | inutilisé : reste `NULL` (§ 8.5) |
 | `status` | `CycleStatus` | `VARCHAR(10)` | `CHECK` |
-| `origin` | `CycleOrigin` | `VARCHAR(10)` | `workflow` (calculé) ou `manual` (bouton « Ajouter une position ») |
-| `isActive` | `bool` | `BOOLEAN` | `true` = dernier entrypoint actif. Défaut `true` ; pour un cycle `manual`, le code doit le passer à `false` sauf si la case est cochée |
+| `origin` | `CycleOrigin` | `VARCHAR(10)` | `workflow` (calculé) ou `manual` (position ajoutée à la main, `ManualTrade`) |
+| `isActive` | `bool` | `BOOLEAN` | `true` = dernier entrypoint actif. Défaut `true` ; toujours `false` pour un cycle `manual` (la case « actif » de l'ancienne application n'est pas reprise : le moteur ne lit pas ce champ) |
 | `triggeredOn` | `?DateTimeImmutable` | `DATE` | date de cotation où la ligne de rang 1 a été achetée |
 | `closedOn` | `?DateTimeImmutable` | `DATE` | date de clôture du cycle, hors lignes CORE conservées (§ 8.1) |
 | `createdAt` | `DateTimeImmutable` | `TIMESTAMPTZ` | |

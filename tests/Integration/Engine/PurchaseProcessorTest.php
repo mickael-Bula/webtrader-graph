@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Engine;
 
+use App\Broker\BrokerageFeeCalculator;
 use App\Engine\CycleOpener;
 use App\Engine\PendingOrderRemover;
 use App\Engine\PurchaseProcessor;
@@ -23,6 +24,7 @@ use App\Repository\LogEntryRepository;
 use App\Service\PlanValuator;
 use App\Service\TradeLogger;
 use App\Strategy\SellTargetCalculator;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * Trois ordres en attente : 39 parts à 19,36 €, 41 à 18,48 € et 43 à 17,60 €. Les lignes sont CORE, sauf mention contraire.
@@ -46,6 +48,7 @@ final class PurchaseProcessorTest extends EngineTestCase
             new PendingOrderRemover($container->get(LogEntryRepository::class), $container->get(TradeLogger::class), $this->entityManager),
             $container->get(TradeLogger::class),
             $this->entityManager,
+            $container->get(BrokerageFeeCalculator::class),
         );
         $this->cycle = $cycleOpener->open($this->plan, 8000, $this->marketDay());
         $this->entityManager->flush();
@@ -75,6 +78,8 @@ final class PurchaseProcessorTest extends EngineTestCase
         self::assertSame('2026-12-07', $execution->getTradeDate()?->format('Y-m-d'));
         self::assertSame(39, $execution->getQuantity());
         self::assertSame('19.3600', $execution->getPrice());
+        // 755,04 € : tranche de 500 à 1 000 €
+        self::assertSame('1.90', $execution->getFees());
         self::assertSame('0.00', $execution->getExposureBefore());
         self::assertSame(LogOrigin::WORKFLOW, $execution->getOrigin());
     }
@@ -252,7 +257,7 @@ final class PurchaseProcessorTest extends EngineTestCase
 
     public function testNAchetePasSansTresorerie(): void
     {
-        // De quoi payer les deux premières lignes (755,04 + 757,68 €), mais pas la troisième
+        // De quoi payer les deux premières lignes (755,04 + 757,68 €, et 1,90 € de frais chacune), mais pas la troisième
         $this->plan->getPortfolio()?->setInitialCapital('1600.00');
         $this->entityManager->flush();
 
@@ -264,7 +269,29 @@ final class PurchaseProcessorTest extends EngineTestCase
         self::assertSame(LineStatus::WAITING, $third->getStatus());
         $refusals = array_values(array_filter($this->logEntries(), static fn (LogEntry $entry): bool => LogAction::BUY === $entry->getAction() && LogContext::WAITING === $entry->getContext()));
         self::assertCount(1, $refusals);
-        self::assertSame('Achat impossible de 43 LVC.PA à 17,60 € : il ne reste que 87,28 € de trésorerie', $refusals[0]->getMessage());
+        self::assertSame('Achat impossible de 43 LVC.PA à 17,60 €, frais 1,90 € : il ne reste que 83,48 € de trésorerie', $refusals[0]->getMessage());
+    }
+
+    /**
+     * La première ligne coûte 755,04 €, plus 1,90 € de frais.
+     */
+    #[TestWith(['756.93', 0], 'il manque un centime pour les frais')]
+    #[TestWith(['756.94', 1], 'de quoi payer la ligne et ses frais')]
+    public function testLaTresorerieDoitAussiCouvrirLesFrais(string $capital, int $boughtLines): void
+    {
+        $this->plan->getPortfolio()?->setInitialCapital($capital);
+        $this->entityManager->flush();
+
+        self::assertCount($boughtLines, $this->process($this->day(open: 20, low: 19.36, close: 19.8)));
+    }
+
+    public function testLesFraisEntrentDansLePruEtLesEspeces(): void
+    {
+        $this->process($this->day(open: 20, low: 19.36, close: 19.8));
+
+        $valuation = self::getContainer()->get(PlanValuator::class)->valuate($this->plan, 19.8, new \DateTimeImmutable('2026-12-07'));
+        self::assertEqualsWithDelta(7500 - 755.04 - 1.90, $valuation->cash, 0.001);
+        self::assertEqualsWithDelta(756.94 / 39, $valuation->pru, 0.0001);
     }
 
     public function testNAchetePasUneLigneBasseSiLaPremiereEstTropChere(): void
@@ -289,7 +316,7 @@ final class PurchaseProcessorTest extends EngineTestCase
         $entry = $this->entityManager->getRepository(LogEntry::class)->findOneBy(['action' => LogAction::BUY]);
         self::assertNotNull($entry);
         self::assertSame(LogContext::RUNNING, $entry->getContext());
-        self::assertSame('Achat de 39 LVC.PA à 19,36 €', $entry->getMessage());
+        self::assertSame('Achat de 39 LVC.PA à 19,36 €, frais 1,90 €', $entry->getMessage());
         self::assertSame('2026-12-07', $entry->getMarketDate()?->format('Y-m-d'));
         self::assertSame($lines[0], $entry->getLine());
     }

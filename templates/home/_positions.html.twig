@@ -5,6 +5,29 @@
 
 <!-- Contenu Onglet 1 : Positions en cours -->
 <div id="tab-positions" class="bottom-tab-content {{ activeTab == 'positions' ? '' : 'hidden' }} flex-1 overflow-auto p-0">
+    <div class="flex flex-wrap items-center gap-x-3 px-4 py-1.5 border-b border-tv-border/60 text-xs">
+        {% for message in app.flashes('position_error') %}
+            {# Une erreur reste jusqu'à ce qu'on la ferme #}
+            <div data-controller="flash" class="flex items-center gap-2 text-tv-red transition-opacity duration-200">
+                <p role="alert" class="position-flash-error">{{ message }}</p>
+                <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+            </div>
+        {% endfor %}
+        {% for message in app.flashes('position_warning') %}
+            {# Une action à faire chez le courtier reste affichée jusqu'à ce qu'on la ferme #}
+            <div data-controller="flash" class="order-last basis-full flex items-center gap-2 text-tv-amber transition-opacity duration-200">
+                <p role="status" class="position-flash-warning">{{ message }}</p>
+                <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+            </div>
+        {% endfor %}
+        {% for message in app.flashes('position_success') %}
+            <div data-controller="flash" data-flash-auto-hide-value="5000" class="flex items-center gap-2 text-tv-green transition-opacity duration-200">
+                <p role="status" class="position-flash-success">{{ message }}</p>
+                <button type="button" data-action="flash#close" aria-label="Fermer le message" title="Fermer" class="flash-close shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+            </div>
+        {% endfor %}
+        <a id="add-position" href="{{ path('app_position_new') }}" data-turbo-frame="_top" class="ml-auto text-tv-blue hover:text-white font-semibold transition-colors">+ Ajouter une position</a>
+    </div>
     <table class="w-full text-left border-collapse">
         <thead>
             <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border bg-tv-panel sticky top-0">
@@ -13,14 +36,15 @@
                 <th class="py-2 px-3 font-medium text-right">Prix d'achat</th>
                 <th class="py-2 px-3 font-medium text-right">Cours</th>
                 <th class="py-2 px-3 font-medium text-right">Valeur</th>
-                <th class="py-2 px-3 font-medium text-right">+/- latente</th>
-                <th class="py-2 px-4 font-medium text-right">Cible</th>
+                <th class="py-2 px-3 font-medium text-right"><span id="unrealized-header" class="cursor-help underline decoration-dotted underline-offset-4" title="Par ligne : hors frais. Le total comprend les frais d'achat, par le PRU.">+/- latente</span></th>
+                <th class="py-2 px-3 font-medium text-right">Cible</th>
+                <th class="py-2 px-4 font-medium text-right">Action</th>
             </tr>
         </thead>
 
         {% if dashboard.heldLineCount == 0 %}
             <tbody class="text-xs">
-                <tr><td colspan="7" class="py-6 px-4 text-center text-tv-muted">Aucune position en cours</td></tr>
+                <tr><td colspan="8" class="py-6 px-4 text-center text-tv-muted">Aucune position en cours</td></tr>
             </tbody>
         {% else %}
             {% if not core.empty %}
@@ -28,7 +52,7 @@
                 <tbody id="core-summary" class="text-xs tabular-nums border-b border-tv-border/60">
                     <tr class="hover:bg-tv-hover/60 transition-colors">
                         <td class="py-2 px-4">
-                            <button type="button" id="core-toggle" aria-expanded="false" aria-controls="core-details" class="flex items-center gap-1.5 font-bold text-white">
+                            <button type="button" id="core-toggle" data-action="dashboard#toggleCore" aria-expanded="false" aria-controls="core-details" class="flex items-center gap-1.5 font-bold text-white">
                                 <span class="core-toggle-icon inline-block transition-transform" aria-hidden="true">▸</span>
                                 <span>CORE</span>
                                 <span class="font-normal text-tv-muted">({{ core.lines|length }} ligne{{ core.lines|length > 1 ? 's' }})</span>
@@ -41,19 +65,22 @@
                         <td class="py-2 px-3 text-right font-semibold {{ money.trend(core.unrealizedPnl) }}">
                             {{ money.signed(core.unrealizedPnl) }} <span class="text-[10px]">({{ money.signed(core.unrealizedPnlPercent, '%') }})</span>
                         </td>
-                        <td class="py-2 px-4 text-right text-tv-muted">—</td>
+                        <td class="py-2 px-3 text-right text-tv-muted">—</td>
+                        <td class="py-2 px-4 text-right">
+                            <a id="core-sell" href="{{ path('app_core_sell') }}" data-turbo-frame="_top" class="text-tv-muted hover:text-tv-red hover:underline">Vendre</a>
+                        </td>
                     </tr>
                 </tbody>
                 <tbody id="core-details" class="hidden text-[11px] tabular-nums bg-tv-bg/40 divide-y divide-tv-border/40">
                     {% for held in core.lines %}
-                        {{ include('home/_held_line.html.twig', {held: held, indent: true}) }}
+                        {{ include('home/_held_line.html.twig', {held: held, indent: true, sellable: false}) }}
                     {% endfor %}
                 </tbody>
             {% endif %}
 
             <tbody id="trading-lines" class="divide-y divide-tv-border/60 text-xs tabular-nums">
                 {% for held in dashboard.tradingLines %}
-                    {{ include('home/_held_line.html.twig', {held: held, indent: false}) }}
+                    {{ include('home/_held_line.html.twig', {held: held, indent: false, sellable: true}) }}
                 {% endfor %}
             </tbody>
 
@@ -69,6 +96,7 @@
                         {{ money.signed(valuation.unrealizedPnl) }}
                         {% if dashboard.unrealizedPnlPercent is not null %}<span class="text-[10px]">({{ money.signed(dashboard.unrealizedPnlPercent, '%') }})</span>{% endif %}
                     </td>
+                    <td class="py-2 px-3"></td>
                     <td class="py-2 px-4"></td>
                 </tr>
             </tfoot>

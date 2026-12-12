@@ -15,6 +15,7 @@ enum LogAction: string
     case TRAILING_ADJUSTMENT = 'trailing_adjustment';
     case POSITION_CLEANUP = 'position_cleanup';
     case SETUP = 'setup';
+    case CASH_MOVEMENT = 'cash_movement';
 
     public function label(): string
     {
@@ -25,6 +26,7 @@ enum LogAction: string
             self::TRAILING_ADJUSTMENT => 'Ajustement',
             self::POSITION_CLEANUP => 'Nettoyage',
             self::SETUP => 'Configuration',
+            self::CASH_MOVEMENT => 'Espèces',
         };
     }
 }
