@@ -7,6 +7,7 @@ namespace App\Service\Dashboard;
 use App\Entity\Line;
 use App\Entity\LogEntry;
 use App\Entity\TradingPlan;
+use App\Enum\BrokerOrderState;
 use App\Enum\Phase;
 use App\MarketData\MarketDay;
 use App\Service\PlanValuation;
@@ -91,11 +92,43 @@ final readonly class Dashboard
     }
 
     /**
-     * Espèces non bloquées par un ordre en attente (€), comme le « disponible » d'un courtier.
+     * Ordres retirés par la stratégie ou l'utilisateur, encore valables chez le courtier faute d'y avoir été annulés.
+     *
+     * @return list<Line>
+     */
+    public function ordersToCancel(): array
+    {
+        return array_values(array_map(
+            static fn (BrokerOrder $order): Line => $order->line,
+            array_filter($this->brokerOrders, static fn (BrokerOrder $order): bool => BrokerOrderState::TO_CANCEL === $order->state),
+        ));
+    }
+
+    /**
+     * Montant que le courtier bloque encore pour les ordres à annuler (€), aux valeurs saisies chez lui.
+     */
+    public function ordersToCancelAmount(): float
+    {
+        return array_sum(array_map(
+            static fn (Line $order): float => (int) $order->getPlacedQuantity() * (float) $order->getPlacedVehicleLimit(),
+            $this->ordersToCancel(),
+        ));
+    }
+
+    /**
+     * Montant bloqué chez le courtier (€) : ordres en attente, et ordres à annuler tant que leur annulation n'est pas confirmée.
+     */
+    public function blockedAmount(): float
+    {
+        return $this->pendingOrdersAmount() + $this->ordersToCancelAmount();
+    }
+
+    /**
+     * Espèces non bloquées par un ordre (€), comme le « disponible » d'un courtier.
      */
     public function availableCash(): float
     {
-        return $this->valuation->cash - $this->pendingOrdersAmount();
+        return $this->valuation->cash - $this->blockedAmount();
     }
 
     /**

@@ -119,6 +119,30 @@ final class HomeControllerTest extends WebTestCase
         self::assertSame('Espèces : 6 040,00 €', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
     }
 
+    /**
+     * L'ordre R4, saisi puis retiré, reste valable chez le courtier tant que son annulation n'y est pas confirmée.
+     */
+    public function testUnOrdreAAnnulerResteBloqueChezLeCourtier(): void
+    {
+        $this->addOrderToCancel($this->createPortfolio());
+
+        $this->client->request('GET', '/');
+
+        // 6 040 € d'espèces, moins 757,68 € pour R3 et 43 × 17,60 € pour R4
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 4 525,52 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 1 514,48 € bloqués par 1 ordre en attente et 1 ordre à annuler chez le courtier', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+    }
+
+    public function testUnOrdreAAnnulerSeulBloqueSonMontant(): void
+    {
+        $this->addOrderToCancel($this->createPortfolio(withPendingOrder: false));
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextContains('#portfolio-summary', 'Disponible : 5 283,20 €');
+        self::assertSame('Espèces : 6 040,00 €, dont 756,80 € bloqués par 1 ordre à annuler chez le courtier', $this->client->getCrawler()->filter('#available-cash')->attr('title'));
+    }
+
     public function testAfficheLesOrdresEnAttente(): void
     {
         $this->createPortfolio();
@@ -267,6 +291,23 @@ final class HomeControllerTest extends WebTestCase
 
         self::assertSelectorTextSame('#journal-badge', '—');
         self::assertSelectorTextContains('#tab-journal', 'Aucune entrée');
+    }
+
+    /**
+     * R4 saisi à 43 parts à 17,60 €, puis recalculé à 17,00 € avant d'être retiré : le courtier bloque le montant saisi.
+     */
+    private function addOrderToCancel(TradingPlan $plan): void
+    {
+        $cycle = $plan->getCycles()->first();
+        self::assertInstanceOf(Cycle::class, $cycle);
+        $order = (new Line())->setRank(4)->setIsCore(true)->setUnderlyingBuyLimit('7200')->setVehicleBuyLimit('17.6000')->setInitialQuantity(43)
+            ->markPlaced(new \DateTimeImmutable('+6 months'))
+            ->setVehicleBuyLimit('17.0000')
+            ->setStatus(LineStatus::CANCELLED);
+        $cycle->addLine($order);
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        $entityManager->persist($order);
+        $entityManager->flush();
     }
 
     /**
