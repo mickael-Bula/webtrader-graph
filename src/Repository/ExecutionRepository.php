@@ -71,6 +71,31 @@ class ExecutionRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne les ventes d'un plan, avec les opérations de leur ligne et de sa ligne d'origine, des plus récentes aux plus
+     * anciennes.
+     *
+     * @return list<Execution>
+     */
+    public function findSales(TradingPlan $plan): array
+    {
+        return array_values($this->createQueryBuilder('execution')
+            ->addSelect('line', 'lineExecution', 'parent', 'parentExecution')
+            ->join('execution.line', 'line')
+            ->join('line.cycle', 'cycle')
+            ->leftJoin('line.executions', 'lineExecution')
+            ->leftJoin('line.parentLine', 'parent')
+            ->leftJoin('parent.executions', 'parentExecution')
+            ->where('cycle.tradingPlan = :plan')
+            ->andWhere('execution.side = :sell')
+            ->setParameter('plan', $plan)
+            ->setParameter('sell', ExecutionSide::SELL)
+            ->orderBy('execution.tradeDate', 'DESC')
+            ->addOrderBy('execution.id', 'DESC')
+            ->getQuery()
+            ->getResult());
+    }
+
+    /**
      * Retourne l'effet des achats et des ventes sur la trésorerie : ventes − achats − frais (€).
      */
     public function sumCashFlows(Portfolio $portfolio): float

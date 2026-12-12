@@ -151,6 +151,23 @@ class LineRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne les reliquats d'un plan, détenus ou vendus : les parts gratuites laissées par les ventes de phase 2.
+     *
+     * @return list<Line>
+     */
+    public function findRemainders(TradingPlan $plan): array
+    {
+        return array_values($this->createQueryBuilder('line')
+            ->join('line.cycle', 'cycle')
+            ->where('cycle.tradingPlan = :plan')
+            ->andWhere('line.parentLine IS NOT NULL')
+            ->setParameter('plan', $plan)
+            ->orderBy('line.id', 'ASC')
+            ->getQuery()
+            ->getResult());
+    }
+
+    /**
      * Retourne les lignes détenues par un plan, avec leur achat, des plus récentes aux plus anciennes.
      *
      * @return list<Line>

@@ -224,6 +224,26 @@ vendre la ligne dès la séance suivante.
 La correction est journalisée avec l'action `buy` et l'origine `user`, à la date du jour : « Prix d'achat corrigé :
 39 LVC.PA du 07/12/2026, 19,36 € → 19,31 €, cible 23,23 € → 23,17 € ».
 
+## Performance des ventes
+
+`SalePerformanceCalculator` compare chaque vente à l'achat de sa propre ligne, et non au PRU du plan. Rien n'est stocké :
+une correction de prix ou de frais s'y répercute.
+
+| Catégorie | Vente concernée | Coût retenu |
+|---|---|---|
+| Trading | Ligne de trading, en tout ou en partie | Parts vendues |
+| Récupération du capital | Vente de phase 2 qui laisse des parts | Parts vendues et parts laissées |
+| Parts gratuites | Reliquat d'une vente de phase 2 | Nul |
+| CORE | Parts achetées pour le CORE | Parts vendues |
+
+- **Gain :** montant vendu, moins le coût, les frais de vente et la part des frais d'achat qui revient à la vente.
+- **Performance par part :** prix de vente / prix d'achat − 1, hors frais. Pour des parts gratuites, le prix d'achat est
+  celui de leur ligne d'origine.
+- **Vente gagnante :** en phase 2, si elle laisse au moins une part gratuite et récupère le capital à moins d'une part près,
+  hors frais ; sinon, si son gain est positif.
+
+La somme des gains ne rejoint la plus-value fiscale, calculée au PRU, qu'une fois toutes les parts vendues.
+
 ## Apports et retraits
 
 `CashMovementRecorder` enregistre les apports (`deposit()`) et les retraits (`withdraw()`) d'espèces d'un portefeuille,
