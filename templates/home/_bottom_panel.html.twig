@@ -46,6 +46,7 @@
                     {#- Le soulignement pointillé signale l'infobulle qui détaille le disponible -#}
                     <span class="underline decoration-dotted decoration-tv-muted underline-offset-4">Disponible</span> : <strong class="text-white tabular-nums">{{ money.amount(dashboard.availableCash) }}</strong>
                 </span>
+                <a id="cash-link" href="{{ path('app_cash') }}" data-turbo-frame="_top" class="text-tv-blue hover:text-white transition-colors">Apport / retrait</a>
                 <span class="text-tv-muted">+/- latente : <strong class="{{ money.trend(valuation.unrealizedPnl) }} tabular-nums">{{ money.signed(valuation.unrealizedPnl) }}</strong></span>
             </div>
         {% endif %}
