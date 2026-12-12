@@ -4,6 +4,7 @@
 {% block title %}Corriger le prix d'achat - WebTrader{% endblock %}
 
 {% block body %}
+    {% set cost = purchase.quantity * purchase.price + purchase.fees %}
     {{ include('layout/_header.html.twig') }}
 
     <main class="w-full max-w-xl mx-auto p-4 py-8 text-sm leading-relaxed">
@@ -17,6 +18,9 @@
             {% if line.core %}CORE{% else %}Ligne R{{ line.rank }}{% endif %} :
             <span class="text-white tabular-nums">{{ purchase.quantity }} part{{ purchase.quantity > 1 ? 's' }}</span>
             achetée{{ purchase.quantity > 1 ? 's' }} le <span class="text-white tabular-nums">{{ purchase.tradeDate|date('d/m/Y') }}</span>
+        </p>
+        <p id="price-cost" class="mb-2 text-tv-muted">
+            Capital mobilisé à l'achat : <span class="text-white tabular-nums whitespace-nowrap">{{ money.amount(cost) }}</span>{% if purchase.fees > 0 %}, dont <span class="tabular-nums whitespace-nowrap">{{ money.amount(purchase.fees) }}</span> de frais{% endif %}
         </p>
         <p id="price-effect" class="mb-6 text-tv-muted">
             {% if line.parentLine %}
@@ -50,7 +54,7 @@
                 {% if removable %}
                     <p class="mb-4 text-tv-muted">
                         À réserver à une position saisie par erreur. Elle disparaît comme si elle n'avait jamais été achetée :
-                        <span class="text-white tabular-nums whitespace-nowrap">{{ money.amount(purchase.quantity * purchase.price + purchase.fees) }}</span>
+                        <span class="text-white tabular-nums whitespace-nowrap">{{ money.amount(cost) }}</span>
                         reviennent dans les espèces. Le journal garde une trace de la suppression.
                     </p>
                     <form method="post" action="{{ path('app_position_delete', {id: line.id}) }}" data-turbo-confirm="Supprimer la position de {{ purchase.quantity }} part{{ purchase.quantity > 1 ? 's' }} achetée{{ purchase.quantity > 1 ? 's' }} {{ money.amount(purchase.price) }} le {{ purchase.tradeDate|date('d/m/Y') }} ?" data-confirm-label="Supprimer">

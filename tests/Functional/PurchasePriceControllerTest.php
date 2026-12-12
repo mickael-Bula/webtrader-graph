@@ -85,6 +85,21 @@ final class PurchasePriceControllerTest extends WebTestCase
         self::assertSame('0.00', $crawler->filter('input[name="purchase_price[fees]"]')->attr('value'));
     }
 
+    public function testAfficheLeCapitalMobiliseMemePourUnAchatDuMoteur(): void
+    {
+        $this->client->request('GET', $this->url($this->core));
+        self::assertSelectorTextSame('#price-cost', "Capital mobilisé à l'achat : 1 800,00 €");
+
+        $trading = $this->reload($this->trading);
+        $trading->getCycle()?->setOrigin(CycleOrigin::WORKFLOW);
+        self::getContainer()->get(ManualTrade::class)->findPurchase($trading)?->setFees('1.90');
+        $this->entityManager->flush();
+
+        $this->client->request('GET', $this->url($this->trading));
+        self::assertSelectorNotExists('#position-removal');
+        self::assertSelectorTextSame('#price-cost', "Capital mobilisé à l'achat : 801,90 €, dont 1,90 € de frais");
+    }
+
     public function testCorrigeLePrixEtRappelleDeModifierLOrdreDeVente(): void
     {
         $this->submit($this->trading, '20.125');
@@ -151,6 +166,8 @@ final class PurchasePriceControllerTest extends WebTestCase
 
         $this->client->request('GET', $this->url($remainder));
         self::assertSelectorTextSame('#price-purchase', 'CORE : 40 parts achetées le 01/10/2026');
+        // Capital de l'achat entier, et non des 7 parts restantes
+        self::assertSelectorTextSame('#price-cost', "Capital mobilisé à l'achat : 800,00 €");
         self::assertSelectorTextContains('#price-effect', "c'est l'achat d'origine qui est corrigé");
 
         $this->submit($remainder, '19.5');
