@@ -31,7 +31,7 @@
                     <label class="text-tv-muted">Valables jusqu'au
                         <input type="date" name="expiresAt" value="{{ defaultExpiry }}" min="{{ today }}" required class="ml-1 bg-tv-bg border border-tv-border rounded px-1.5 py-0.5 text-white [color-scheme:dark]">
                     </label>
-                    <button type="submit" class="bg-tv-blue hover:bg-tv-blue/80 text-white font-semibold rounded px-2.5 py-1">Confirmer</button>
+                    <button type="submit" data-turbo-submits-with="Envoi…" class="bg-tv-blue hover:bg-tv-blue/80 text-white font-semibold rounded px-2.5 py-1">Confirmer</button>
                     <button type="button" data-action="popover#close" class="text-tv-muted hover:text-white">Annuler</button>
                 </form>
             </details>
@@ -85,7 +85,7 @@
                         {% if isCancelled %}
                             <form method="post" action="{{ path('app_order_cancelled', {id: line.id}) }}" class="inline">
                                 <input type="hidden" name="_token" value="{{ csrf_token('order-cancelled-' ~ line.id) }}">
-                                <button type="submit" class="text-tv-red hover:underline font-semibold">Annulé</button>
+                                <button type="submit" data-turbo-submits-with="Envoi…" class="text-tv-red hover:underline font-semibold">Annulé</button>
                             </form>
                         {% elseif state.settledByPlacement %}
                             {# La fenêtre s'ouvre à gauche du bouton, sur la même ligne : le tableau garde sa hauteur #}
@@ -96,7 +96,7 @@
                                     <label class="text-tv-muted">Valable jusqu'au
                                         <input type="date" name="expiresAt" value="{{ defaultExpiry }}" min="{{ today }}" required class="ml-1 bg-tv-bg border border-tv-border rounded px-1 py-0.5 text-white [color-scheme:dark]">
                                     </label>
-                                    <button type="submit" class="bg-tv-blue hover:bg-tv-blue/80 text-white font-semibold rounded px-2 py-0.5">OK</button>
+                                    <button type="submit" data-turbo-submits-with="Envoi…" class="bg-tv-blue hover:bg-tv-blue/80 text-white font-semibold rounded px-2 py-0.5">OK</button>
                                     <button type="button" data-action="popover#close" class="text-tv-muted hover:text-white font-normal">Annuler</button>
                                 </form>
                             </details>
@@ -105,7 +105,7 @@
                             {% if order.withdrawable %}
                                 <form method="post" action="{{ path('app_order_withdraw', {id: line.id}) }}" class="order-withdraw inline" data-turbo-confirm="Retirer l'ordre R{{ line.rank }} ?" data-confirm-label="Retirer">
                                     <input type="hidden" name="_token" value="{{ csrf_token('order-withdraw-' ~ line.id) }}">
-                                    <button type="submit" class="text-tv-muted hover:text-tv-red hover:underline">Retirer</button>
+                                    <button type="submit" data-turbo-submits-with="Envoi…" class="text-tv-muted hover:text-tv-red hover:underline">Retirer</button>
                                 </form>
                             {% else %}
                                 <button type="button" disabled class="order-withdraw-disabled text-tv-muted/40 cursor-not-allowed" title="Dernier ordre du cycle en attente : le moteur en a besoin pour suivre le marché.">Retirer</button>

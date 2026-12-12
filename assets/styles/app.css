@@ -29,3 +29,15 @@ body {
 ::-webkit-scrollbar-thumb:hover {
     background: #363A45;
 }
+
+/* Panneau du bas pendant l'envoi d'un de ses formulaires : Turbo pose aria-busy sur le cadre.
+   Le panneau s'estompe et ne reçoit plus de clic, ce qui évite un deuxième envoi. */
+turbo-frame#bottom-panel[aria-busy="true"] > section {
+    opacity: 0.6;
+    cursor: wait;
+    transition: opacity 150ms;
+}
+
+turbo-frame#bottom-panel[aria-busy="true"] > section * {
+    pointer-events: none;
+}

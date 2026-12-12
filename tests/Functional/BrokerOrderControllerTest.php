@@ -101,6 +101,18 @@ final class BrokerOrderControllerTest extends WebTestCase
         }
     }
 
+    /**
+     * Pendant l'envoi, le bouton l'indique : un clic ne semble plus perdu quand la réponse tarde.
+     */
+    public function testLesBoutonsDuPanneauIndiquentLEnvoiEnCours(): void
+    {
+        $crawler = $this->client->request('GET', '/');
+
+        $buttons = $crawler->filter('#tab-orders form button[type="submit"]');
+        self::assertGreaterThan(0, $buttons->count());
+        self::assertSame(['Envoi…'], array_values(array_unique($buttons->each(static fn (Crawler $button): string => (string) $button->attr('data-turbo-submits-with')))));
+    }
+
     public function testUnOrdreExpireEstASaisirDeNouveau(): void
     {
         $this->orders[1]->markPlaced(new \DateTimeImmutable('-1 day'));
