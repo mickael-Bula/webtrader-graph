@@ -55,6 +55,15 @@ final readonly class SaleStatistics
     }
 
     /**
+     * Indique si le total est négatif alors que toutes les ventes sont gagnantes : ce n'est que l'écart d'arrondi des ventes
+     * de phase 2, et non une perte.
+     */
+    public function isRoundingGap(): bool
+    {
+        return $this->totalGain() < 0 && $this->winningCount() === $this->count();
+    }
+
+    /**
      * Frais d'achat et de vente déjà déduits des gains (€).
      */
     public function totalFees(): float

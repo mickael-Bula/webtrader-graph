@@ -252,6 +252,10 @@ La somme des gains ne rejoint la plus-value fiscale, calculée au PRU, qu'une fo
 | Taux de réussite, gain moyen | Par vente. Le gain moyen ne se compare qu'au sein d'une catégorie |
 | Performance et durée moyennes | Par part vendue : une petite vente pèse moins qu'une ligne entière |
 
+La page `/performance` (`PerformanceData`) affiche ces statistiques, les ventes et les lots détenus (`HeldLot`). Le gain
+latent d'un lot suit les mêmes règles de coût, avant frais de vente : celui de parts gratuites est égal à leur valeur. Le gain
+des ventes et le gain latent réunis sont toujours égaux aux plus-values réalisée et latente calculées au PRU.
+
 ## Apports et retraits
 
 `CashMovementRecorder` enregistre les apports (`deposit()`) et les retraits (`withdraw()`) d'espèces d'un portefeuille,

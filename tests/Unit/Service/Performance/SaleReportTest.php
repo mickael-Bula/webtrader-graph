@@ -54,6 +54,16 @@ final class SaleReportTest extends TestCase
         self::assertEqualsWithDelta(80.0, $this->report->overall()->winningPercent(), 1e-9);
     }
 
+    public function testUnTotalNegatifDeVentesGagnantesNEstQuUnEcartDArrondi(): void
+    {
+        [$trading, $recovery] = $this->report->byCategory();
+        $losing = new SaleReport([$this->sale(SaleCategory::TRADING, Phase::ONE, '2026-12-03', 10, 10, 19.0, 200.0)]);
+
+        self::assertTrue($recovery->statistics->isRoundingGap());
+        self::assertFalse($trading->statistics->isRoundingGap());
+        self::assertFalse($losing->overall()->isRoundingGap());
+    }
+
     public function testLaPerformanceEtLaDureeSontDesMoyennesParPart(): void
     {
         // (40 × 20 % + 10 × −5 % + 33 × 20 % + 7 × 30 % + 10 × 10 %) / 100 parts
