@@ -178,6 +178,22 @@ la grille serait recalculée, et un cycle clos n'a plus rien à vendre. Un rang 
 un rang nul ; une position CORE garde son propre cycle, sans rang ni cycle à choisir. Un cycle manuel ne porte aucun
 ordre en attente : la revente d'une de ses lignes n'en retire donc aucun.
 
+### Supprimer une position saisie par erreur
+
+`PositionRemover` supprime une position saisie à la main, comme si elle n'avait jamais été achetée. Le bouton est en bas de la
+page « Corriger » de la ligne.
+
+| Élément | Effet |
+|---|---|
+| Ligne et achat | Supprimés |
+| Cycle manuel | Supprimé s'il ne contient plus rien ; sinon, il commence au plus ancien achat restant. Son point d'entrée ne change pas |
+| Espèces, PRU, exposition, phase du plan | Recalculés |
+| Ventes d'autres lignes postérieures à l'achat | PRU et plus-value recalculés ; phase et quantités inchangées |
+| Journal | L'entrée de l'ajout est gardée, et la suppression est journalisée (`position_cleanup`, origine `user`) |
+| Instantanés déjà enregistrés, capital initial | Inchangés |
+
+La suppression est refusée pour un achat du moteur, et pour une position déjà vendue, même en partie.
+
 ## Ventes hors stratégie
 
 `ManualTrade` enregistre aussi une vente passée chez le courtier en dehors de la stratégie. Elle reçoit la date, la

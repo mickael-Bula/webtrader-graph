@@ -42,5 +42,25 @@
                 </button>
             </div>
         {{ form_end(form) }}
+
+        {# Un achat du moteur ne se supprime pas : la section n'apparaît que pour une position saisie à la main #}
+        {% if manual %}
+            <section id="position-removal" class="mt-6 bg-tv-panel border border-tv-border rounded-xl p-6">
+                <h2 class="text-base font-semibold text-white mb-1">Supprimer la position</h2>
+                {% if removable %}
+                    <p class="mb-4 text-tv-muted">
+                        À réserver à une position saisie par erreur. Elle disparaît comme si elle n'avait jamais été achetée :
+                        <span class="text-white tabular-nums whitespace-nowrap">{{ money.amount(purchase.quantity * purchase.price + purchase.fees) }}</span>
+                        reviennent dans les espèces. Le journal garde une trace de la suppression.
+                    </p>
+                    <form method="post" action="{{ path('app_position_delete', {id: line.id}) }}" data-turbo-confirm="Supprimer la position de {{ purchase.quantity }} part{{ purchase.quantity > 1 ? 's' }} achetée{{ purchase.quantity > 1 ? 's' }} {{ money.amount(purchase.price) }} le {{ purchase.tradeDate|date('d/m/Y') }} ?" data-confirm-label="Supprimer">
+                        <input type="hidden" name="_token" value="{{ csrf_token('position-delete-' ~ line.id) }}">
+                        <button type="submit" class="border border-tv-red/60 hover:bg-tv-red/10 rounded-lg px-4 py-2 font-semibold text-tv-red transition-colors">Supprimer la position</button>
+                    </form>
+                {% else %}
+                    <p class="text-tv-muted">Des parts de cette position ont déjà été vendues : elle ne peut plus être supprimée.</p>
+                {% endif %}
+            </section>
+        {% endif %}
     </main>
 {% endblock %}

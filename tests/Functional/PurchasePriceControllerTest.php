@@ -10,12 +10,14 @@ use App\Entity\Portfolio;
 use App\Entity\TradingPlan;
 use App\Entity\User;
 use App\Enum\AccountType;
+use App\Enum\CycleOrigin;
 use App\Enum\ExecutionSide;
 use App\Enum\InstrumentType;
 use App\Enum\LineStatus;
 use App\MarketData\QuoteData;
 use App\Repository\QuoteRepository;
 use App\Service\ManualPosition;
+use App\Service\ManualSale;
 use App\Service\ManualTrade;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -208,6 +210,64 @@ final class PurchasePriceControllerTest extends WebTestCase
         $this->client->request('GET', $this->url($this->trading));
 
         self::assertResponseRedirects('/connexion');
+    }
+
+    public function testSupprimeUnePositionSaisieParErreur(): void
+    {
+        $crawler = $this->client->request('GET', $this->url($this->trading));
+        self::assertSelectorTextContains('#position-removal', '800,00 € reviennent dans les espèces');
+        self::assertSame('Supprimer la position de 40 parts achetées 20,00 € le 01/10/2026 ?', $crawler->filter('#position-removal form')->attr('data-turbo-confirm'));
+
+        $this->client->submitForm('Supprimer la position');
+
+        self::assertResponseRedirects('/?onglet=positions', 303);
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.position-flash-success', 'Position supprimée.');
+        self::assertCount(0, $crawler->filter('#trading-lines tr'));
+        self::assertSelectorTextContains('#plan-total', '100');
+    }
+
+    public function testNeProposePasDeSupprimerUnAchatDuMoteur(): void
+    {
+        $this->reload($this->trading)->getCycle()?->setOrigin(CycleOrigin::WORKFLOW);
+        $this->entityManager->flush();
+
+        $this->client->request('GET', $this->url($this->trading));
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('#position-removal');
+    }
+
+    public function testUnePositionVendueEnPartieNePeutPlusEtreSupprimee(): void
+    {
+        $crawler = $this->client->request('GET', $this->url($this->trading));
+        $form = $crawler->selectButton('Supprimer la position')->form();
+        self::getContainer()->get(ManualTrade::class)->sellLine($this->reload($this->trading), new ManualSale(new \DateTimeImmutable('2026-12-04'), 10, 21.5, 8000.0));
+
+        $this->client->request('GET', $this->url($this->trading));
+        self::assertSelectorTextContains('#position-removal', 'elle ne peut plus être supprimée');
+        self::assertSelectorNotExists('#position-removal form');
+
+        // Page restée ouverte avant la vente
+        $this->client->submit($form);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.position-flash-error', 'Cette position a déjà été vendue');
+        self::assertSame(30, $this->reload($this->trading)->getQuantity());
+    }
+
+    public function testLaSuppressionExigeLeJetonEtLeProprietaire(): void
+    {
+        $this->client->request('POST', '/positions/'.$this->trading->getId().'/supprimer');
+        self::assertResponseStatusCodeSame(403);
+
+        $other = (new User())->setEmail('autre@example.com')->setPassword('inutilisé');
+        $this->entityManager->persist($other);
+        $this->entityManager->flush();
+        $this->client->loginUser($other);
+        $this->client->request('POST', '/positions/'.$this->trading->getId().'/supprimer');
+        self::assertResponseStatusCodeSame(404);
+
+        self::assertSame(40, $this->reload($this->trading)->getQuantity());
     }
 
     private function url(Line $line): string

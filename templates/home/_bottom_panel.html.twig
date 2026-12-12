@@ -10,8 +10,9 @@
         {# Niveaux de la stratégie, redessinés sur le graphique à chaque mise à jour du panneau #}
         <div hidden data-dashboard-target="levels" data-levels="{{ dashboard.chartLevels|json_encode }}"></div>
     {% endif %}
-    <!-- Barre d'onglets -->
-    <div class="flex items-center justify-between px-4 border-b border-tv-border bg-tv-bg/40">
+    <!-- Barre d'onglets : c'est sa largeur, et non celle de la fenêtre, qui décide de ce que montre le résumé -->
+    <div class="[container-type:inline-size] border-b border-tv-border bg-tv-bg/40">
+    <div class="flex items-center justify-between px-4">
         <div class="flex items-center gap-1">
             <button type="button" data-tab="positions" data-action="dashboard#showTab" data-dashboard-tab-param="positions" class="{{ _self.tab_class(activeTab == 'positions') }}">
                 <span>Positions en cours</span>
@@ -36,20 +37,21 @@
         {% if dashboard %}
             {% set valuation = dashboard.valuation %}
             <!-- Résumé du portefeuille à la dernière clôture -->
-            <div id="portfolio-summary" class="hidden sm:flex items-center gap-4 text-xs whitespace-nowrap">
-                {# Faute de place, le compte et les titres ne s'affichent qu'à partir de 1 480 px #}
+            <div id="portfolio-summary" class="flex items-center gap-4 text-xs whitespace-nowrap">
+                {# Faute de place, les titres disparaissent d'abord, puis le compte et la plus-value latente, visibles ailleurs sur la page #}
                 {% set orderCount = dashboard.pendingOrders|length %}
                 {% set cancelCount = dashboard.ordersToCancel|length %}
-                <span class="hidden min-[1480px]:inline text-tv-muted">Compte au {{ dashboard.marketDay.date|date('d/m/Y') }} : <strong class="text-white tabular-nums">{{ money.amount(valuation.equity) }}</strong></span>
-                <span class="hidden min-[1480px]:inline text-tv-muted">Titres : <strong class="text-white tabular-nums">{{ money.amount(dashboard.securitiesValue) }}</strong></span>
-                <span id="available-cash" class="text-tv-muted cursor-help" title="Espèces : {{ money.amount(valuation.cash) }}{% if orderCount + cancelCount > 0 %}, dont {{ money.amount(dashboard.blockedAmount) }} bloqués par {% if orderCount > 0 %}{{ orderCount }} ordre{{ orderCount > 1 ? 's' }} en attente{% endif %}{% if orderCount > 0 and cancelCount > 0 %} et {% endif %}{% if cancelCount > 0 %}{{ cancelCount }} ordre{{ cancelCount > 1 ? 's' }} à annuler chez le courtier{% endif %}, frais estimés compris{% endif %}">
+                <span class="hidden [@container(min-width:1120px)]:inline text-tv-muted">Compte au {{ dashboard.marketDay.date|date('d/m/Y') }} : <strong class="text-white tabular-nums">{{ money.amount(valuation.equity) }}</strong></span>
+                <span class="hidden [@container(min-width:1260px)]:inline text-tv-muted">Titres : <strong class="text-white tabular-nums">{{ money.amount(dashboard.securitiesValue) }}</strong></span>
+                <span id="available-cash" class="hidden [@container(min-width:720px)]:inline text-tv-muted cursor-help" title="Espèces : {{ money.amount(valuation.cash) }}{% if orderCount + cancelCount > 0 %}, dont {{ money.amount(dashboard.blockedAmount) }} bloqués par {% if orderCount > 0 %}{{ orderCount }} ordre{{ orderCount > 1 ? 's' }} en attente{% endif %}{% if orderCount > 0 and cancelCount > 0 %} et {% endif %}{% if cancelCount > 0 %}{{ cancelCount }} ordre{{ cancelCount > 1 ? 's' }} à annuler chez le courtier{% endif %}, frais estimés compris{% endif %}">
                     {#- Le soulignement pointillé signale l'infobulle qui détaille le disponible -#}
                     <span class="underline decoration-dotted decoration-tv-muted underline-offset-4">Disponible</span> : <strong class="text-white tabular-nums">{{ money.amount(dashboard.availableCash) }}</strong>
                 </span>
-                <a id="cash-link" href="{{ path('app_cash') }}" data-turbo-frame="_top" class="text-tv-blue hover:text-white transition-colors">Apport / retrait</a>
-                <span class="text-tv-muted">+/- latente : <strong class="{{ money.trend(valuation.unrealizedPnl) }} tabular-nums">{{ money.signed(valuation.unrealizedPnl) }}</strong></span>
+                <a id="cash-link" href="{{ path('app_cash') }}" data-turbo-frame="_top" class="hidden [@container(min-width:560px)]:inline text-tv-blue hover:text-white transition-colors">Apport / retrait</a>
+                <span class="hidden [@container(min-width:880px)]:inline text-tv-muted">+/- latente : <strong class="{{ money.trend(valuation.unrealizedPnl) }} tabular-nums">{{ money.signed(valuation.unrealizedPnl) }}</strong></span>
             </div>
         {% endif %}
+    </div>
     </div>
 
     {% if dashboard is null %}

@@ -11,7 +11,7 @@ use App\Repository\ExecutionRepository;
 use App\Strategy\HoldingCalculator;
 
 /**
- * Met à jour le PRU et la plus-value enregistrés avec les ventes, après la correction d'un achat.
+ * Met à jour le PRU et la plus-value enregistrés avec les ventes, après la correction ou la suppression d'un achat.
  */
 final readonly class SaleRecalculator
 {
@@ -28,6 +28,21 @@ final readonly class SaleRecalculator
      * @return int Nombre de ventes recalculées
      */
     public function recalculateAfter(TradingPlan $plan, Execution $purchase): int
+    {
+        return $this->recalculate($plan, $purchase, true);
+    }
+
+    /**
+     * Recalcule les mêmes ventes comme si l'achat n'avait jamais eu lieu. Appeler avant de le supprimer.
+     *
+     * @return int Nombre de ventes recalculées
+     */
+    public function recalculateWithout(TradingPlan $plan, Execution $purchase): int
+    {
+        return $this->recalculate($plan, $purchase, false);
+    }
+
+    private function recalculate(TradingPlan $plan, Execution $purchase, bool $isPurchaseKept): int
     {
         $trades = [];
         $isAfterPurchase = false;
@@ -46,8 +61,13 @@ final readonly class SaleRecalculator
                 ++$count;
             }
 
+            if ($execution === $purchase) {
+                $isAfterPurchase = true;
+                if (!$isPurchaseKept) {
+                    continue;
+                }
+            }
             $trades[] = ['side' => $side, 'quantity' => $quantity, 'price' => $price, 'fees' => $fees];
-            $isAfterPurchase = $isAfterPurchase || $execution === $purchase;
         }
 
         return $count;

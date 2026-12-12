@@ -9,6 +9,7 @@ use App\Entity\User;
 use App\Enum\LineStatus;
 use App\Form\PurchasePriceType;
 use App\Service\ManualTrade;
+use App\Service\PositionRemover;
 use App\Service\PriceCorrection;
 use App\Service\PurchasePriceInput;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -25,6 +26,7 @@ final class PurchasePriceController extends AbstractController
 {
     public function __construct(
         private readonly ManualTrade $manualTrade,
+        private readonly PositionRemover $positionRemover,
     ) {
     }
 
@@ -62,6 +64,8 @@ final class PurchasePriceController extends AbstractController
             'form' => $form,
             'line' => $line,
             'purchase' => $purchase,
+            'manual' => $this->positionRemover->isManual($line),
+            'removable' => $this->positionRemover->canRemove($line),
         ]);
     }
 
