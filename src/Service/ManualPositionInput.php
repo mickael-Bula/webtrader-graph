@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Entity\Cycle;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
@@ -37,12 +38,28 @@ final class ManualPositionInput
     #[Assert\Positive(message: 'Le cours doit être supérieur à zéro.')]
     public ?float $underlyingPrice = null;
 
+    /** Cycle manuel en cours à rejoindre ; un nouveau cycle si absent */
+    public ?Cycle $cycle = null;
+
+    #[Assert\Positive(message: 'Le rang doit être supérieur à zéro.')]
+    public ?int $rank = null;
+
     #[Assert\Callback]
     public function validateSellTarget(ExecutionContextInterface $context): void
     {
         if (self::CORE === $this->type && null !== $this->vehicleSellTarget) {
             $context->buildViolation("Une position CORE n'a pas de cible de revente.")
                 ->atPath('vehicleSellTarget')
+                ->addViolation();
+        }
+        if (self::CORE === $this->type && null !== $this->cycle) {
+            $context->buildViolation('Une position CORE a son propre cycle.')
+                ->atPath('cycle')
+                ->addViolation();
+        }
+        if (self::CORE === $this->type && null !== $this->rank) {
+            $context->buildViolation("Une position CORE n'a pas de rang.")
+                ->atPath('rank')
                 ->addViolation();
         }
     }
@@ -63,6 +80,8 @@ final class ManualPositionInput
             $underlyingPrice,
             self::CORE === $this->type,
             $this->vehicleSellTarget,
+            $this->cycle,
+            $this->rank,
         );
     }
 }

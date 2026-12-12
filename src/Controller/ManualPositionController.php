@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Entity\Instrument;
+use App\Entity\Line;
 use App\Entity\TradingPlan;
 use App\Entity\User;
 use App\Form\ManualPositionType;
+use App\Repository\CycleRepository;
 use App\Repository\QuoteRepository;
 use App\Service\Dashboard\DashboardData;
 use App\Service\ManualPositionInput;
@@ -33,6 +35,7 @@ final class ManualPositionController extends AbstractController
         private readonly QuoteRepository $quoteRepository,
         private readonly PlanValuator $planValuator,
         private readonly ClockInterface $clock,
+        private readonly CycleRepository $cycleRepository,
     ) {
     }
 
@@ -48,7 +51,10 @@ final class ManualPositionController extends AbstractController
         }
 
         $input = new ManualPositionInput();
-        $form = $this->createForm(ManualPositionType::class, $input, ['sell_target_help' => $this->sellTargetHelp($plan, $vehicle)]);
+        $form = $this->createForm(ManualPositionType::class, $input, [
+            'sell_target_help' => $this->sellTargetHelp($plan, $vehicle),
+            'cycles' => $this->cycleRepository->findRunningManual($plan),
+        ]);
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
@@ -85,10 +91,25 @@ final class ManualPositionController extends AbstractController
             $plan->getVehicle()?->getSymbol(),
             number_format((float) $input->vehiclePrice, 2, ',', ' '),
             $input->tradeDate?->format('d/m/Y'),
-            $line->isCore() ? ', en CORE' : '',
+            $this->placement($line, $input),
         ));
 
         return true;
+    }
+
+    /**
+     * Fin du message : CORE, ou place de la ligne si ce n'est pas le rang 1 d'un nouveau cycle.
+     */
+    private function placement(Line $line, ManualPositionInput $input): string
+    {
+        if ($line->isCore()) {
+            return ', en CORE';
+        }
+        if (null !== $input->cycle) {
+            return sprintf(', R%d du cycle du %s', $line->getRank(), $line->getCycle()?->getTriggeredOn()?->format('d/m/Y'));
+        }
+
+        return 1 === $line->getRank() ? '' : sprintf(', R%d', $line->getRank());
     }
 
     private function underlyingClose(Instrument $vehicle, ManualPositionInput $input): ?float

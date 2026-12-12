@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
+use App\Entity\Cycle;
 use App\Entity\Instrument;
 use App\Entity\Line;
 use App\Entity\Portfolio;
@@ -13,6 +14,8 @@ use App\Enum\AccountType;
 use App\Enum\InstrumentType;
 use App\MarketData\QuoteData;
 use App\Repository\QuoteRepository;
+use App\Service\ManualPosition;
+use App\Service\ManualTrade;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -113,6 +116,78 @@ final class ManualPositionControllerTest extends WebTestCase
         self::assertSame(0, $this->entityManager->getRepository(Line::class)->count());
     }
 
+    public function testProposeLesCyclesManuelsEnCours(): void
+    {
+        $this->a1();
+        // Le CORE a un cycle clos : il ne peut pas recevoir de position
+        $this->manualTrade()->addPosition($this->plan(), new ManualPosition(new \DateTimeImmutable('2026-06-15'), 100, 18.0, 7600.0, true));
+
+        $crawler = $this->client->request('GET', '/positions/ajouter');
+
+        self::assertSame(['Nouveau cycle', 'Cycle du 09/09/2026 : R1 18 à 44,67 €'], $crawler->filter('select[name="manual_position[cycle]"] option')->each(static fn (Crawler $option): string => trim($option->text())));
+        // Aucune option marquée : le navigateur affiche la première, « Nouveau cycle », de valeur vide
+        self::assertSame('', $crawler->filter('select[name="manual_position[cycle]"] option')->first()->attr('value'));
+        self::assertSelectorNotExists('select[name="manual_position[cycle]"] option[selected]');
+    }
+
+    public function testAjouteUnePositionAuCycleDUnAchatDejaSaisi(): void
+    {
+        $a1 = $this->a1();
+        $cycleId = (string) $a1->getCycle()?->getId();
+
+        $this->submit(['tradeDate' => '2026-09-15', 'quantity' => '20', 'vehiclePrice' => '42.925', 'underlyingPrice' => '8080', 'type' => 'trading', 'cycle' => $cycleId]);
+
+        self::assertResponseRedirects('/?onglet=positions', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.position-flash-success', 'Position enregistrée : 20 LVC.PA à 42,93 € le 15/09/2026, R2 du cycle du 09/09/2026.');
+        $a2 = $this->entityManager->getRepository(Line::class)->findOneBy(['quantity' => 20]);
+        self::assertSame([$cycleId, 2], [(string) $a2?->getCycle()?->getId(), $a2?->getRank()]);
+    }
+
+    public function testGardeLeRangChoisi(): void
+    {
+        $this->submit(['tradeDate' => '2026-09-15', 'quantity' => '20', 'vehiclePrice' => '42.925', 'underlyingPrice' => '8080', 'type' => 'trading', 'rank' => '2']);
+
+        self::assertResponseRedirects('/?onglet=positions', 303);
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.position-flash-success', 'Position enregistrée : 20 LVC.PA à 42,93 € le 15/09/2026, R2.');
+        self::assertSame(2, $this->onlyLine()->getRank());
+    }
+
+    public function testAfficheLeRefusDUnRangDejaPris(): void
+    {
+        $a1 = $this->a1();
+
+        $crawler = $this->submit(['tradeDate' => '2026-09-15', 'quantity' => '20', 'vehiclePrice' => '42.925', 'underlyingPrice' => '8080', 'type' => 'trading', 'cycle' => (string) $a1->getCycle()?->getId(), 'rank' => '1']);
+
+        self::assertResponseIsUnprocessable();
+        self::assertAnySelectorTextSame('[role="alert"]', 'Le rang 1 est déjà pris dans ce cycle.');
+        self::assertSame('1', $crawler->filter('input[name="manual_position[rank]"]')->attr('value'));
+        self::assertSame(1, $this->entityManager->getRepository(Line::class)->count());
+    }
+
+    /**
+     * Le cycle en attente du moteur n'est pas proposé : envoyé quand même, il est refusé par le formulaire.
+     */
+    public function testRefuseUnCycleHorsDeLaListe(): void
+    {
+        $waiting = (new Cycle())->setReferenceHigh('8400.0000')->setEntrypoint('7900.0000');
+        $this->plan()->addCycle($waiting);
+        $this->entityManager->persist($waiting);
+        $this->entityManager->flush();
+
+        $crawler = $this->client->request('GET', '/positions/ajouter');
+        $form = $crawler->selectButton('Enregistrer')->form()->disableValidation();
+        foreach (['tradeDate' => '2026-09-15', 'quantity' => '20', 'vehiclePrice' => '42.925', 'underlyingPrice' => '8080', 'type' => 'trading', 'cycle' => (string) $waiting->getId()] as $field => $value) {
+            $form['manual_position['.$field.']'] = $value;
+        }
+        $this->client->submit($form);
+
+        self::assertResponseIsUnprocessable();
+        self::assertSame(0, $this->entityManager->getRepository(Line::class)->count());
+        self::assertCount(0, $waiting->getLines());
+    }
+
     /**
      * @return iterable<string, array{array<string, string>, string}>
      */
@@ -124,6 +199,8 @@ final class ManualPositionControllerTest extends WebTestCase
         yield 'date future' => [['tradeDate' => (new \DateTimeImmutable('tomorrow'))->format('Y-m-d')] + $valid, "La date d'achat ne peut pas être dans le futur."];
         yield 'type absent' => [array_diff_key($valid, ['type' => true]), 'Choisissez CORE ou trading.'];
         yield 'CORE avec cible' => [['vehicleSellTarget' => '25'] + $valid, "Une position CORE n'a pas de cible de revente."];
+        yield 'CORE avec rang' => [['rank' => '2'] + $valid, "Une position CORE n'a pas de rang."];
+        yield 'rang nul' => [['rank' => '0', 'type' => 'trading'] + $valid, 'Le rang doit être supérieur à zéro.'];
     }
 
     /**
@@ -172,6 +249,24 @@ final class ManualPositionControllerTest extends WebTestCase
         }
 
         return $this->client->submit($form);
+    }
+
+    /**
+     * A1 : 18 parts à 44,67 € le 09/09/2026, en trading, dans son propre cycle manuel.
+     */
+    private function a1(): Line
+    {
+        return $this->manualTrade()->addPosition($this->plan(), new ManualPosition(new \DateTimeImmutable('2026-09-09'), 18, 44.67, 8229.0, false));
+    }
+
+    private function manualTrade(): ManualTrade
+    {
+        return self::getContainer()->get(ManualTrade::class);
+    }
+
+    private function plan(): TradingPlan
+    {
+        return $this->entityManager->getRepository(TradingPlan::class)->findOneBy([]) ?? self::fail('Le plan doit exister.');
     }
 
     private function onlyLine(): Line

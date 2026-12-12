@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Form;
 
+use App\Entity\Cycle;
+use App\Entity\Line;
 use App\Service\ManualPositionInput;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
@@ -45,6 +47,22 @@ final class ManualPositionType extends AbstractType
                 'expanded' => true,
                 'placeholder' => false,
             ])
+            // Un cycle hors de la liste est refusé par le formulaire : seuls les cycles manuels en cours du plan y figurent
+            ->add('cycle', ChoiceType::class, [
+                'label' => 'Cycle (trading)',
+                'choices' => $options['cycles'],
+                'choice_value' => static fn (?Cycle $cycle): ?string => null === $cycle ? null : (string) $cycle->getId(),
+                'choice_label' => static fn (Cycle $cycle): string => self::cycleLabel($cycle),
+                'placeholder' => 'Nouveau cycle',
+                'required' => false,
+                'help' => "Un achat déjà saisi du même cycle d'achat.",
+            ])
+            ->add('rank', IntegerType::class, [
+                'label' => 'Rang',
+                'help' => 'Vide : premier rang libre.',
+                'required' => false,
+                'attr' => ['min' => 1],
+            ])
             ->add('vehicleSellTarget', NumberType::class, [
                 'label' => 'Cible de revente (€, facultative)',
                 'help' => $options['sell_target_help'],
@@ -68,7 +86,25 @@ final class ManualPositionType extends AbstractType
         $resolver->setDefaults([
             'data_class' => ManualPositionInput::class,
             'sell_target_help' => null,
+            'cycles' => [],
         ]);
         $resolver->setAllowedTypes('sell_target_help', ['null', 'string']);
+        $resolver->setAllowedTypes('cycles', Cycle::class.'[]');
+    }
+
+    /**
+     * « Cycle du 09/09/2026 : R1 18 à 44,67 € », chaque ligne avec sa quantité détenue et son prix d'achat.
+     */
+    private static function cycleLabel(Cycle $cycle): string
+    {
+        $lines = array_map(static function (Line $line): string {
+            if (0 === $line->getQuantity()) {
+                return sprintf('R%d vendue', $line->getRank());
+            }
+
+            return sprintf('R%d %d à %s €', $line->getRank(), $line->getQuantity(), number_format((float) $line->getVehicleBuyLimit(), 2, ',', ' '));
+        }, $cycle->getLines()->toArray());
+
+        return sprintf('Cycle du %s : %s', $cycle->getTriggeredOn()?->format('d/m/Y'), implode(', ', $lines));
     }
 }
