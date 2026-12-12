@@ -150,6 +150,36 @@ final class BrokerOrderControllerTest extends WebTestCase
         self::assertSame([39, '19.3600', $expiresAt], [$order->getPlacedQuantity(), $order->getPlacedVehicleLimit(), $order->getExpiresAt()?->format('Y-m-d')]);
     }
 
+    /**
+     * Le même formulaire envoyé deux fois, par exemple quand la réponse tarde : pas de message d'erreur.
+     */
+    public function testUnDeuxiemeEnvoiDeLaSaisieNEstPasUneErreur(): void
+    {
+        $form = $this->client->request('GET', '/')->filter('.order-placed form')->first()->form(['expiresAt' => (new \DateTimeImmutable('+3 months'))->format('Y-m-d')]);
+        $this->client->submit($form);
+        $this->client->followRedirect();
+
+        $this->client->submit($form);
+
+        $crawler = $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', "L'ordre R1 est déjà enregistré comme saisi.");
+        self::assertSelectorNotExists('.broker-flash-error');
+        self::assertSame(['À jour', 'À saisir', 'À saisir'], $this->states($crawler));
+    }
+
+    public function testUnDeuxiemeEnvoiDeLaSaisieGroupeeNEstPasUneErreur(): void
+    {
+        $form = $this->client->request('GET', '/')->filter('#all-orders-placed form')->form(['expiresAt' => (new \DateTimeImmutable('+3 months'))->format('Y-m-d')]);
+        $this->client->submit($form);
+        $this->client->followRedirect();
+
+        $this->client->submit($form);
+
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.broker-flash-success', 'Les ordres sont déjà enregistrés comme saisis.');
+        self::assertSelectorNotExists('.broker-flash-error');
+    }
+
     public function testLaPageRevientSurLOngletDesOrdres(): void
     {
         $this->client->request('GET', '/?onglet=ordres');

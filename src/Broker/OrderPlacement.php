@@ -43,12 +43,22 @@ final readonly class OrderPlacement
     /**
      * Confirme la saisie d'un ordre chez le courtier, tel qu'il est calculé aujourd'hui.
      *
+     * Un ordre déjà à jour est laissé tel quel : c'est le cas d'un formulaire envoyé deux fois.
+     *
+     * @return bool false si l'ordre était déjà enregistré comme saisi
+     *
      * @throws \DomainException si l'ordre n'est pas à saisir, ou si sa validité est déjà dépassée
      */
-    public function markPlaced(Line $line, \DateTimeImmutable $expiresAt): void
+    public function markPlaced(Line $line, \DateTimeImmutable $expiresAt): bool
     {
+        if (BrokerOrderState::UP_TO_DATE === $this->stateResolver->resolve($line, $this->today())) {
+            return false;
+        }
+
         $this->place($line, $expiresAt);
         $this->entityManager->flush();
+
+        return true;
     }
 
     /**

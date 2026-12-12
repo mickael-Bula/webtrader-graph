@@ -36,7 +36,13 @@ final class BrokerOrderController extends AbstractController
 
         $expiresAt = $this->expiresAt($request);
         if (null !== $expiresAt) {
-            $this->attempt(fn () => $this->orderPlacement->markPlaced($line, $expiresAt), sprintf("L'ordre R%d est enregistré comme saisi.", $line->getRank()));
+            try {
+                $placed = $this->orderPlacement->markPlaced($line, $expiresAt);
+                // Un deuxième envoi du même formulaire n'est pas une erreur
+                $this->addFlash('broker_success', sprintf($placed ? "L'ordre R%d est enregistré comme saisi." : "L'ordre R%d est déjà enregistré comme saisi.", $line->getRank()));
+            } catch (\DomainException $exception) {
+                $this->addFlash('broker_error', $exception->getMessage());
+            }
         }
 
         return $this->backToOrders();
@@ -51,7 +57,10 @@ final class BrokerOrderController extends AbstractController
         $expiresAt = $this->expiresAt($request);
         if (null !== $expiresAt) {
             $count = $this->orderPlacement->markAllPlaced($plan, $expiresAt);
-            $this->addFlash('broker_success', sprintf('%d ordre%s enregistré%2$s comme saisi%2$s.', $count, $count > 1 ? 's' : ''));
+            $this->addFlash('broker_success', 0 === $count
+                // Le bouton n'est proposé que s'il reste un ordre à saisir : c'est un deuxième envoi
+                ? 'Les ordres sont déjà enregistrés comme saisis.'
+                : sprintf('%d ordre%s enregistré%2$s comme saisi%2$s.', $count, $count > 1 ? 's' : ''));
         }
 
         return $this->backToOrders();

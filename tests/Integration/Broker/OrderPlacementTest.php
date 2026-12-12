@@ -52,7 +52,7 @@ final class OrderPlacementTest extends EngineTestCase
     {
         $order = $this->order(1);
 
-        $this->orderPlacement->markPlaced($order, new \DateTimeImmutable('2027-03-10'));
+        self::assertTrue($this->orderPlacement->markPlaced($order, new \DateTimeImmutable('2027-03-10')));
 
         self::assertSame('19.3600', $order->getPlacedVehicleLimit());
         self::assertSame(39, $order->getPlacedQuantity());
@@ -81,9 +81,25 @@ final class OrderPlacementTest extends EngineTestCase
         $this->orderPlacement->markPlaced($this->order(1), new \DateTimeImmutable('2026-12-09'));
     }
 
-    public function testRefuseDeSaisirUnOrdreDejaAJour(): void
+    /**
+     * Un formulaire envoyé deux fois : l'ordre déjà à jour garde sa saisie, sans nouvelle entrée au journal.
+     */
+    public function testUnOrdreDejaAJourEstLaisseTelQuel(): void
     {
         $order = $this->order(1)->markPlaced(new \DateTimeImmutable('2027-06-30'));
+        $this->entityManager->flush();
+        $entries = $this->entityManager->getRepository(LogEntry::class)->count([]);
+
+        self::assertFalse($this->orderPlacement->markPlaced($order, new \DateTimeImmutable('2027-03-10')));
+
+        self::assertSame('2027-06-30', $order->getExpiresAt()?->format('Y-m-d'));
+        self::assertSame($entries, $this->entityManager->getRepository(LogEntry::class)->count([]));
+    }
+
+    public function testRefuseDeSaisirUnOrdreAAnnuler(): void
+    {
+        $order = $this->order(2)->markPlaced(new \DateTimeImmutable('2027-03-10'))->setStatus(LineStatus::CANCELLED);
+        $this->entityManager->flush();
 
         $this->expectExceptionObject(new \DomainException("Cet ordre n'est pas à saisir chez le courtier."));
 
