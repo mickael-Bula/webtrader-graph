@@ -7,14 +7,16 @@ export const ASSETS_CONFIG = {
         name: 'CAC 40',
         currency: 'PTS',
         currencySymbol: '',
-        decimals: 2
+        decimals: 2,
+        macdScaleDecimals: 1 // Le MACD du CAC est de l'ordre de la centaine
     },
     'LVC.PA': {
         symbol: 'LVC.PA',
         name: 'Amundi CAC 40 x2',
         currency: 'EUR',
         currencySymbol: '€',
-        decimals: 2
+        decimals: 2,
+        macdScaleDecimals: 2 // Le MACD du LVC est de l'ordre du dixième
     }
 };
 

@@ -56,8 +56,14 @@ const OSCILLATOR_OPTIONS = {
     crosshairMarkerVisible: false,
 };
 // Le MACD du LVC (cours d'une vingtaine d'euros) est de l'ordre du centime
+// Le MACD est exprimé dans l'unité du cours : la précision de son échelle dépend de l'actif.
+// La légende garde quatre décimales pour lire les petites valeurs.
 const MACD_DECIMALS = 4;
-const MACD_FORMAT = { type: 'price', precision: MACD_DECIMALS, minMove: 0.0001 };
+
+function macdFormat(symbol) {
+    const precision = ASSETS_CONFIG[symbol].macdScaleDecimals;
+    return { type: 'price', precision, minMove: 10 ** -precision };
+}
 
 /**
  * Initialisation du graphique TradingView Lightweight Charts
@@ -71,6 +77,8 @@ export function initChart() {
             textColor: '#787B86',
             fontFamily: "'Inter', sans-serif",
             fontSize: 11,
+            // Séparateurs de panneaux : gris discret, comme les bordures (le blanc par défaut tranche sur le fond sombre)
+            panes: { separatorColor: '#2A2E39' },
         },
         grid: {
             vertLines: { color: 'rgba(42, 46, 57, 0.45)' },
@@ -252,6 +260,11 @@ export function drawChart(fitContent = true) {
         rsiSeries.setData(data.indicators.rsiSeries);
     }
     if (macdSeries) {
+        // L'échelle du MACD suit l'actif affiché, sans reconstruire le panneau
+        const priceFormat = macdFormat(symbol);
+        for (const series of [macdSeries, macdSignalSeries, macdHistogramSeries]) {
+            series.applyOptions({ priceFormat });
+        }
         macdSeries.setData(data.indicators.macd);
         macdSignalSeries.setData(data.indicators.macdSignal);
         macdHistogramSeries.setData(data.indicators.macdHistogram.map(toHistogramBar));
@@ -304,9 +317,9 @@ function syncLowerPanes() {
     // Un indice égal au nombre de panneaux crée un nouveau panneau à la suite des autres
     if (state.indicators.macd) {
         const pane = chart.panes().length;
-        macdHistogramSeries = chart.addSeries(HistogramSeries, { ...OSCILLATOR_OPTIONS, priceFormat: MACD_FORMAT }, pane);
-        macdSeries = chart.addSeries(LineSeries, { ...OSCILLATOR_OPTIONS, priceFormat: MACD_FORMAT, color: MACD_COLOR, lineWidth: 1 }, pane);
-        macdSignalSeries = chart.addSeries(LineSeries, { ...OSCILLATOR_OPTIONS, priceFormat: MACD_FORMAT, color: MACD_SIGNAL_COLOR, lineWidth: 1 }, pane);
+        macdHistogramSeries = chart.addSeries(HistogramSeries, { ...OSCILLATOR_OPTIONS, priceFormat: macdFormat(state.currentSymbol) }, pane);
+        macdSeries = chart.addSeries(LineSeries, { ...OSCILLATOR_OPTIONS, priceFormat: macdFormat(state.currentSymbol), color: MACD_COLOR, lineWidth: 1 }, pane);
+        macdSignalSeries = chart.addSeries(LineSeries, { ...OSCILLATOR_OPTIONS, priceFormat: macdFormat(state.currentSymbol), color: MACD_SIGNAL_COLOR, lineWidth: 1 }, pane);
     }
 
     if (state.indicators.rsi) {
