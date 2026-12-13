@@ -20,6 +20,25 @@ export const ASSETS_CONFIG = {
     }
 };
 
+/**
+ * Indicateurs actifs au chargement : seule source de vérité.
+ * Le menu Indicateurs (cases et compteur) est synchronisé sur ces valeurs au démarrage du dashboard.
+ */
+export const DEFAULT_INDICATORS = Object.freeze({
+    sma20: true,
+    sma50: true,
+    bb: false,
+    rsi: true,
+    macd: false
+});
+
+/**
+ * Nombre d'indicateurs actifs, affiché dans le badge du menu Indicateurs
+ */
+export function countActiveIndicators(indicators) {
+    return Object.values(indicators).filter(Boolean).length;
+}
+
 // État global de l'application
 export const state = {};
 
@@ -30,13 +49,7 @@ export function resetState() {
     Object.assign(state, {
         currentSymbol: '^FCHI',
         timeframe: '1D', // '1D', '1W', '1M'
-        indicators: {
-            sma20: true,
-            sma50: true,
-            bb: false,
-            rsi: false,
-            macd: false
-        },
+        indicators: { ...DEFAULT_INDICATORS },
         strategyLevels: 'pending', // 'hidden', 'pending' (ordres en attente), 'held' (positions en cours)
         levels: {}, // Niveaux de la stratégie, par mode puis par symbole
         dailyCandles: {}, // Historique quotidien de chaque actif

@@ -67,20 +67,19 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('aside #sim-entry', 'Le simulateur est absent.');
     }
 
-    public function testLeMenuProposeLesOscillateursDecochesParDefaut(): void
+    public function testLeMenuProposeLesOscillateurs(): void
     {
         $this->logIn();
 
         $this->client->request('GET', '/');
 
-        foreach (['chk-rsi', 'chk-macd'] as $id) {
+        // L'état par défaut (cases cochées, badge) n'est plus rendu par le serveur : state.js le définit
+        // et le dashboard synchronise le menu au démarrage (voir tests/JavaScript/state.test.mjs)
+        foreach (['chk-sma20', 'chk-sma50', 'chk-bb', 'chk-rsi', 'chk-macd'] as $id) {
             self::assertSelectorExists(sprintf('#indicators-menu input#%s[type="checkbox"]', $id), sprintf('La case %s est absente.', $id));
-            self::assertSelectorNotExists(sprintf('#indicators-menu input#%s[checked]', $id), sprintf('La case %s doit être décochée.', $id));
         }
-        // Les superpositions gardent leur état par défaut : le badge compte SMA 20 et SMA 50
-        self::assertSelectorTextSame('#active-ind-count', '2');
-        // Légendes masquées tant que les cases sont décochées
-        self::assertSelectorExists('#legend-rsi-wrap.hidden #legend-rsi');
+        self::assertSelectorExists('#toggle-indicators-btn #active-ind-count', 'Le badge des indicateurs est absent.');
+        self::assertSelectorExists('#legend-rsi-wrap #legend-rsi');
         self::assertSelectorExists('#legend-macd-wrap.hidden #legend-macd');
     }
 
