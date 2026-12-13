@@ -16,6 +16,18 @@ Les tests utilisent une base PostgreSQL 16 locale, lancée par Docker. Ils ne to
 
 Toutes ces commandes se lancent à la racine du projet, Docker étant démarré.
 
+## Tests JavaScript
+
+Le calcul des indicateurs (RSI, MACD) est testé avec le lanceur intégré de Node, sans dépendance ni base de données. PHPUnit ne les exécute pas : il faut les lancer à la main.
+
+| Action | Commande |
+|---|---|
+| Lancer les tests JavaScript | `node --test tests/JavaScript/` |
+| Régénérer la fixture du RSI | `node tests/JavaScript/generate-rsi-reference.mjs` |
+| Régénérer la fixture du MACD | `node tests/JavaScript/generate-macd-reference.mjs` |
+
+Les fixtures sont produites par des générateurs écrits indépendamment du code de production. Il ne s'agit pas de valeurs publiées par un tiers.
+
 ## Démarrer
 
 ```bash
