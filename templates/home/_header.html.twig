@@ -93,6 +93,28 @@
                     </label>
                 </div>
 
+                <!-- Oscillateurs : chacun a son propre panneau sous le graphique des prix -->
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-tv-muted mt-3 mb-2 pb-1.5 border-b border-tv-border">
+                    Oscillateurs (panneaux séparés)
+                </div>
+                <div class="space-y-2">
+                    <label class="flex items-center justify-between p-1.5 rounded-lg hover:bg-tv-hover cursor-pointer">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#7E57C2]"></span>
+                            <span class="text-xs font-medium text-white">RSI (14)</span>
+                        </div>
+                        <input type="checkbox" id="chk-rsi" class="accent-tv-blue w-4 h-4 rounded cursor-pointer">
+                    </label>
+
+                    <label class="flex items-center justify-between p-1.5 rounded-lg hover:bg-tv-hover cursor-pointer">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#2962FF]"></span>
+                            <span class="text-xs font-medium text-white">MACD (12, 26, 9)</span>
+                        </div>
+                        <input type="checkbox" id="chk-macd" class="accent-tv-blue w-4 h-4 rounded cursor-pointer">
+                    </label>
+                </div>
+
                 {% if dashboard %}
                     <!-- Niveaux de la stratégie : un seul jeu de lignes à la fois -->
                     <fieldset id="strategy-levels" class="mt-3 pt-2 border-t border-tv-border">

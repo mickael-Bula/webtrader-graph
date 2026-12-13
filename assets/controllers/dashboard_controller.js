@@ -71,8 +71,10 @@ function bindUIEvents(signal) {
         state.indicators.sma20 = document.getElementById('chk-sma20').checked;
         state.indicators.sma50 = document.getElementById('chk-sma50').checked;
         state.indicators.bb = document.getElementById('chk-bb').checked;
+        state.indicators.rsi = document.getElementById('chk-rsi').checked;
+        state.indicators.macd = document.getElementById('chk-macd').checked;
 
-        const count = [state.indicators.sma20, state.indicators.sma50, state.indicators.bb].filter(Boolean).length;
+        const count = Object.values(state.indicators).filter(Boolean).length;
         document.getElementById('active-ind-count').textContent = count;
 
         renderActiveChart(false);
@@ -81,6 +83,8 @@ function bindUIEvents(signal) {
     document.getElementById('chk-sma20').addEventListener('change', updateIndicatorState);
     document.getElementById('chk-sma50').addEventListener('change', updateIndicatorState);
     document.getElementById('chk-bb').addEventListener('change', updateIndicatorState);
+    document.getElementById('chk-rsi').addEventListener('change', updateIndicatorState);
+    document.getElementById('chk-macd').addEventListener('change', updateIndicatorState);
 
     // Niveaux de la stratégie : masqués, ordres en attente ou positions en cours
     document.querySelectorAll('input[name="strategy-levels"]').forEach((radio) => {

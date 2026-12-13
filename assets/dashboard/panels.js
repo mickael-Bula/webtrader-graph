@@ -78,10 +78,11 @@ export function updateTechnicalPanel() {
     const config = ASSETS_CONFIG[symbol];
     const data = state.marketData[symbol];
     const quote = state.latestQuotes[symbol];
-    const rsi = data.indicators.rsi;
+    // Sans assez de bougies, le RSI n'existe pas : affichage neutre
+    const rsi = data.indicators.rsi ?? 50;
 
     // RSI Visuel
-    document.getElementById('rsi-value').textContent = rsi.toFixed(1);
+    document.getElementById('rsi-value').textContent = data.indicators.rsi === null ? '--' : rsi.toFixed(1);
     const rsiBar = document.getElementById('rsi-bar-fill');
     const rsiStatus = document.getElementById('rsi-status-text');
     rsiBar.style.width = `${Math.min(100, Math.max(0, rsi))}%`;

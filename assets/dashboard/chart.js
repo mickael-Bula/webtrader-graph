@@ -1,4 +1,4 @@
-import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
+import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from 'lightweight-charts';
 import { formatCompactNumber } from './format.js';
 import { ASSETS_CONFIG, state } from './state.js';
 
@@ -10,6 +10,12 @@ let chart = null;
 let resizeObserver = null;
 let candleSeries = null;
 let volumeSeries = null;
+let rsiSeries = null;
+let macdSeries = null;
+let macdSignalSeries = null;
+let macdHistogramSeries = null;
+// Panneaux du bas actuellement construits (ex. « macd+rsi »), pour ne les reconstruire que s'ils changent
+let lowerPanesKey = null;
 let sma20Series = null;
 let sma50Series = null;
 let bbUpperSeries = null;
@@ -26,6 +32,39 @@ const LEVEL_STYLES = {
     pru: { color: '#F59E0B', lineStyle: LineStyle.Solid },
 };
 
+// Couleurs des indicateurs d'oscillation (panneaux sous le graphique des prix)
+const RSI_COLOR = '#7E57C2';
+// Seuils du RSI : 70 en rouge (suracheté, risque de baisse), 30 en vert (survendu), traits pleins de 1 px
+const RSI_LEVELS = [
+    { price: 70, color: '#F23645' },
+    { price: 30, color: '#089981' },
+];
+const RSI_LEVEL_WIDTH = 1;
+const MACD_COLOR = '#2962FF';
+const MACD_SIGNAL_COLOR = '#FF9800';
+const HISTOGRAM_UP_COLOR = '#089981';
+const HISTOGRAM_DOWN_COLOR = '#F23645';
+
+// Poids du panneau des prix par rapport aux autres panneaux (poids 1)
+const PRICE_PANE_STRETCH = 4;
+
+// Options communes des séries des panneaux du bas : ni étiquette ni ligne de dernière valeur
+// (elles s'affichaient sur l'échelle, « 0 » sans volume)
+const OSCILLATOR_OPTIONS = {
+    lastValueVisible: false,
+    priceLineVisible: false,
+    crosshairMarkerVisible: false,
+};
+// Le MACD du LVC (cours d'une vingtaine d'euros) est de l'ordre du centime
+// Le MACD est exprimé dans l'unité du cours : la précision de son échelle dépend de l'actif.
+// La légende garde quatre décimales pour lire les petites valeurs.
+const MACD_DECIMALS = 4;
+
+function macdFormat(symbol) {
+    const precision = ASSETS_CONFIG[symbol].macdScaleDecimals;
+    return { type: 'price', precision, minMove: 10 ** -precision };
+}
+
 /**
  * Initialisation du graphique TradingView Lightweight Charts
  */
@@ -38,6 +77,8 @@ export function initChart() {
             textColor: '#787B86',
             fontFamily: "'Inter', sans-serif",
             fontSize: 11,
+            // Séparateurs de panneaux : gris discret, comme les bordures (le blanc par défaut tranche sur le fond sombre)
+            panes: { separatorColor: '#2A2E39' },
         },
         grid: {
             vertLines: { color: 'rgba(42, 46, 57, 0.45)' },
@@ -60,10 +101,8 @@ export function initChart() {
         },
         rightPriceScale: {
             borderColor: '#2A2E39',
-            scaleMargins: {
-                top: 0.14,    // Espace en haut pour la légende flottante
-                bottom: 0.22, // Espace en bas pour l'histogramme des volumes
-            },
+            // Marges par défaut de tous les panneaux ; celles des prix sont réglées sur candleSeries
+            scaleMargins: { top: 0.1, bottom: 0.1 },
         },
         timeScale: {
             borderColor: '#2A2E39',
@@ -82,7 +121,7 @@ export function initChart() {
     });
 
     // 1. Série Chandeliers Japonais
-    candleSeries = chart.addCandlestickSeries({
+    candleSeries = chart.addSeries(CandlestickSeries, {
         upColor: '#089981',
         downColor: '#F23645',
         borderVisible: false,
@@ -91,23 +130,18 @@ export function initChart() {
         autoscaleInfoProvider: includeStrategyLevels,
     });
 
-    // 2. Série Histogramme des Volumes (intégrée en bas)
-    volumeSeries = chart.addHistogramSeries({
-        priceFormat: { type: 'volume' },
-        priceScaleId: '', // Échelle séparée superposée
-        // Ni étiquette ni ligne de dernière valeur : elles s'affichaient sur l'échelle des prix (« 0 » sans volume)
-        lastValueVisible: false,
-        priceLineVisible: false,
-    });
-    volumeSeries.priceScale().applyOptions({
+    candleSeries.priceScale().applyOptions({
         scaleMargins: {
-            top: 0.82, // Occupe les 18% inférieurs du graphique
-            bottom: 0,
+            top: 0.14,    // Espace en haut pour la légende flottante
+            bottom: 0.05,
         },
     });
 
+    // 2. Panneaux du bas : MACD et RSI selon les cases cochées, puis volumes (toujours en dernier)
+    syncLowerPanes();
+
     // 3. Courbe SMA 20
-    sma20Series = chart.addLineSeries({
+    sma20Series = chart.addSeries(LineSeries, {
         color: '#00BCD4',
         lineWidth: 2,
         crosshairMarkerVisible: false,
@@ -116,7 +150,7 @@ export function initChart() {
     });
 
     // 4. Courbe SMA 50
-    sma50Series = chart.addLineSeries({
+    sma50Series = chart.addSeries(LineSeries, {
         color: '#EC407A',
         lineWidth: 2,
         crosshairMarkerVisible: false,
@@ -125,7 +159,7 @@ export function initChart() {
     });
 
     // 5. Bandes de Bollinger (Supérieure & Inférieure)
-    bbUpperSeries = chart.addLineSeries({
+    bbUpperSeries = chart.addSeries(LineSeries, {
         color: 'rgba(156, 39, 176, 0.75)',
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
@@ -134,7 +168,7 @@ export function initChart() {
         lastValueVisible: false,
     });
 
-    bbLowerSeries = chart.addLineSeries({
+    bbLowerSeries = chart.addSeries(LineSeries, {
         color: 'rgba(156, 39, 176, 0.75)',
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
@@ -161,6 +195,10 @@ export function initChart() {
         const s50 = param.seriesData.get(sma50Series);
         const bbU = param.seriesData.get(bbUpperSeries);
         const bbL = param.seriesData.get(bbLowerSeries);
+        const rsi = rsiSeries ? param.seriesData.get(rsiSeries) : null;
+        const macd = macdSeries ? param.seriesData.get(macdSeries) : null;
+        const macdSignal = macdSignalSeries ? param.seriesData.get(macdSignalSeries) : null;
+        const macdHistogram = macdHistogramSeries ? param.seriesData.get(macdHistogramSeries) : null;
 
         updateOHLCLegend({
             ...candle,
@@ -168,7 +206,11 @@ export function initChart() {
             sma20: s20 ? s20.value : null,
             sma50: s50 ? s50.value : null,
             bbUpper: bbU ? bbU.value : null,
-            bbLower: bbL ? bbL.value : null
+            bbLower: bbL ? bbL.value : null,
+            rsi: rsi ? rsi.value : null,
+            macd: macd ? macd.value : null,
+            macdSignal: macdSignal ? macdSignal.value : null,
+            macdHistogram: macdHistogram ? macdHistogram.value : null
         });
     });
 
@@ -190,6 +232,8 @@ export function destroyChart() {
     resizeObserver.disconnect();
     chart.remove();
     chart = null;
+    volumeSeries = rsiSeries = macdSeries = macdSignalSeries = macdHistogramSeries = null;
+    lowerPanesKey = null;
     strategyLines = [];
     strategyPrices = [];
 }
@@ -205,9 +249,26 @@ export function drawChart(fitContent = true) {
     // Injection des bougies
     candleSeries.setData(data.candles);
 
+    // Panneaux du bas : ajoutés ou retirés selon les cases cochées
+    syncLowerPanes();
+
     // Injection des volumes colorés selon le sens de la bougie
     const volumes = data.candles.map(toVolumeBar);
     volumeSeries.setData(volumes);
+
+    if (rsiSeries) {
+        rsiSeries.setData(data.indicators.rsiSeries);
+    }
+    if (macdSeries) {
+        // L'échelle du MACD suit l'actif affiché, sans reconstruire le panneau
+        const priceFormat = macdFormat(symbol);
+        for (const series of [macdSeries, macdSignalSeries, macdHistogramSeries]) {
+            series.applyOptions({ priceFormat });
+        }
+        macdSeries.setData(data.indicators.macd);
+        macdSignalSeries.setData(data.indicators.macdSignal);
+        macdHistogramSeries.setData(data.indicators.macdHistogram.map(toHistogramBar));
+    }
 
     // Injection conditionnelle des indicateurs techniques
     sma20Series.setData(state.indicators.sma20 ? data.indicators.sma20 : []);
@@ -221,6 +282,8 @@ export function drawChart(fitContent = true) {
     document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
     document.getElementById('legend-sma50-wrap').classList.toggle('hidden', !state.indicators.sma50);
     document.getElementById('legend-bb-wrap').classList.toggle('hidden', !state.indicators.bb);
+    document.getElementById('legend-rsi-wrap').classList.toggle('hidden', !state.indicators.rsi);
+    document.getElementById('legend-macd-wrap').classList.toggle('hidden', !state.indicators.macd);
 
     if (fitContent) {
         fitChart();
@@ -229,6 +292,72 @@ export function drawChart(fitContent = true) {
     // Mise à jour de la légende sur la dernière bougie
     const lastCandle = data.candles[data.candles.length - 1];
     updateOHLCLegend(lastCandle);
+}
+
+/**
+ * Construit les panneaux sous le graphique des prix, de haut en bas : MACD, RSI, volumes.
+ * Un panneau décoché n'existe pas : ses séries sont retirées, sans bande vide.
+ * Les panneaux ne sont reconstruits que si la combinaison de cases a changé.
+ */
+function syncLowerPanes() {
+    const key = [state.indicators.macd ? 'macd' : '', state.indicators.rsi ? 'rsi' : '', 'volume'].filter(Boolean).join('+');
+    if (!chart || key === lowerPanesKey) return;
+
+    for (const series of [volumeSeries, rsiSeries, macdSeries, macdSignalSeries, macdHistogramSeries]) {
+        if (series) chart.removeSeries(series);
+    }
+    volumeSeries = rsiSeries = macdSeries = macdSignalSeries = macdHistogramSeries = null;
+
+    // Un panneau dont on a retiré toutes les séries est supprimé, sauf celui des prix (indice 0)
+    const panes = chart.panes();
+    for (let index = panes.length - 1; index > 0; index--) {
+        if (panes[index].getSeries().length === 0) chart.removePane(index);
+    }
+
+    // Un indice égal au nombre de panneaux crée un nouveau panneau à la suite des autres
+    if (state.indicators.macd) {
+        const pane = chart.panes().length;
+        macdHistogramSeries = chart.addSeries(HistogramSeries, { ...OSCILLATOR_OPTIONS, priceFormat: macdFormat(state.currentSymbol) }, pane);
+        macdSeries = chart.addSeries(LineSeries, { ...OSCILLATOR_OPTIONS, priceFormat: macdFormat(state.currentSymbol), color: MACD_COLOR, lineWidth: 1 }, pane);
+        macdSignalSeries = chart.addSeries(LineSeries, { ...OSCILLATOR_OPTIONS, priceFormat: macdFormat(state.currentSymbol), color: MACD_SIGNAL_COLOR, lineWidth: 1 }, pane);
+    }
+
+    if (state.indicators.rsi) {
+        rsiSeries = chart.addSeries(LineSeries, {
+            ...OSCILLATOR_OPTIONS,
+            color: RSI_COLOR,
+            lineWidth: 1,
+            priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
+            // Échelle fixe de 0 à 100
+            autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+        }, chart.panes().length);
+        for (const { price, color } of RSI_LEVELS) {
+            rsiSeries.createPriceLine({
+                price,
+                color,
+                lineWidth: RSI_LEVEL_WIDTH,
+                lineStyle: LineStyle.Solid,
+                axisLabelVisible: false,
+                title: '',
+            });
+        }
+    }
+
+    volumeSeries = chart.addSeries(HistogramSeries, {
+        ...OSCILLATOR_OPTIONS,
+        priceFormat: { type: 'volume' },
+    }, chart.panes().length);
+    volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.1, bottom: 0 } });
+
+    chart.panes().forEach((pane, index) => pane.setStretchFactor(index === 0 ? PRICE_PANE_STRETCH : 1));
+    lowerPanesKey = key;
+}
+
+/**
+ * Convertit un point de l'histogramme du MACD en barre colorée selon son signe
+ */
+function toHistogramBar(point) {
+    return { ...point, color: point.value >= 0 ? HISTOGRAM_UP_COLOR : HISTOGRAM_DOWN_COLOR };
 }
 
 /**
@@ -340,4 +469,15 @@ export function updateOHLCLegend(bar) {
     if (lastBbU && lastBbL) {
         document.getElementById('legend-bb').textContent = `${lastBbU.toFixed(dec)} / ${lastBbL.toFixed(dec)}`;
     }
+
+    // Oscillateurs : valeur survolée, sinon dernière valeur de la série, sinon « -- » (historique trop court).
+    // Les comparaisons à null (et non à 0) gardent les valeurs nulles, fréquentes pour le MACD.
+    const lastOf = (series) => (series.length ? series[series.length - 1].value : null);
+    const show = (id, value, decimals) => {
+        document.getElementById(id).textContent = value === null ? '--' : value.toFixed(decimals);
+    };
+    show('legend-rsi', bar.rsi ?? lastOf(data.indicators.rsiSeries), 1);
+    show('legend-macd', bar.macd ?? lastOf(data.indicators.macd), MACD_DECIMALS);
+    show('legend-macd-signal', bar.macdSignal ?? lastOf(data.indicators.macdSignal), MACD_DECIMALS);
+    show('legend-macd-histogram', bar.macdHistogram ?? lastOf(data.indicators.macdHistogram), MACD_DECIMALS);
 }
