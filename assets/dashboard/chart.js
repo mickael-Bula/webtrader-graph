@@ -1,4 +1,4 @@
-import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
+import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from 'lightweight-charts';
 import { formatCompactNumber } from './format.js';
 import { ASSETS_CONFIG, state } from './state.js';
 
@@ -82,7 +82,7 @@ export function initChart() {
     });
 
     // 1. Série Chandeliers Japonais
-    candleSeries = chart.addCandlestickSeries({
+    candleSeries = chart.addSeries(CandlestickSeries, {
         upColor: '#089981',
         downColor: '#F23645',
         borderVisible: false,
@@ -92,7 +92,7 @@ export function initChart() {
     });
 
     // 2. Série Histogramme des Volumes (intégrée en bas)
-    volumeSeries = chart.addHistogramSeries({
+    volumeSeries = chart.addSeries(HistogramSeries, {
         priceFormat: { type: 'volume' },
         priceScaleId: '', // Échelle séparée superposée
         // Ni étiquette ni ligne de dernière valeur : elles s'affichaient sur l'échelle des prix (« 0 » sans volume)
@@ -107,7 +107,7 @@ export function initChart() {
     });
 
     // 3. Courbe SMA 20
-    sma20Series = chart.addLineSeries({
+    sma20Series = chart.addSeries(LineSeries, {
         color: '#00BCD4',
         lineWidth: 2,
         crosshairMarkerVisible: false,
@@ -116,7 +116,7 @@ export function initChart() {
     });
 
     // 4. Courbe SMA 50
-    sma50Series = chart.addLineSeries({
+    sma50Series = chart.addSeries(LineSeries, {
         color: '#EC407A',
         lineWidth: 2,
         crosshairMarkerVisible: false,
@@ -125,7 +125,7 @@ export function initChart() {
     });
 
     // 5. Bandes de Bollinger (Supérieure & Inférieure)
-    bbUpperSeries = chart.addLineSeries({
+    bbUpperSeries = chart.addSeries(LineSeries, {
         color: 'rgba(156, 39, 176, 0.75)',
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
@@ -134,7 +134,7 @@ export function initChart() {
         lastValueVisible: false,
     });
 
-    bbLowerSeries = chart.addLineSeries({
+    bbLowerSeries = chart.addSeries(LineSeries, {
         color: 'rgba(156, 39, 176, 0.75)',
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
