@@ -34,8 +34,12 @@ const LEVEL_STYLES = {
 
 // Couleurs des indicateurs d'oscillation (panneaux sous le graphique des prix)
 const RSI_COLOR = '#7E57C2';
-const RSI_LEVELS = [30, 70];
-const RSI_LEVEL_COLOR = 'rgba(120, 123, 134, 0.7)';
+// Seuils du RSI : 70 en rouge (suracheté, risque de baisse), 30 en vert (survendu), traits pleins de 1 px
+const RSI_LEVELS = [
+    { price: 70, color: '#F23645' },
+    { price: 30, color: '#089981' },
+];
+const RSI_LEVEL_WIDTH = 1;
 const MACD_COLOR = '#2962FF';
 const MACD_SIGNAL_COLOR = '#FF9800';
 const HISTOGRAM_UP_COLOR = '#089981';
@@ -314,12 +318,12 @@ function syncLowerPanes() {
             // Échelle fixe de 0 à 100
             autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
         }, chart.panes().length);
-        for (const price of RSI_LEVELS) {
+        for (const { price, color } of RSI_LEVELS) {
             rsiSeries.createPriceLine({
                 price,
-                color: RSI_LEVEL_COLOR,
-                lineWidth: 1,
-                lineStyle: LineStyle.Dotted,
+                color,
+                lineWidth: RSI_LEVEL_WIDTH,
+                lineStyle: LineStyle.Solid,
                 axisLabelVisible: false,
                 title: '',
             });
