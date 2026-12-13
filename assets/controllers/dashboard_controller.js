@@ -3,7 +3,7 @@ import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
 import { calculateRiskReward, initPositionSimulator } from '../dashboard/simulator.js';
-import { ASSETS_CONFIG, resetState, state } from '../dashboard/state.js';
+import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dashboard/state.js';
 
 /**
  * Affiche l'actif et l'unité de temps sélectionnés dans le graphique et les panneaux
@@ -16,6 +16,16 @@ function renderActiveChart(fitContent = true) {
     updateHeaderUI();
     updateTechnicalPanel();
     initPositionSimulator(candles[candles.length - 1].close, ASSETS_CONFIG[state.currentSymbol].decimals);
+}
+
+/**
+ * Aligne les cases et le badge du menu Indicateurs sur l'état (source de vérité : DEFAULT_INDICATORS)
+ */
+function syncIndicatorMenu() {
+    for (const [name, active] of Object.entries(state.indicators)) {
+        document.getElementById(`chk-${name}`).checked = active;
+    }
+    document.getElementById('active-ind-count').textContent = countActiveIndicators(state.indicators);
 }
 
 /**
@@ -74,9 +84,7 @@ function bindUIEvents(signal) {
         state.indicators.rsi = document.getElementById('chk-rsi').checked;
         state.indicators.macd = document.getElementById('chk-macd').checked;
 
-        const count = Object.values(state.indicators).filter(Boolean).length;
-        document.getElementById('active-ind-count').textContent = count;
-
+        syncIndicatorMenu();
         renderActiveChart(false);
     };
 
@@ -119,6 +127,7 @@ export default class extends Controller {
 
         resetState();
         state.levels = this.hasLevelsTarget ? JSON.parse(this.levelsTarget.dataset.levels) : {};
+        syncIndicatorMenu();
         initChart();
         this.trackPanelSubmissions(this.abortController.signal);
         this.start(this.abortController.signal);
