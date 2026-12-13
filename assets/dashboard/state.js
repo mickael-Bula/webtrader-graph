@@ -31,7 +31,9 @@ export function resetState() {
         indicators: {
             sma20: true,
             sma50: true,
-            bb: false
+            bb: false,
+            rsi: false,
+            macd: false
         },
         strategyLevels: 'pending', // 'hidden', 'pending' (ordres en attente), 'held' (positions en cours)
         levels: {}, // Niveaux de la stratégie, par mode puis par symbole
