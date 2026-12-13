@@ -67,6 +67,23 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('aside #sim-entry', 'Le simulateur est absent.');
     }
 
+    public function testLeMenuProposeLesOscillateursDecochesParDefaut(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        foreach (['chk-rsi', 'chk-macd'] as $id) {
+            self::assertSelectorExists(sprintf('#indicators-menu input#%s[type="checkbox"]', $id), sprintf('La case %s est absente.', $id));
+            self::assertSelectorNotExists(sprintf('#indicators-menu input#%s[checked]', $id), sprintf('La case %s doit être décochée.', $id));
+        }
+        // Les superpositions gardent leur état par défaut : le badge compte SMA 20 et SMA 50
+        self::assertSelectorTextSame('#active-ind-count', '2');
+        // Légendes masquées tant que les cases sont décochées
+        self::assertSelectorExists('#legend-rsi-wrap.hidden #legend-rsi');
+        self::assertSelectorExists('#legend-macd-wrap.hidden #legend-macd');
+    }
+
     public function testInviteAConfigurerLePortefeuille(): void
     {
         $this->logIn();

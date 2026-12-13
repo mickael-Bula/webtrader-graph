@@ -52,7 +52,8 @@ const OSCILLATOR_OPTIONS = {
     crosshairMarkerVisible: false,
 };
 // Le MACD du LVC (cours d'une vingtaine d'euros) est de l'ordre du centime
-const MACD_FORMAT = { type: 'price', precision: 4, minMove: 0.0001 };
+const MACD_DECIMALS = 4;
+const MACD_FORMAT = { type: 'price', precision: MACD_DECIMALS, minMove: 0.0001 };
 
 /**
  * Initialisation du graphique TradingView Lightweight Charts
@@ -182,6 +183,10 @@ export function initChart() {
         const s50 = param.seriesData.get(sma50Series);
         const bbU = param.seriesData.get(bbUpperSeries);
         const bbL = param.seriesData.get(bbLowerSeries);
+        const rsi = rsiSeries ? param.seriesData.get(rsiSeries) : null;
+        const macd = macdSeries ? param.seriesData.get(macdSeries) : null;
+        const macdSignal = macdSignalSeries ? param.seriesData.get(macdSignalSeries) : null;
+        const macdHistogram = macdHistogramSeries ? param.seriesData.get(macdHistogramSeries) : null;
 
         updateOHLCLegend({
             ...candle,
@@ -189,7 +194,11 @@ export function initChart() {
             sma20: s20 ? s20.value : null,
             sma50: s50 ? s50.value : null,
             bbUpper: bbU ? bbU.value : null,
-            bbLower: bbL ? bbL.value : null
+            bbLower: bbL ? bbL.value : null,
+            rsi: rsi ? rsi.value : null,
+            macd: macd ? macd.value : null,
+            macdSignal: macdSignal ? macdSignal.value : null,
+            macdHistogram: macdHistogram ? macdHistogram.value : null
         });
     });
 
@@ -256,6 +265,8 @@ export function drawChart(fitContent = true) {
     document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
     document.getElementById('legend-sma50-wrap').classList.toggle('hidden', !state.indicators.sma50);
     document.getElementById('legend-bb-wrap').classList.toggle('hidden', !state.indicators.bb);
+    document.getElementById('legend-rsi-wrap').classList.toggle('hidden', !state.indicators.rsi);
+    document.getElementById('legend-macd-wrap').classList.toggle('hidden', !state.indicators.macd);
 
     if (fitContent) {
         fitChart();
@@ -441,4 +452,15 @@ export function updateOHLCLegend(bar) {
     if (lastBbU && lastBbL) {
         document.getElementById('legend-bb').textContent = `${lastBbU.toFixed(dec)} / ${lastBbL.toFixed(dec)}`;
     }
+
+    // Oscillateurs : valeur survolée, sinon dernière valeur de la série, sinon « -- » (historique trop court).
+    // Les comparaisons à null (et non à 0) gardent les valeurs nulles, fréquentes pour le MACD.
+    const lastOf = (series) => (series.length ? series[series.length - 1].value : null);
+    const show = (id, value, decimals) => {
+        document.getElementById(id).textContent = value === null ? '--' : value.toFixed(decimals);
+    };
+    show('legend-rsi', bar.rsi ?? lastOf(data.indicators.rsiSeries), 1);
+    show('legend-macd', bar.macd ?? lastOf(data.indicators.macd), MACD_DECIMALS);
+    show('legend-macd-signal', bar.macdSignal ?? lastOf(data.indicators.macdSignal), MACD_DECIMALS);
+    show('legend-macd-histogram', bar.macdHistogram ?? lastOf(data.indicators.macdHistogram), MACD_DECIMALS);
 }
