@@ -34,7 +34,7 @@ export function resetState() {
             sma20: true,
             sma50: true,
             bb: false,
-            rsi: false,
+            rsi: true,
             macd: false
         },
         strategyLevels: 'pending', // 'hidden', 'pending' (ordres en attente), 'held' (positions en cours)

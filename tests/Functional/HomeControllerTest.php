@@ -67,7 +67,7 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('aside #sim-entry', 'Le simulateur est absent.');
     }
 
-    public function testLeMenuProposeLesOscillateursDecochesParDefaut(): void
+    public function testLeMenuCocheLeRsiEtDecocheLeMacdParDefaut(): void
     {
         $this->logIn();
 
@@ -75,12 +75,13 @@ final class HomeControllerTest extends WebTestCase
 
         foreach (['chk-rsi', 'chk-macd'] as $id) {
             self::assertSelectorExists(sprintf('#indicators-menu input#%s[type="checkbox"]', $id), sprintf('La case %s est absente.', $id));
-            self::assertSelectorNotExists(sprintf('#indicators-menu input#%s[checked]', $id), sprintf('La case %s doit être décochée.', $id));
         }
-        // Les superpositions gardent leur état par défaut : le badge compte SMA 20 et SMA 50
-        self::assertSelectorTextSame('#active-ind-count', '2');
-        // Légendes masquées tant que les cases sont décochées
-        self::assertSelectorExists('#legend-rsi-wrap.hidden #legend-rsi');
+        self::assertSelectorExists('#indicators-menu input#chk-rsi[checked]', 'La case chk-rsi doit être cochée.');
+        self::assertSelectorNotExists('#indicators-menu input#chk-macd[checked]', 'La case chk-macd doit être décochée.');
+        // Le badge compte SMA 20, SMA 50 et RSI
+        self::assertSelectorTextSame('#active-ind-count', '3');
+        // La légende du RSI existe (affichée par le graphique) ; celle du MACD reste masquée tant que la case est décochée
+        self::assertSelectorExists('#legend-rsi-wrap #legend-rsi');
         self::assertSelectorExists('#legend-macd-wrap.hidden #legend-macd');
     }
 
