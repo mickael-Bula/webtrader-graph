@@ -84,4 +84,19 @@ class CashMovementRepository extends ServiceEntityRepository
 
         return $flows;
     }
+
+    /**
+     * Retourne la date du premier apport ou retrait d'un portefeuille, ou null s'il n'y en a aucun.
+     */
+    public function findFirstValueDate(Portfolio $portfolio): ?\DateTimeImmutable
+    {
+        $date = $this->createQueryBuilder('movement')
+            ->select('MIN(movement.valueDate)')
+            ->where('movement.portfolio = :portfolio')
+            ->setParameter('portfolio', $portfolio)
+            ->getQuery()
+            ->getSingleScalarResult();
+
+        return \is_string($date) ? new \DateTimeImmutable($date) : null;
+    }
 }
