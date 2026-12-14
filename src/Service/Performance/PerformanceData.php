@@ -5,18 +5,12 @@ declare(strict_types=1);
 namespace App\Service\Performance;
 
 use App\Entity\Execution;
-use App\Entity\Instrument;
 use App\Entity\Line;
-use App\Entity\Portfolio;
 use App\Entity\TradingPlan;
 use App\Enum\ExecutionSide;
 use App\Enum\SaleCategory;
-use App\MarketData\MarketDay;
-use App\Repository\CashMovementRepository;
-use App\Repository\ExecutionRepository;
 use App\Repository\LineRepository;
 use App\Repository\QuoteRepository;
-use App\Service\PlanValuation;
 use App\Service\PlanValuator;
 use Psr\Clock\ClockInterface;
 
@@ -30,9 +24,7 @@ final readonly class PerformanceData
         private LineRepository $lineRepository,
         private QuoteRepository $quoteRepository,
         private PlanValuator $planValuator,
-        private PeriodPerformanceCalculator $periodCalculator,
-        private ExecutionRepository $executionRepository,
-        private CashMovementRepository $cashMovementRepository,
+        private PeriodPerformanceBuilder $periodPerformanceBuilder,
         private ClockInterface $clock,
     ) {
     }
@@ -61,62 +53,8 @@ final readonly class PerformanceData
             $heldLots,
             $valuation,
             $marketDay->date,
-            $this->periodPerformance($plan, $vehicle, $marketDay, $valuation, $valuationDate),
+            $this->periodPerformanceBuilder->build($plan, $marketDay, $valuation, $valuationDate),
         );
-    }
-
-    /**
-     * Compare le portefeuille à l'indice du plan, du début de la période à la dernière séance cotée.
-     *
-     * @return PeriodPerformance|null null si l'historique ne permet pas la comparaison : pas de cours de l'indice au départ,
-     *                                parts détenues sans cotation au départ, ou période sans jour
-     */
-    private function periodPerformance(TradingPlan $plan, Instrument $vehicle, MarketDay $marketDay, PlanValuation $valuation, \DateTimeImmutable $valuationDate): ?PeriodPerformance
-    {
-        $portfolio = $plan->getPortfolio() ?? throw new \LogicException('Le plan doit avoir un portefeuille.');
-        $startDate = $this->startDate($portfolio, $marketDay->date);
-        $startIndex = $this->quoteRepository->findLastClose($vehicle->getUnderlying() ?? $vehicle, $startDate);
-        if (null === $startIndex) {
-            return null;
-        }
-
-        // La valeur de fin compte les mouvements jusqu'à aujourd'hui : un mouvement postérieur à la dernière séance pèse nul
-        $flows = array_map(
-            static fn (array $flow): array => ['date' => min($flow['date'], $marketDay->date), 'amount' => $flow['amount']],
-            $this->cashMovementRepository->findFlowsBetween($portfolio, $startDate, $valuationDate),
-        );
-
-        try {
-            return $this->periodCalculator->calculate(
-                $startDate,
-                $this->planValuator->equityAt($portfolio, $startDate),
-                $startIndex,
-                $marketDay->date,
-                $valuation->equity,
-                (float) $marketDay->underlying->close,
-                $flows,
-            );
-        } catch (\DomainException) {
-            return null;
-        }
-    }
-
-    /**
-     * Clôture de départ de la comparaison : le 31/12 précédent, ou la veille du premier événement du portefeuille
-     * (création, premier achat ou vente, premier apport ou retrait) s'il est plus récent.
-     */
-    private function startDate(Portfolio $portfolio, \DateTimeImmutable $endDate): \DateTimeImmutable
-    {
-        $events = array_map(
-            static fn (\DateTimeImmutable $date): \DateTimeImmutable => new \DateTimeImmutable($date->format('Y-m-d')),
-            array_values(array_filter([
-                $portfolio->getCreatedAt(),
-                $this->executionRepository->findFirstTradeDate($portfolio),
-                $this->cashMovementRepository->findFirstValueDate($portfolio),
-            ])),
-        );
-
-        return max(new \DateTimeImmutable(sprintf('%d-12-31', (int) $endDate->format('Y') - 1)), min($events)->modify('-1 day'));
     }
 
     private function heldLot(Line $line, float $close, \DateTimeImmutable $today): HeldLot
