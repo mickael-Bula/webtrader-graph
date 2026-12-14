@@ -1,0 +1,75 @@
+{% import 'home/_money.html.twig' as money %}
+{# Stratégie active : les positions en cours s'il y en a, sinon les ordres en attente. Les deux vues sont rendues, l'autre est masquée. #}
+{% set strategy = dashboard.activeStrategy %}
+{% set defaultView = strategy.defaultView %}
+{% set views = {
+    held: {title: 'Positions en cours', rows: strategy.heldRows, empty: 'Aucune position en cours.', gap: 'Écart avant revente'},
+    pending: {title: 'Ordres en attente', rows: strategy.pendingRows, empty: 'Aucun ordre en attente.', gap: 'Écart avant achat'},
+} %}
+<section id="active-strategy" class="bg-tv-bg rounded-xl p-3 border border-tv-border flex flex-col gap-2.5" data-default-view="{{ defaultView }}">
+    <div class="flex items-center justify-between border-b border-tv-border/60 pb-2">
+        <div class="flex items-baseline gap-2">
+            <span class="text-xs font-bold text-white">Stratégie active</span>
+            <span class="text-[11px] text-tv-muted">au {{ dashboard.marketDay.date|date('d/m/Y') }}</span>
+        </div>
+        {# Switch : même choix que le sélecteur de niveaux du graphique (« Stratégie » du menu), qu'il pilote #}
+        <div id="active-strategy-switch" role="radiogroup" aria-label="Vue de la stratégie" class="inline-flex rounded-lg border border-tv-border overflow-hidden text-[11px] font-medium">
+            {% for view, label in {held: 'En cours', pending: 'En attente'} %}
+                <label class="relative cursor-pointer">
+                    <input type="radio" name="active-strategy-view" value="{{ view }}"{{ view == defaultView ? ' checked' }} class="peer sr-only">
+                    <span class="block px-2 py-1 text-tv-muted peer-checked:bg-tv-blue peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-tv-blue">{{ label }}</span>
+                </label>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% for view, data in views %}
+        <div id="active-strategy-{{ view }}" class="space-y-2"{{ view != defaultView ? ' hidden' }}>
+            <p class="text-[11px] font-bold uppercase tracking-wider text-tv-blue">{{ data.title }}</p>
+
+            {% if view == 'held' and data.rows is not empty %}
+                <p class="text-[11px] text-tv-muted">
+                    Entrée à <strong id="active-strategy-entry" class="text-white tabular-nums">{{ strategy.entryLevel is not null ? money.amount(strategy.entryLevel, '') : '--' }}</strong>
+                    {% if strategy.entryDate %}le <strong class="text-white tabular-nums">{{ strategy.entryDate|date('d/m/Y') }}</strong>{% endif %}
+                </p>
+            {% elseif view == 'pending' %}
+                <p class="text-[11px] text-tv-muted">
+                    Last high <strong id="active-strategy-last-high" class="text-white tabular-nums">{{ strategy.lastHigh is not null ? money.amount(strategy.lastHigh, '') : '--' }}</strong>
+                    {% if strategy.lastHighVehicle is not null %}<span class="tabular-nums">({{ money.price(strategy.lastHighVehicle) }})</span>{% endif %}
+                </p>
+            {% endif %}
+
+            {% if data.rows is empty %}
+                <p class="text-[11px] text-tv-muted">{{ data.empty }}</p>
+            {% else %}
+                <table class="w-full text-xs tabular-nums">
+                    <thead>
+                        <tr class="text-[10px] text-tv-muted text-left">
+                            <th class="font-normal pb-1">{{ view == 'held' ? 'Cible' : 'Buy limit' }}</th>
+                            <th class="font-normal pb-1 text-right">Niveau</th>
+                            <th class="font-normal pb-1 text-right whitespace-nowrap">{{ data.gap }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in data.rows %}
+                            <tr class="border-t border-tv-border/40">
+                                <td class="py-1 text-white font-medium">
+                                    {{ row.label }}
+                                    {% if row.buyDate %}<span class="block text-[10px] text-tv-muted font-normal">acheté {{ money.price(row.buyPrice) }} le {{ row.buyDate|date('d/m/Y') }}</span>{% endif %}
+                                </td>
+                                <td class="py-1 text-right font-mono text-white whitespace-nowrap">
+                                    {{ row.level is not null ? money.price(row.level) : '--' }}
+                                    {% if row.underlyingLevel is not null %}<span class="block text-[10px] text-tv-muted">CAC {{ money.amount(row.underlyingLevel, '') }}</span>{% endif %}
+                                </td>
+                                <td class="py-1 text-right font-mono font-bold whitespace-nowrap {{ row.reached ? 'text-tv-green' : 'text-white' }}">
+                                    {{ row.gapPercent is not null ? money.amount(row.gapPercent, '%') : '--' }}
+                                    {% if row.reached %}<span class="block text-[10px] font-normal">atteint</span>{% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% endif %}
+        </div>
+    {% endfor %}
+</section>

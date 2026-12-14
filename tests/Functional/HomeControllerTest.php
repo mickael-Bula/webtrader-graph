@@ -64,7 +64,83 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('main #tab-positions', 'Le panneau inférieur est absent.');
         self::assertSelectorExists('aside #watchlist-container', 'La watchlist est absente.');
         self::assertSelectorExists('aside #rsi-value', "L'analyse technique est absente.");
-        self::assertSelectorExists('aside #sim-entry', 'Le simulateur est absent.');
+    }
+
+    public function testLeSimulateurDePositionEstRemplaceParLaStrategieActive(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorNotExists('#sim-entry');
+        self::assertSelectorNotExists('#sim-rr-badge');
+        self::assertSelectorExists('aside #active-strategy');
+    }
+
+    /**
+     * Ligne de trading R2 achetée 22 € le 02/12 (cible de 26,40 €) et ordre R3 à 18,48 € ; dernier cours du LVC : 25 €.
+     */
+    public function testLaStrategieActiveMontreParDefautLesPositionsEnCours(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorExists('#active-strategy[data-default-view="held"]');
+        self::assertSelectorNotExists('#active-strategy-held[hidden]');
+        self::assertSelectorExists('#active-strategy-pending[hidden]');
+        self::assertSame(
+            ['Cible R2 acheté 22,00 € le 02/12/2026', '26,40 €', '5,60 %'],
+            $this->activeStrategyCells('held'),
+        );
+        self::assertSelectorTextSame('#active-strategy-entry', '7 520,00');
+        self::assertSame('Écart avant revente', trim($this->client->getCrawler()->filter('#active-strategy-held thead th')->last()->text()));
+    }
+
+    public function testLaStrategieActiveBasculeSurLesOrdresEnAttenteSansPositionEnCours(): void
+    {
+        $plan = $this->createPortfolio();
+        // La ligne de trading R2 est vendue en entier
+        foreach ($plan->getCycles() as $cycle) {
+            foreach ($cycle->getLines() as $line) {
+                if (!$line->isCore() && null !== $line->getId()) {
+                    $line->addExecution((new Execution())->setSide(ExecutionSide::SELL)->setQuantity(30)->setPrice('26')->setPruBefore('22')->setRealizedPnl('120')->setTradeDate(new \DateTimeImmutable('2026-12-03')));
+                    $line->setQuantity(0)->setSoldQuantity(30)->setStatus(LineStatus::CLOSED);
+                }
+            }
+        }
+        self::getContainer()->get(EntityManagerInterface::class)->flush();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorExists('#active-strategy[data-default-view="pending"]');
+        self::assertSelectorExists('#active-strategy-held[hidden]');
+        self::assertSelectorNotExists('#active-strategy-pending[hidden]');
+        self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="pending"][checked]');
+        self::assertSame(['Achat R3', '18,48 € CAC 7 360,00', '26,08 %'], $this->activeStrategyCells('pending'));
+        self::assertSelectorTextContains('#active-strategy-last-high', '--');
+        self::assertSame('Écart avant achat', trim($this->client->getCrawler()->filter('#active-strategy-pending thead th')->last()->text()));
+    }
+
+    public function testLeSwitchDeLaStrategieActiveProposeLesDeuxVues(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        $inputs = $this->client->getCrawler()->filter('#active-strategy-switch input[name="active-strategy-view"]');
+        self::assertSame(['held', 'pending'], $inputs->each(static fn ($input): string => (string) $input->attr('value')));
+        self::assertSelectorExists('#active-strategy-switch input[value="held"][checked]');
+        self::assertSelectorNotExists('#active-strategy-switch input[value="pending"][checked]');
+    }
+
+    public function testSansPortefeuilleLaStrategieActiveEstAbsente(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorNotExists('#active-strategy');
     }
 
     public function testLeMenuProposeLesOscillateurs(): void
@@ -317,7 +393,8 @@ final class HomeControllerTest extends WebTestCase
         // PRU fiscal : (800 + 660) / 70
         self::assertEqualsWithDelta(1460 / 70, $levels['held']['LVC.PA'][2]['price'], 1e-9);
 
-        self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="pending"][checked]');
+        // Une ligne de trading est détenue : le graphique et la card montrent les positions en cours
+        self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="held"][checked]');
         self::assertCount(3, $this->client->getCrawler()->filter('#strategy-levels input[type="radio"]'));
     }
 
@@ -457,5 +534,13 @@ final class HomeControllerTest extends WebTestCase
         $quoteRepository->upsert($lvc, [new QuoteData($date, 25, 25, 25, 25)]);
 
         return $plan;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function activeStrategyCells(string $view): array
+    {
+        return $this->client->getCrawler()->filter(sprintf('#active-strategy-%s tbody td', $view))->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? ''));
     }
 }

@@ -71,11 +71,10 @@ export function renderWatchlist(onSelect) {
 }
 
 /**
- * Met à jour le panneau "Niveaux & Analyse Technique" (RSI, Supports, Résistances)
+ * Met à jour le panneau "Niveaux & Analyse Technique" (RSI et signal)
  */
 export function updateTechnicalPanel() {
     const symbol = state.currentSymbol;
-    const config = ASSETS_CONFIG[symbol];
     const data = state.marketData[symbol];
     const quote = state.latestQuotes[symbol];
     // Sans assez de bougies, le RSI n'existe pas : affichage neutre
@@ -100,14 +99,6 @@ export function updateTechnicalPanel() {
         rsiStatus.textContent = 'Neutre';
         rsiStatus.className = 'text-[11px] font-medium text-tv-text';
     }
-
-    // Calcul des plus hauts/bas récents (20 dernières bougies) pour Support / Résistance
-    const recent = data.candles.slice(-20);
-    const resistance = Math.max(...recent.map(c => c.high));
-    const support = Math.min(...recent.map(c => c.low));
-
-    document.getElementById('tech-resistance').textContent = `${resistance.toFixed(config.decimals)} ${config.currencySymbol}`;
-    document.getElementById('tech-support').textContent = `${support.toFixed(config.decimals)} ${config.currencySymbol}`;
 
     // Signal global basé sur SMA 20 et RSI
     const lastSma20 = data.indicators.sma20[data.indicators.sma20.length - 1]?.value || quote.price;

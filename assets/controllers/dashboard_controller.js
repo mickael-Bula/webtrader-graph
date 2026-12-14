@@ -1,9 +1,9 @@
 import { Controller } from '@hotwired/stimulus';
 import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
+import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_strategy.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
-import { calculateRiskReward, initPositionSimulator } from '../dashboard/simulator.js';
-import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dashboard/state.js';
+import { countActiveIndicators, resetState, state } from '../dashboard/state.js';
 
 /**
  * Affiche l'actif et l'unité de temps sélectionnés dans le graphique et les panneaux
@@ -15,7 +15,6 @@ function renderActiveChart(fitContent = true) {
     drawChart(fitContent);
     updateHeaderUI();
     updateTechnicalPanel();
-    initPositionSimulator(candles[candles.length - 1].close, ASSETS_CONFIG[state.currentSymbol].decimals);
 }
 
 /**
@@ -98,18 +97,19 @@ function bindUIEvents(signal) {
     document.querySelectorAll('input[name="strategy-levels"]').forEach((radio) => {
         radio.addEventListener('change', () => {
             state.strategyLevels = radio.value;
+            syncActiveStrategy(state.strategyLevels);
             renderActiveChart(false);
         });
+    });
+
+    // Switch de la card « Stratégie active » : positions en cours ou ordres en attente, graphique compris
+    document.querySelectorAll('input[name="active-strategy-view"]').forEach((toggle) => {
+        toggle.addEventListener('change', () => selectStrategyView(toggle.value));
     });
 
     // 4. Bouton Reset Zoom
     document.getElementById('reset-chart-btn').addEventListener('click', () => {
         fitChart();
-    });
-
-    // 5. Écouteurs du simulateur de position (Entrée, SL, TP)
-    ['sim-entry', 'sim-sl', 'sim-tp'].forEach(id => {
-        document.getElementById(id).addEventListener('input', calculateRiskReward);
     });
 }
 
@@ -128,9 +128,20 @@ export default class extends Controller {
         resetState();
         state.levels = this.hasLevelsTarget ? JSON.parse(this.levelsTarget.dataset.levels) : {};
         syncIndicatorMenu();
+        this.syncStrategyLevels();
         initChart();
         this.trackPanelSubmissions(this.abortController.signal);
         this.start(this.abortController.signal);
+    }
+
+    /**
+     * Reprend le mode de niveaux choisi par le serveur (positions en cours s'il y en a, sinon ordres en attente)
+     * et aligne la card « Stratégie active » dessus
+     */
+    syncStrategyLevels() {
+        const checked = this.element.querySelector('input[name="strategy-levels"]:checked');
+        if (checked) state.strategyLevels = checked.value;
+        syncActiveStrategy(state.strategyLevels);
     }
 
     /**

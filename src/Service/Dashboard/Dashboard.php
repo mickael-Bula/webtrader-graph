@@ -78,6 +78,14 @@ final readonly class Dashboard
     }
 
     /**
+     * Stratégie active, pour la card du dashboard.
+     */
+    public function activeStrategy(): ActiveStrategy
+    {
+        return new ActiveStrategy($this);
+    }
+
+    /**
      * Valeur des titres détenus, tous plans confondus (€).
      */
     public function securitiesValue(): float
