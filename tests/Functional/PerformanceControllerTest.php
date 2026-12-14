@@ -78,6 +78,46 @@ final class PerformanceControllerTest extends WebTestCase
         self::assertSelectorTextSame('#held-total', 'Total 50 1 150,00 € +168,10 €');
     }
 
+    /**
+     * Le jeu de base n'a qu'un cours du CAC, celui de la dernière séance : rien ne permet de comparer au départ.
+     */
+    public function testSansCoursDeLIndiceAuDepartLaComparaisonEstIndisponible(): void
+    {
+        $this->client->request('GET', '/performance');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#period-performance-missing', 'Comparaison indisponible');
+        self::assertSelectorNotExists('#period-portfolio');
+    }
+
+    /**
+     * Portefeuille créé le jour du premier achat : départ le 14/06/2026, CAC à 7 500 puis 8 000 : +6,67 %. Le portefeuille passe de 2 900 € à
+     * 3 068,10 € (espèces 1 918,10 € et 50 parts à 23 €) : +168,10 €, soit +5,80 %.
+     */
+    public function testComparePortefeuilleEtIndice(): void
+    {
+        $portfolio = $this->plan->getPortfolio();
+        self::assertNotNull($portfolio);
+        // La date de création est celle de l'horloge : on la fixe pour que l'essai ne dépende pas du jour où il tourne
+        (new \ReflectionProperty($portfolio, 'createdAt'))->setValue($portfolio, new \DateTimeImmutable('2026-06-15 12:00'));
+        $this->entityManager->flush();
+        $cac = $this->plan->getVehicle()?->getUnderlying();
+        self::assertNotNull($cac);
+        self::getContainer()->get(QuoteRepository::class)->upsert($cac, [new QuoteData(new \DateTimeImmutable('2026-06-14'), 7500, 7500, 7500, 7500)]);
+
+        $this->client->request('GET', '/performance');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('#period-performance-title', 'Portefeuille et CAC 40 depuis le 14/06/2026');
+        self::assertSelectorTextSame('#period-portfolio', '+5,80 %');
+        self::assertSelectorTextSame('#period-gain', '+168,10 €');
+        self::assertSelectorTextSame('#period-index', '+6,67 %');
+        self::assertSelectorTextSame('#period-gap', '-0,87 pts');
+        self::assertSelectorExists('#period-portfolio.text-tv-green');
+        self::assertSelectorExists('#period-gap.text-tv-red');
+        self::assertSelectorNotExists('#period-performance-missing');
+    }
+
     public function testAfficheLaVenteDePhase2EtSesPartsGratuites(): void
     {
         $this->sellInPhaseTwo();

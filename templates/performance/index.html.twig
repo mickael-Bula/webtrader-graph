@@ -22,6 +22,8 @@
             </div>
         {% endfor %}
 
+        {{ include('performance/_benchmark.html.twig') }}
+
         {% if performance.report.sales is empty %}
             <p id="no-sales" class="bg-tv-panel border border-tv-border rounded-xl p-4 text-tv-muted">
                 Aucune vente pour l'instant : les statistiques apparaîtront ici dès la première.
