@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
+import { syncActiveStrategy } from '../dashboard/active_strategy.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
 import { countActiveIndicators, resetState, state } from '../dashboard/state.js';
@@ -96,6 +97,7 @@ function bindUIEvents(signal) {
     document.querySelectorAll('input[name="strategy-levels"]').forEach((radio) => {
         radio.addEventListener('change', () => {
             state.strategyLevels = radio.value;
+            syncActiveStrategy(state.strategyLevels);
             renderActiveChart(false);
         });
     });
@@ -121,9 +123,20 @@ export default class extends Controller {
         resetState();
         state.levels = this.hasLevelsTarget ? JSON.parse(this.levelsTarget.dataset.levels) : {};
         syncIndicatorMenu();
+        this.syncStrategyLevels();
         initChart();
         this.trackPanelSubmissions(this.abortController.signal);
         this.start(this.abortController.signal);
+    }
+
+    /**
+     * Reprend le mode de niveaux choisi par le serveur (positions en cours s'il y en a, sinon ordres en attente)
+     * et aligne la card « Stratégie active » dessus
+     */
+    syncStrategyLevels() {
+        const checked = this.element.querySelector('input[name="strategy-levels"]:checked');
+        if (checked) state.strategyLevels = checked.value;
+        syncActiveStrategy(state.strategyLevels);
     }
 
     /**

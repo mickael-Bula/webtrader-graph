@@ -122,7 +122,7 @@
                         {% for value, label in {hidden: 'Masquée', pending: 'Ordres en attente', held: 'Positions en cours'} %}
                             <label class="flex items-center justify-between p-1.5 rounded-lg hover:bg-tv-hover cursor-pointer">
                                 <span class="text-xs font-medium text-white">{{ label }}</span>
-                                <input type="radio" name="strategy-levels" value="{{ value }}"{{ value == 'pending' ? ' checked' }} class="accent-tv-blue w-4 h-4 cursor-pointer">
+                                <input type="radio" name="strategy-levels" value="{{ value }}"{{ value == dashboard.activeStrategy.defaultView ? ' checked' }} class="accent-tv-blue w-4 h-4 cursor-pointer">
                             </label>
                         {% endfor %}
                         <!-- Légende : un échantillon de chaque trait -->

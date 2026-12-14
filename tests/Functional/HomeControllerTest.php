@@ -115,6 +115,7 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('#active-strategy[data-default-view="pending"]');
         self::assertSelectorExists('#active-strategy-held[hidden]');
         self::assertSelectorNotExists('#active-strategy-pending[hidden]');
+        self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="pending"][checked]');
         self::assertSame(['Achat R3', '18,48 € CAC 7 360,00', '26,08 %'], $this->activeStrategyCells('pending'));
         self::assertSelectorTextContains('#active-strategy-last-high', '--');
     }
@@ -378,7 +379,8 @@ final class HomeControllerTest extends WebTestCase
         // PRU fiscal : (800 + 660) / 70
         self::assertEqualsWithDelta(1460 / 70, $levels['held']['LVC.PA'][2]['price'], 1e-9);
 
-        self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="pending"][checked]');
+        // Une ligne de trading est détenue : le graphique et la card montrent les positions en cours
+        self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="held"][checked]');
         self::assertCount(3, $this->client->getCrawler()->filter('#strategy-levels input[type="radio"]'));
     }
 
