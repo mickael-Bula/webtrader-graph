@@ -157,4 +157,22 @@ class ExecutionRepository extends ServiceEntityRepository
 
         return (float) $builder->getQuery()->getSingleScalarResult();
     }
+
+    /**
+     * Retourne la date du premier achat ou de la première vente d'un portefeuille, ou null s'il n'y en a aucun.
+     */
+    public function findFirstTradeDate(Portfolio $portfolio): ?\DateTimeImmutable
+    {
+        $date = $this->createQueryBuilder('execution')
+            ->select('MIN(execution.tradeDate)')
+            ->join('execution.line', 'line')
+            ->join('line.cycle', 'cycle')
+            ->join('cycle.tradingPlan', 'plan')
+            ->where('plan.portfolio = :portfolio')
+            ->setParameter('portfolio', $portfolio)
+            ->getQuery()
+            ->getSingleScalarResult();
+
+        return \is_string($date) ? new \DateTimeImmutable($date) : null;
+    }
 }

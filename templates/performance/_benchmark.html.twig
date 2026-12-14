@@ -1,0 +1,39 @@
+{% import 'home/_money.html.twig' as money %}
+{# Indice de comparaison : le CAC 40, sous-jacent du seul plan pour l'instant #}
+{% set period = performance.periodPerformance %}
+
+<section id="period-performance" aria-labelledby="period-performance-title" class="bg-tv-panel border border-tv-border rounded-xl p-4">
+    {% if period is null %}
+        <h2 id="period-performance-title" class="text-base font-semibold text-white">Portefeuille et CAC 40</h2>
+        <p id="period-performance-missing" class="mt-1 text-xs text-tv-muted">
+            Comparaison indisponible : il manque des cours au début de la période, ou le portefeuille est trop récent.
+        </p>
+    {% else %}
+        <h2 id="period-performance-title" class="text-base font-semibold text-white">
+            Portefeuille et CAC 40 depuis le <span id="period-start">{{ period.startDate|date('d/m/Y') }}</span>
+        </h2>
+        <p class="mb-3 text-xs text-tv-muted">
+            Jusqu'à la clôture du {{ period.endDate|date('d/m/Y') }}, positions en cours comprises. Les apports et retraits
+            ne comptent pas comme une performance.
+        </p>
+        <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
+            <div class="rounded-lg border border-tv-border p-3">
+                <dt class="text-xs text-tv-muted">Portefeuille</dt>
+                <dd id="period-portfolio" class="text-xl font-bold {{ money.trend(period.portfolioPercent) }}">{{ money.signed(period.portfolioPercent, '%') }}</dd>
+                <dd id="period-gain" class="text-xs text-tv-muted">
+                    {{ money.signed(period.gain) }}{% if period.netFlows != 0 %}, hors {{ money.signed(period.netFlows) }} d'apports nets{% endif %}
+                </dd>
+            </div>
+            <div class="rounded-lg border border-tv-border p-3">
+                <dt class="text-xs text-tv-muted">CAC 40</dt>
+                <dd id="period-index" class="text-xl font-bold text-white">{{ money.signed(period.indexPercent, '%') }}</dd>
+                <dd class="text-xs text-tv-muted">indice de cours, dividendes exclus</dd>
+            </div>
+            <div class="rounded-lg border border-tv-border p-3">
+                <dt class="text-xs text-tv-muted">Écart</dt>
+                <dd id="period-gap" class="text-xl font-bold {{ money.trend(period.gapPoints) }}">{{ money.signed(period.gapPoints, 'pts') }}</dd>
+                <dd class="text-xs text-tv-muted">portefeuille moins CAC 40</dd>
+            </div>
+        </dl>
+    {% endif %}
+</section>

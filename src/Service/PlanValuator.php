@@ -67,12 +67,24 @@ final readonly class PlanValuator
 
         $holding = $this->holdingCalculator->calculate($this->executionRepository->findTrades($plan, $date));
         $core = min($holding->quantity, $this->lineRepository->countCoreSharesAt($plan, $date));
-        $portfolio = $this->portfolio($plan);
-        $cash = (float) $portfolio->getInitialCapital()
-            + $this->cashMovementRepository->sumUntil($portfolio, $date)
-            + $this->executionRepository->sumCashFlows($portfolio, $date);
 
-        return $this->build($plan, $vehiclePrice, $date, $core, $holding, $cash, true);
+        return $this->build($plan, $vehiclePrice, $date, $core, $holding, $this->cashAt($this->portfolio($plan), $date), true);
+    }
+
+    /**
+     * Valeur totale du portefeuille à la clôture d'une séance : espèces et parts de tous les plans, chacun valorisé à sa
+     * dernière clôture connue à cette date. Seules les opérations jusqu'à la date incluse comptent.
+     *
+     * @throws \DomainException si un plan détient des parts d'un véhicule sans cotation à cette date
+     */
+    public function equityAt(Portfolio $portfolio, \DateTimeImmutable $date): float
+    {
+        $equity = $this->cashAt($portfolio, $date);
+        foreach ($portfolio->getTradingPlans() as $plan) {
+            $equity += $this->sharesValueAt($plan, $date);
+        }
+
+        return $equity;
     }
 
     private function build(TradingPlan $plan, float $vehiclePrice, \DateTimeImmutable $date, int $coreQuantity, Holding $holding, float $cash, bool $isHistorical): PlanValuation
@@ -121,28 +133,46 @@ final readonly class PlanValuator
             + $this->executionRepository->sumCashFlows($portfolio);
     }
 
+    /**
+     * Espèces du portefeuille (€) à une date : capital initial, apports et retraits, achats et ventes, tous jusqu'à cette date incluse.
+     */
+    private function cashAt(Portfolio $portfolio, \DateTimeImmutable $date): float
+    {
+        return (float) $portfolio->getInitialCapital()
+            + $this->cashMovementRepository->sumUntil($portfolio, $date)
+            + $this->executionRepository->sumCashFlows($portfolio, $date);
+    }
+
     private function otherPlansValue(Portfolio $portfolio, TradingPlan $valuatedPlan, \DateTimeImmutable $date, bool $isHistorical): float
     {
         $value = 0.0;
         foreach ($portfolio->getTradingPlans() as $plan) {
-            $vehicle = $plan->getVehicle();
-            if ($plan === $valuatedPlan || null === $vehicle) {
-                continue;
+            if ($plan !== $valuatedPlan) {
+                $value += $isHistorical
+                    ? $this->sharesValueAt($plan, $date)
+                    : $this->sharesValue($plan, array_sum($this->lineRepository->countHeldShares($plan)), $date);
             }
-
-            $quantity = $isHistorical
-                ? $this->holdingCalculator->calculate($this->executionRepository->findTrades($plan, $date))->quantity
-                : array_sum($this->lineRepository->countHeldShares($plan));
-            if (0 === $quantity) {
-                continue;
-            }
-
-            $close = $this->quoteRepository->findLastClose($vehicle, $date)
-                ?? throw new \DomainException(sprintf('Aucune cotation de %s au %s.', $vehicle->getSymbol(), $date->format('d/m/Y')));
-            $value += $quantity * $close;
         }
 
         return $value;
+    }
+
+    private function sharesValueAt(TradingPlan $plan, \DateTimeImmutable $date): float
+    {
+        return $this->sharesValue($plan, $this->holdingCalculator->calculate($this->executionRepository->findTrades($plan, $date))->quantity, $date);
+    }
+
+    private function sharesValue(TradingPlan $plan, int $quantity, \DateTimeImmutable $date): float
+    {
+        $vehicle = $plan->getVehicle();
+        if (null === $vehicle || 0 === $quantity) {
+            return 0.0;
+        }
+
+        $close = $this->quoteRepository->findLastClose($vehicle, $date)
+            ?? throw new \DomainException(sprintf('Aucune cotation de %s au %s.', $vehicle->getSymbol(), $date->format('d/m/Y')));
+
+        return $quantity * $close;
     }
 
     private function exposurePercent(float $exposureValue, float $base): float

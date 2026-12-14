@@ -288,6 +288,60 @@ final class PlanValuatorTest extends KernelTestCase
         self::assertSame(Phase::ONE, $valuation->phase);
     }
 
+    public function testEquityAtSansOperationEstLeCapital(): void
+    {
+        $this->entityManager->flush();
+
+        // Aucune part détenue : aucune cotation n'est nécessaire
+        self::assertSame(10000.0, $this->planValuator->equityAt($this->portfolio, new \DateTimeImmutable('2026-12-04')));
+    }
+
+    /**
+     * 100 parts de LVC achetées le 1er décembre à 40 €, 20 parts de LQQ le 3 à 10 € et un apport de 2 000 € le 4.
+     */
+    public function testEquityAtValorisePartsEtEspecesDeTousLesPlansALaDate(): void
+    {
+        $other = $this->addPlan('LQQ.PA');
+        $this->execute($this->addLine(100), ExecutionSide::BUY, 100, 40, '2026-12-01');
+        $this->execute($this->addLine(20, cycle: $this->addCycle($other)), ExecutionSide::BUY, 20, 10, '2026-12-03');
+        $this->move(CashMovementType::DEPOSIT, '2000.00', '2026-12-04');
+        $this->entityManager->flush();
+        $this->quote($this->plan, ['2026-11-30' => 38, '2026-12-02' => 50, '2026-12-10' => 60]);
+        $this->quote($other, ['2026-12-03' => 12]);
+
+        // Veille des achats : tout en espèces
+        self::assertSame(10000.0, $this->equityAt('2026-11-30'));
+        // Le 2 : 100 LVC à la clôture du jour, pas encore de LQQ
+        self::assertEqualsWithDelta(10000 - 4000 + 5000, $this->equityAt('2026-12-02'), 1e-6);
+        // Le 3 : le LQQ est acheté 10 € et valorisé 12 €
+        self::assertEqualsWithDelta(10000 - 4000 - 200 + 5000 + 240, $this->equityAt('2026-12-03'), 1e-6);
+        // Le 5 : l'apport compte, et le LVC garde sa clôture du 2
+        self::assertEqualsWithDelta(12000 - 4000 - 200 + 5000 + 240, $this->equityAt('2026-12-05'), 1e-6);
+        // Le 10 : nouvelle clôture du LVC
+        self::assertEqualsWithDelta(12000 - 4000 - 200 + 6000 + 240, $this->equityAt('2026-12-10'), 1e-6);
+    }
+
+    public function testEquityAtDuJourDeLaValorisationDonneLaValeurDuPlan(): void
+    {
+        $this->execute($this->addLine(60), ExecutionSide::BUY, 60, 40, '2026-12-01');
+        $this->entityManager->flush();
+        $this->quote($this->plan, ['2026-12-02' => 50]);
+
+        self::assertEqualsWithDelta($this->valuateAt(50, '2026-12-02')->equity, $this->equityAt('2026-12-02'), 1e-6);
+    }
+
+    public function testEquityAtRefuseDesPartsSansCotation(): void
+    {
+        $this->execute($this->addLine(10), ExecutionSide::BUY, 10, 100, '2026-12-01');
+        $this->entityManager->flush();
+        $this->quote($this->plan, ['2026-12-05' => 100]);
+
+        // Le seul cours connu est postérieur à la date demandée
+        $this->expectException(\DomainException::class);
+
+        $this->equityAt('2026-12-02');
+    }
+
     public function testRefuseDeValoriserUnAutrePlanSansCotation(): void
     {
         $other = $this->addPlan('LQQ.PA');
@@ -326,6 +380,25 @@ final class PlanValuatorTest extends KernelTestCase
         return $this->planValuator->valuateAt($this->plan, $price, new \DateTimeImmutable($date));
     }
 
+    private function equityAt(string $date): float
+    {
+        return $this->planValuator->equityAt($this->portfolio, new \DateTimeImmutable($date));
+    }
+
+    /**
+     * @param array<string, int|float> $closes Clôture par date ; le véhicule doit déjà être enregistré
+     */
+    private function quote(TradingPlan $plan, array $closes): void
+    {
+        $vehicle = $plan->getVehicle();
+        self::assertNotNull($vehicle);
+        $this->quoteRepository->upsert($vehicle, array_map(
+            static fn (string $date, int|float $close): QuoteData => new QuoteData(new \DateTimeImmutable($date), $close, $close, $close, $close),
+            array_keys($closes),
+            $closes,
+        ));
+    }
+
     private function addPlan(string $symbol): TradingPlan
     {
         $vehicle = (new Instrument())->setSymbol($symbol)->setName($symbol)->setType(InstrumentType::ETF);
@@ -345,10 +418,10 @@ final class PlanValuatorTest extends KernelTestCase
         return $cycle;
     }
 
-    private function addLine(int $quantity, bool $isCore = false, LineStatus $status = LineStatus::RUNNING): Line
+    private function addLine(int $quantity, bool $isCore = false, LineStatus $status = LineStatus::RUNNING, ?Cycle $cycle = null): Line
     {
         $line = (new Line())
-            ->setCycle($this->cycle)
+            ->setCycle($cycle ?? $this->cycle)
             ->setRank(++$this->rank)
             ->setUnderlyingBuyLimit('7896')
             ->setQuantity($quantity)

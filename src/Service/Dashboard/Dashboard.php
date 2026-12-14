@@ -10,6 +10,7 @@ use App\Entity\TradingPlan;
 use App\Enum\BrokerOrderState;
 use App\Enum\Phase;
 use App\MarketData\MarketDay;
+use App\Service\Performance\PeriodPerformance;
 use App\Service\PlanValuation;
 
 /**
@@ -18,12 +19,13 @@ use App\Service\PlanValuation;
 final readonly class Dashboard
 {
     /**
-     * @param list<HeldLine>          $tradingLines  Lignes de trading détenues, des plus récentes aux plus anciennes
-     * @param list<Line>              $pendingOrders Ordres d'achat en attente, du seuil le plus haut au plus bas
-     * @param list<LogEntry>          $journal       Entrées des dernières séances journalisées, des plus récentes aux plus anciennes
-     * @param list<BrokerOrder>       $brokerOrders  Ordres à annuler chez le courtier, puis ordres en attente, avec leur état
-     * @param \DateTimeImmutable|null $defaultExpiry Date de validité proposée pour un ordre saisi aujourd'hui
-     * @param float                   $orderFees     Frais de courtage estimés des ordres qui bloquent des espèces (€)
+     * @param list<HeldLine>          $tradingLines      Lignes de trading détenues, des plus récentes aux plus anciennes
+     * @param list<Line>              $pendingOrders     Ordres d'achat en attente, du seuil le plus haut au plus bas
+     * @param list<LogEntry>          $journal           Entrées des dernières séances journalisées, des plus récentes aux plus anciennes
+     * @param list<BrokerOrder>       $brokerOrders      Ordres à annuler chez le courtier, puis ordres en attente, avec leur état
+     * @param \DateTimeImmutable|null $defaultExpiry     Date de validité proposée pour un ordre saisi aujourd'hui
+     * @param float                   $orderFees         Frais de courtage estimés des ordres qui bloquent des espèces (€)
+     * @param PeriodPerformance|null  $periodPerformance Portefeuille face à l'indice ; null si l'historique ne permet pas la comparaison
      */
     public function __construct(
         public TradingPlan $plan,
@@ -36,6 +38,7 @@ final readonly class Dashboard
         public array $brokerOrders = [],
         public ?\DateTimeImmutable $defaultExpiry = null,
         public float $orderFees = 0.0,
+        public ?PeriodPerformance $periodPerformance = null,
     ) {
     }
 

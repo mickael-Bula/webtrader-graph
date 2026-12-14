@@ -24,6 +24,7 @@ final readonly class PerformanceData
         private LineRepository $lineRepository,
         private QuoteRepository $quoteRepository,
         private PlanValuator $planValuator,
+        private PeriodPerformanceBuilder $periodPerformanceBuilder,
         private ClockInterface $clock,
     ) {
     }
@@ -44,11 +45,15 @@ final readonly class PerformanceData
         $heldLots = array_map(fn (Line $line): HeldLot => $this->heldLot($line, $close, $today), $this->lineRepository->findHeld($plan));
         usort($heldLots, static fn (HeldLot $first, HeldLot $second): int => [$second->buyDate, $second->line->getId()] <=> [$first->buyDate, $first->line->getId()]);
 
+        $valuationDate = max($today, $marketDay->date);
+        $valuation = $this->planValuator->valuate($plan, $close, $valuationDate);
+
         return new Performance(
             new SaleReport($this->saleCalculator->calculate($plan)),
             $heldLots,
-            $this->planValuator->valuate($plan, $close, max($today, $marketDay->date)),
+            $valuation,
             $marketDay->date,
+            $this->periodPerformanceBuilder->build($plan, $marketDay, $valuation, $valuationDate),
         );
     }
 

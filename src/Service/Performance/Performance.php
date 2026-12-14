@@ -12,15 +12,17 @@ use App\Service\PlanValuation;
 final readonly class Performance
 {
     /**
-     * @param list<HeldLot>      $heldLots  Des achats les plus récents aux plus anciens
-     * @param PlanValuation      $valuation Plus-values du plan au PRU, pour comparaison
-     * @param \DateTimeImmutable $quoteDate Séance du dernier cours
+     * @param list<HeldLot>          $heldLots          Des achats les plus récents aux plus anciens
+     * @param PlanValuation          $valuation         Plus-values du plan au PRU, pour comparaison
+     * @param \DateTimeImmutable     $quoteDate         Séance du dernier cours
+     * @param PeriodPerformance|null $periodPerformance Portefeuille face à l'indice ; null si l'historique ne permet pas la comparaison
      */
     public function __construct(
         public SaleReport $report,
         public array $heldLots,
         public PlanValuation $valuation,
         public \DateTimeImmutable $quoteDate,
+        public ?PeriodPerformance $periodPerformance = null,
     ) {
     }
 

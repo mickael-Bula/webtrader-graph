@@ -234,6 +234,60 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorTextSame('#core-next-buys', 'Cible atteinte : les prochains achats seront des lignes de trading.');
     }
 
+    /**
+     * Portefeuille créé le 1er décembre, départ le 30 novembre avec le CAC à 7 500 : le portefeuille passe de 7 500 à
+     * 7 790 € (+3,87 %), le CAC à 8 000 (+6,67 %).
+     */
+    public function testComparePortefeuilleEtCac(): void
+    {
+        $plan = $this->createPortfolio();
+        $this->startPortfolioOn($plan, '2026-12-01', cacClose: 7500);
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#period-portfolio', '+3,87 %');
+        self::assertSelectorExists('#period-portfolio.text-tv-green');
+        self::assertSelectorTextSame('#period-start', 'depuis le 30/11/2026');
+        self::assertSelectorTextSame('#period-index', '+6,67 %');
+        self::assertSelectorTextSame('#period-gap', '-2,80 pts');
+        self::assertSelectorExists('#period-gap.text-tv-red');
+        self::assertSelectorNotExists('#period-missing');
+    }
+
+    public function testSansCoursDeLIndiceAuDepartLaComparaisonEstIndisponible(): void
+    {
+        $plan = $this->createPortfolio();
+        $this->startPortfolioOn($plan, '2026-12-01');
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#period-portfolio', '--');
+        self::assertSelectorTextSame('#period-index', '--');
+        self::assertSelectorTextSame('#period-missing', 'comparaison indisponible');
+    }
+
+    public function testSansPortefeuilleLaComparaisonEstIndisponible(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorTextSame('#period-portfolio', '--');
+        self::assertSelectorTextSame('#period-index', '--');
+    }
+
+    /**
+     * Les cartes de volatilité annualisée et d'amplitude du jour ont été remplacées par la comparaison.
+     */
+    public function testLaVolatiliteEtLAmplitudeNeSontPlusAffichees(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorNotExists('#tech-volatility, #tech-range');
+    }
+
     public function testSansPortefeuilleLaCarteDExpositionEstAbsente(): void
     {
         $this->logIn();
@@ -347,6 +401,25 @@ final class HomeControllerTest extends WebTestCase
         $entityManager = self::getContainer()->get(EntityManagerInterface::class);
         $entityManager->persist($order);
         $entityManager->flush();
+    }
+
+    /**
+     * La date de création est celle de l'horloge : on la fixe pour que l'essai ne dépende pas du jour où il tourne.
+     *
+     * @param float|null $cacClose Cours du CAC la veille du départ ; aucun si absent
+     */
+    private function startPortfolioOn(TradingPlan $plan, string $createdOn, ?float $cacClose = null): void
+    {
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        $portfolio = $plan->getPortfolio() ?? self::fail();
+        (new \ReflectionProperty($portfolio, 'createdAt'))->setValue($portfolio, new \DateTimeImmutable($createdOn.' 12:00'));
+        $entityManager->flush();
+
+        if (null !== $cacClose) {
+            $cac = $plan->getVehicle()?->getUnderlying() ?? self::fail();
+            $eve = (new \DateTimeImmutable($createdOn))->modify('-1 day');
+            self::getContainer()->get(QuoteRepository::class)->upsert($cac, [new QuoteData($eve, $cacClose, $cacClose, $cacClose, $cacClose)]);
+        }
     }
 
     /**
