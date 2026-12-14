@@ -1,8 +1,6 @@
 import { ASSETS_CONFIG, state } from './state.js';
 import { calculateIndicators } from './indicators.js';
 
-const TRADING_DAYS_PER_YEAR = 252;
-
 /**
  * Télécharge l'historique quotidien de tous les actifs
  *
@@ -64,20 +62,8 @@ function createLatestQuote(candles) {
         changePct: (change / prev.close) * 100,
         high: last.high,
         low: last.low,
-        volume: last.volume,
-        volatility: calculateVolatility(candles.slice(-TRADING_DAYS_PER_YEAR - 1))
+        volume: last.volume
     };
-}
-
-/**
- * Volatilité annualisée (%) : écart-type des variations quotidiennes
- */
-function calculateVolatility(candles) {
-    const returns = candles.slice(1).map((candle, i) => Math.log(candle.close / candles[i].close));
-    const mean = returns.reduce((sum, value) => sum + value, 0) / returns.length;
-    const variance = returns.reduce((sum, value) => sum + (value - mean) ** 2, 0) / returns.length;
-
-    return Math.sqrt(variance * TRADING_DAYS_PER_YEAR) * 100;
 }
 
 /**
