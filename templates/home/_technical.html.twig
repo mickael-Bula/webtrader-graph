@@ -1,3 +1,6 @@
+{% import 'home/_money.html.twig' as money %}
+{# Comparaison du portefeuille et du CAC 40 : absente sans portefeuille ou sans cours de l'indice au départ #}
+{% set period = dashboard ? dashboard.periodPerformance : null %}
 <div class="flex items-center justify-between">
     <h2 class="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-2">
         <svg class="w-4 h-4 text-tv-blue" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
@@ -31,7 +34,7 @@
     </div>
 </div>
 
-<!-- Grille Niveaux Clés (Support, Résistance, Volatilité, Levier) -->
+<!-- Grille Niveaux Clés (Résistance, Support) et performance depuis le début de la période -->
 <div class="grid grid-cols-2 gap-2.5 text-xs">
     <div class="bg-tv-bg rounded-xl p-2.5 border border-tv-border">
         <span class="text-[11px] text-tv-muted block mb-0.5">Résistance Clé (R1)</span>
@@ -42,11 +45,22 @@
         <span id="tech-support" class="font-bold text-tv-green font-mono tabular-nums text-sm">--</span>
     </div>
     <div class="bg-tv-bg rounded-xl p-2.5 border border-tv-border">
-        <span class="text-[11px] text-tv-muted block mb-0.5">Volatilité Annualisée</span>
-        <span id="tech-volatility" class="font-semibold text-white font-mono tabular-nums">--</span>
+        <span class="text-[11px] text-tv-muted block mb-0.5">Portefeuille</span>
+        {% if period %}
+            <span id="period-portfolio" class="font-bold {{ money.trend(period.portfolioPercent) }} font-mono tabular-nums text-sm">{{ money.signed(period.portfolioPercent, '%') }}</span>
+            <span id="period-start" class="text-[10px] text-tv-muted block mt-0.5">depuis le {{ period.startDate|date('d/m/Y') }}</span>
+        {% else %}
+            <span id="period-portfolio" class="font-bold text-white font-mono tabular-nums text-sm">--</span>
+            <span id="period-missing" class="text-[10px] text-tv-muted block mt-0.5">comparaison indisponible</span>
+        {% endif %}
     </div>
     <div class="bg-tv-bg rounded-xl p-2.5 border border-tv-border">
-        <span class="text-[11px] text-tv-muted block mb-0.5">Amplitude Jour</span>
-        <span id="tech-range" class="font-semibold text-white font-mono tabular-nums">--</span>
+        <span class="text-[11px] text-tv-muted block mb-0.5">CAC 40</span>
+        {% if period %}
+            <span id="period-index" class="font-bold text-white font-mono tabular-nums text-sm">{{ money.signed(period.indexPercent, '%') }}</span>
+            <span class="text-[10px] text-tv-muted block mt-0.5">écart <span id="period-gap" class="{{ money.trend(period.gapPoints) }}">{{ money.signed(period.gapPoints, 'pts') }}</span></span>
+        {% else %}
+            <span id="period-index" class="font-bold text-white font-mono tabular-nums text-sm">--</span>
+        {% endif %}
     </div>
 </div>

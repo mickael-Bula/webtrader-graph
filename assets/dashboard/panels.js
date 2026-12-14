@@ -108,8 +108,6 @@ export function updateTechnicalPanel() {
 
     document.getElementById('tech-resistance').textContent = `${resistance.toFixed(config.decimals)} ${config.currencySymbol}`;
     document.getElementById('tech-support').textContent = `${support.toFixed(config.decimals)} ${config.currencySymbol}`;
-    document.getElementById('tech-volatility').textContent = `${quote.volatility.toFixed(1)} %`;
-    document.getElementById('tech-range').textContent = `${quote.low.toFixed(config.decimals)} - ${quote.high.toFixed(config.decimals)}`;
 
     // Signal global basé sur SMA 20 et RSI
     const lastSma20 = data.indicators.sma20[data.indicators.sma20.length - 1]?.value || quote.price;
