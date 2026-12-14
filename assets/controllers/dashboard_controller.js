@@ -1,6 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
-import { syncActiveStrategy } from '../dashboard/active_strategy.js';
+import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_strategy.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
 import { countActiveIndicators, resetState, state } from '../dashboard/state.js';
@@ -100,6 +100,11 @@ function bindUIEvents(signal) {
             syncActiveStrategy(state.strategyLevels);
             renderActiveChart(false);
         });
+    });
+
+    // Switch de la card « Stratégie active » : positions en cours ou ordres en attente, graphique compris
+    document.querySelectorAll('input[name="active-strategy-view"]').forEach((toggle) => {
+        toggle.addEventListener('change', () => selectStrategyView(toggle.value));
     });
 
     // 4. Bouton Reset Zoom

@@ -122,6 +122,18 @@ final class HomeControllerTest extends WebTestCase
         self::assertSame('Écart avant achat', trim($this->client->getCrawler()->filter('#active-strategy-pending thead th')->last()->text()));
     }
 
+    public function testLeSwitchDeLaStrategieActiveProposeLesDeuxVues(): void
+    {
+        $this->createPortfolio();
+
+        $this->client->request('GET', '/');
+
+        $inputs = $this->client->getCrawler()->filter('#active-strategy-switch input[name="active-strategy-view"]');
+        self::assertSame(['held', 'pending'], $inputs->each(static fn ($input): string => (string) $input->attr('value')));
+        self::assertSelectorExists('#active-strategy-switch input[value="held"][checked]');
+        self::assertSelectorNotExists('#active-strategy-switch input[value="pending"][checked]');
+    }
+
     public function testSansPortefeuilleLaStrategieActiveEstAbsente(): void
     {
         $this->logIn();

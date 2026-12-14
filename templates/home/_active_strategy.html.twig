@@ -8,8 +8,19 @@
 } %}
 <section id="active-strategy" class="bg-tv-bg rounded-xl p-3 border border-tv-border flex flex-col gap-2.5" data-default-view="{{ defaultView }}">
     <div class="flex items-center justify-between border-b border-tv-border/60 pb-2">
-        <span class="text-xs font-bold text-white">Stratégie active</span>
-        <span class="text-[11px] text-tv-muted">au {{ dashboard.marketDay.date|date('d/m/Y') }}</span>
+        <div class="flex items-baseline gap-2">
+            <span class="text-xs font-bold text-white">Stratégie active</span>
+            <span class="text-[11px] text-tv-muted">au {{ dashboard.marketDay.date|date('d/m/Y') }}</span>
+        </div>
+        {# Switch : même choix que le sélecteur de niveaux du graphique (« Stratégie » du menu), qu'il pilote #}
+        <div id="active-strategy-switch" role="radiogroup" aria-label="Vue de la stratégie" class="inline-flex rounded-lg border border-tv-border overflow-hidden text-[11px] font-medium">
+            {% for view, label in {held: 'En cours', pending: 'En attente'} %}
+                <label class="relative cursor-pointer">
+                    <input type="radio" name="active-strategy-view" value="{{ view }}"{{ view == defaultView ? ' checked' }} class="peer sr-only">
+                    <span class="block px-2 py-1 text-tv-muted peer-checked:bg-tv-blue peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-tv-blue">{{ label }}</span>
+                </label>
+            {% endfor %}
+        </div>
     </div>
 
     {% for view, data in views %}
