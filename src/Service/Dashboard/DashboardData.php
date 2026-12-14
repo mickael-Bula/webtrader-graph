@@ -18,6 +18,7 @@ use App\Repository\LineRepository;
 use App\Repository\LogEntryRepository;
 use App\Repository\QuoteRepository;
 use App\Service\ManualTrade;
+use App\Service\Performance\PeriodPerformanceBuilder;
 use App\Service\PlanValuator;
 use Psr\Clock\ClockInterface;
 
@@ -36,6 +37,7 @@ final readonly class DashboardData
         private ClockInterface $clock,
         private ManualTrade $manualTrade,
         private BrokerageFeeCalculator $feeCalculator,
+        private PeriodPerformanceBuilder $periodPerformanceBuilder,
     ) {
     }
 
@@ -72,12 +74,13 @@ final readonly class DashboardData
 
         // Valorisé à la dernière clôture, mais avec les apports et retraits jusqu'à aujourd'hui : un mouvement saisi après
         // la dernière séance cotée compte tout de suite, comme dans la page Espèces et la limite de retrait
-        $today = $this->clock->now()->setTime(0, 0);
+        $valuationDate = max($this->clock->now()->setTime(0, 0), $marketDay->date);
+        $valuation = $this->planValuator->valuate($plan, $close, $valuationDate);
 
         return new Dashboard(
             $plan,
             $marketDay,
-            $this->planValuator->valuate($plan, $close, max($today, $marketDay->date)),
+            $valuation,
             new CoreSummary($coreLines),
             $tradingLines,
             $pendingOrders,
@@ -85,6 +88,7 @@ final readonly class DashboardData
             $brokerOrders,
             $this->orderPlacement->defaultExpiry(),
             $this->feeCalculator->estimate($pendingOrders, $ordersToCancel),
+            $this->periodPerformanceBuilder->build($plan, $marketDay, $valuation, $valuationDate),
         );
     }
 

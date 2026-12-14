@@ -13,6 +13,7 @@ use App\Enum\CashMovementType;
 use App\Enum\CycleStatus;
 use App\Enum\ExecutionSide;
 use App\Enum\LineStatus;
+use App\MarketData\QuoteData;
 use App\Repository\QuoteRepository;
 use App\Service\Dashboard\Dashboard;
 use App\Service\Dashboard\DashboardData;
@@ -168,6 +169,44 @@ final class DashboardDataTest extends EngineTestCase
 
         self::assertSame('2026-12-04', $dashboard->marketDay->date->format('Y-m-d'));
         self::assertSame(8300.0, $dashboard->valuation->cash);
+    }
+
+    /**
+     * Portefeuille créé le 1er décembre : départ le 30 novembre, avec le CAC à 7 500. 30 parts achetées 22 € le 2 décembre
+     * valent 25 € à la dernière séance : le portefeuille passe de 7 500 à 7 590 €, soit +1,2 %, et le CAC à 8 000 (+6,67 %).
+     */
+    public function testComparePortefeuilleEtIndice(): void
+    {
+        $this->createdOn('2026-12-01');
+        $cac = $this->plan->getVehicle()?->getUnderlying() ?? self::fail();
+        self::getContainer()->get(QuoteRepository::class)->upsert($cac, [new QuoteData(new \DateTimeImmutable('2026-11-30'), 7500, 7500, 7500, 7500)]);
+        $this->hold(30, 22, '2026-12-02');
+
+        $period = $this->build()->periodPerformance;
+
+        self::assertNotNull($period);
+        self::assertSame(['2026-11-30', '2026-12-04'], [$period->startDate->format('Y-m-d'), $period->endDate->format('Y-m-d')]);
+        self::assertEqualsWithDelta(90.0, $period->gain, 1e-6);
+        self::assertEqualsWithDelta(1.2, $period->portfolioPercent, 1e-6);
+        self::assertEqualsWithDelta(8000 / 7500 * 100 - 100, $period->indexPercent, 1e-6);
+    }
+
+    public function testSansCoursDeLIndiceAuDepartLaComparaisonEstAbsente(): void
+    {
+        // Le jeu de base n'a que le cours de la dernière séance
+        $this->createdOn('2026-11-20');
+
+        self::assertNull($this->build()->periodPerformance);
+    }
+
+    /**
+     * La date de création est celle de l'horloge : on la fixe pour que l'essai ne dépende pas du jour où il tourne.
+     */
+    private function createdOn(string $date): void
+    {
+        $portfolio = $this->plan->getPortfolio() ?? self::fail();
+        (new \ReflectionProperty($portfolio, 'createdAt'))->setValue($portfolio, new \DateTimeImmutable($date.' 12:00'));
+        $this->entityManager->flush();
     }
 
     private function build(): Dashboard
