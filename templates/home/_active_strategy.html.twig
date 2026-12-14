@@ -3,8 +3,8 @@
 {% set strategy = dashboard.activeStrategy %}
 {% set defaultView = strategy.defaultView %}
 {% set views = {
-    held: {title: 'Positions en cours', rows: strategy.heldRows, empty: 'Aucune position en cours.', gap: 'avant la cible de vente'},
-    pending: {title: 'Ordres en attente', rows: strategy.pendingRows, empty: 'Aucun ordre en attente.', gap: 'sous le cours'},
+    held: {title: 'Positions en cours', rows: strategy.heldRows, empty: 'Aucune position en cours.', gap: 'Écart avant revente'},
+    pending: {title: 'Ordres en attente', rows: strategy.pendingRows, empty: 'Aucun ordre en attente.', gap: 'Écart avant achat'},
 } %}
 <section id="active-strategy" class="bg-tv-bg rounded-xl p-3 border border-tv-border flex flex-col gap-2.5" data-default-view="{{ defaultView }}">
     <div class="flex items-center justify-between border-b border-tv-border/60 pb-2">
@@ -36,7 +36,7 @@
                         <tr class="text-[10px] text-tv-muted text-left">
                             <th class="font-normal pb-1">{{ view == 'held' ? 'Cible' : 'Buy limit' }}</th>
                             <th class="font-normal pb-1 text-right">Niveau</th>
-                            <th class="font-normal pb-1 text-right">Écart ({{ data.gap }})</th>
+                            <th class="font-normal pb-1 text-right whitespace-nowrap">{{ data.gap }}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -46,11 +46,11 @@
                                     {{ row.label }}
                                     {% if row.buyDate %}<span class="block text-[10px] text-tv-muted font-normal">acheté {{ money.price(row.buyPrice) }} le {{ row.buyDate|date('d/m/Y') }}</span>{% endif %}
                                 </td>
-                                <td class="py-1 text-right font-mono text-white">
+                                <td class="py-1 text-right font-mono text-white whitespace-nowrap">
                                     {{ row.level is not null ? money.price(row.level) : '--' }}
                                     {% if row.underlyingLevel is not null %}<span class="block text-[10px] text-tv-muted">CAC {{ money.amount(row.underlyingLevel, '') }}</span>{% endif %}
                                 </td>
-                                <td class="py-1 text-right font-mono font-bold {{ row.reached ? 'text-tv-green' : 'text-white' }}">
+                                <td class="py-1 text-right font-mono font-bold whitespace-nowrap {{ row.reached ? 'text-tv-green' : 'text-white' }}">
                                     {{ row.gapPercent is not null ? money.amount(row.gapPercent, '%') : '--' }}
                                     {% if row.reached %}<span class="block text-[10px] font-normal">atteint</span>{% endif %}
                                 </td>

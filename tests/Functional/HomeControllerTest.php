@@ -94,6 +94,7 @@ final class HomeControllerTest extends WebTestCase
             $this->activeStrategyCells('held'),
         );
         self::assertSelectorTextSame('#active-strategy-entry', '7 520,00');
+        self::assertSame('Écart avant revente', trim($this->client->getCrawler()->filter('#active-strategy-held thead th')->last()->text()));
     }
 
     public function testLaStrategieActiveBasculeSurLesOrdresEnAttenteSansPositionEnCours(): void
@@ -118,6 +119,7 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="pending"][checked]');
         self::assertSame(['Achat R3', '18,48 € CAC 7 360,00', '26,08 %'], $this->activeStrategyCells('pending'));
         self::assertSelectorTextContains('#active-strategy-last-high', '--');
+        self::assertSame('Écart avant achat', trim($this->client->getCrawler()->filter('#active-strategy-pending thead th')->last()->text()));
     }
 
     public function testSansPortefeuilleLaStrategieActiveEstAbsente(): void
