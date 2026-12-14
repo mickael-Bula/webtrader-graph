@@ -34,7 +34,9 @@
                 <!-- SECTION B : NIVEAUX & ANALYSE TECHNIQUE -->
                 <div class="p-4 flex-1 flex flex-col gap-4">
                     {{ include('home/_technical.html.twig') }}
-                    {{ include('home/_simulator.html.twig') }}
+                    {% if dashboard %}
+                        {{ include('home/_active_strategy.html.twig') }}
+                    {% endif %}
                 </div>
             </aside>
         </main>

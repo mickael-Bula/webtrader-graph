@@ -1,6 +1,9 @@
 {# Montants et pourcentages du dashboard #}
 {% macro amount(value, unit = '€') %}{{ value|number_format(2, ',', ' ') }}{% if unit %} {{ unit }}{% endif %}{% endmacro %}
 
+{# Prix d'une part : 2 décimales, davantage seulement quand la limite en a (42,925 €) #}
+{% macro price(value, unit = '€') %}{% set decimals = value|round(2) == value|round(4) ? 2 : (value|round(3) == value|round(4) ? 3 : 4) %}{{ value|number_format(decimals, ',', ' ') }}{% if unit %} {{ unit }}{% endif %}{% endmacro %}
+
 {% macro signed(value, unit = '€') %}{{ value > 0 ? '+' }}{{ value|number_format(2, ',', ' ') }}{% if unit %} {{ unit }}{% endif %}{% endmacro %}
 
 {% macro trend(value) %}{{ value >= 0 ? 'text-tv-green' : 'text-tv-red' }}{% endmacro %}

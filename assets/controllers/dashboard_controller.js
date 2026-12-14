@@ -2,8 +2,7 @@ import { Controller } from '@hotwired/stimulus';
 import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
-import { calculateRiskReward, initPositionSimulator } from '../dashboard/simulator.js';
-import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dashboard/state.js';
+import { countActiveIndicators, resetState, state } from '../dashboard/state.js';
 
 /**
  * Affiche l'actif et l'unité de temps sélectionnés dans le graphique et les panneaux
@@ -15,7 +14,6 @@ function renderActiveChart(fitContent = true) {
     drawChart(fitContent);
     updateHeaderUI();
     updateTechnicalPanel();
-    initPositionSimulator(candles[candles.length - 1].close, ASSETS_CONFIG[state.currentSymbol].decimals);
 }
 
 /**
@@ -105,11 +103,6 @@ function bindUIEvents(signal) {
     // 4. Bouton Reset Zoom
     document.getElementById('reset-chart-btn').addEventListener('click', () => {
         fitChart();
-    });
-
-    // 5. Écouteurs du simulateur de position (Entrée, SL, TP)
-    ['sim-entry', 'sim-sl', 'sim-tp'].forEach(id => {
-        document.getElementById(id).addEventListener('input', calculateRiskReward);
     });
 }
 
