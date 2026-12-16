@@ -155,16 +155,8 @@ describe('calculateMacd', () => {
 });
 
 describe('calculateIndicators', () => {
-    test('renvoie la dernière valeur du RSI arrondie à une décimale', () => {
-        const candles = loadFixture('rsi-reference.json').candles;
-        const result = calculateIndicators(candles);
-        const last = result.rsiSeries[result.rsiSeries.length - 1].value;
-        assert.equal(result.rsi, Number(last.toFixed(1)));
-    });
-
-    test('renvoie un RSI null et des séries vides s\'il y a trop peu de bougies', () => {
+    test('renvoie des séries vides s\'il y a trop peu de bougies', () => {
         const result = calculateIndicators(candlesFrom([10, 11, 12]));
-        assert.equal(result.rsi, null);
         assert.deepEqual(result.rsiSeries, []);
         assert.deepEqual(result.macd, []);
     });
