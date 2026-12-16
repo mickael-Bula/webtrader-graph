@@ -12,12 +12,13 @@ export default class extends Controller {
         this.closeOnEscape = (event) => {
             if (event.key === 'Escape' && this.element.open) this.close();
         };
-        document.addEventListener('click', this.closeOnOutsideClick);
+        // En phase de capture : un bouton qui arrête la propagation de son clic doit quand même refermer la fenêtre
+        document.addEventListener('click', this.closeOnOutsideClick, true);
         document.addEventListener('keydown', this.closeOnEscape);
     }
 
     disconnect() {
-        document.removeEventListener('click', this.closeOnOutsideClick);
+        document.removeEventListener('click', this.closeOnOutsideClick, true);
         document.removeEventListener('keydown', this.closeOnEscape);
     }
 
