@@ -66,6 +66,17 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('aside #period-portfolio', 'La comparaison de performance est absente.');
     }
 
+    public function testLEnTeteProposeLaCalculatriceAvecUnLevierDeDeux(): void
+    {
+        $this->logIn();
+
+        $this->client->request('GET', '/');
+
+        self::assertSelectorExists('header details#calculator summary', 'Le bouton de la calculatrice est absent.');
+        self::assertSelectorExists('#calculator input[name="calculator-leverage"][value="2"]');
+        self::assertCount(5, $this->client->getCrawler()->filter('#calculator input'));
+    }
+
     public function testLeSimulateurDePositionEstRemplaceParLaStrategieActive(): void
     {
         $this->createPortfolio();

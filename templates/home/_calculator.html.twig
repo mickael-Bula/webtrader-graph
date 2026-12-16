@@ -1,0 +1,36 @@
+{# Calculatrice d'écarts : calculs dans le navigateur, rien n'est envoyé ni enregistré. Sans <form>, la saisie reste en place à la fermeture. #}
+{% set input = 'w-32 bg-tv-bg border border-tv-border rounded-lg px-2 py-1 text-right text-xs font-mono tabular-nums text-white focus:outline-none focus:border-tv-blue' %}
+<details id="calculator" class="relative" data-controller="popover calculator">
+    <summary class="list-none [&::-webkit-details-marker]:hidden cursor-pointer select-none bg-tv-bg hover:bg-tv-hover border border-tv-border rounded-lg px-2 py-1.5 text-xs font-medium text-tv-text hover:text-white transition-colors">Calculatrice</summary>
+
+    <div class="absolute right-0 mt-2 w-64 bg-tv-panel border border-tv-border rounded-xl shadow-2xl p-3 z-50 space-y-2 text-xs">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-tv-muted pb-1.5 border-b border-tv-border">
+            Calculatrice d'écarts
+        </div>
+
+        {% for field in [
+            {name: 'entry', label: 'Entrée', action: 'update'},
+            {name: 'exit', label: 'Sortie', action: 'fromExit'},
+            {name: 'percent', label: 'Écart %', action: 'fromPercent'},
+            {name: 'leverage', label: 'Levier', action: 'update', value: '2'},
+            {name: 'price', label: 'Cours LVC', action: 'update'},
+        ] %}
+            <label class="flex items-center justify-between gap-2 text-tv-muted">
+                <span>{{ field.label }}</span>
+                {# Pas de inputmode numérique : un écart peut être négatif, le clavier doit proposer le signe moins #}
+                <input type="text" autocomplete="off" name="calculator-{{ field.name }}" value="{{ field.value|default('') }}" class="{{ input }}" data-calculator-target="{{ field.name }}" data-action="input->calculator#{{ field.action }}">
+            </label>
+        {% endfor %}
+
+        <dl class="pt-2 border-t border-tv-border space-y-1" aria-live="polite">
+            <div class="flex items-center justify-between">
+                <dt class="text-tv-muted">Écart avec levier</dt>
+                <dd class="font-bold font-mono tabular-nums text-white" data-calculator-target="leveragedPercent">--</dd>
+            </div>
+            <div class="flex items-center justify-between">
+                <dt class="text-tv-muted">Cible LVC</dt>
+                <dd class="font-bold font-mono tabular-nums text-white" data-calculator-target="leveragedPrice">--</dd>
+            </div>
+        </dl>
+    </div>
+</details>
