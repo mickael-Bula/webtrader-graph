@@ -22,7 +22,7 @@
                 {{ include('home/_bottom_panel.html.twig') }}
             </div>
 
-            <!-- ==================== 3. PANNEAU LATÉRAL DROIT (EXPOSITION, WATCHLIST & ANALYSE TECHNIQUE) ==================== -->
+            <!-- ==================== 3. PANNEAU LATÉRAL DROIT (EXPOSITION, WATCHLIST & PERFORMANCE) ==================== -->
             <aside class="w-full lg:w-[32%] xl:w-[380px] bg-tv-panel flex flex-col shrink-0 overflow-y-auto">
 
                 {% if dashboard %}
@@ -31,7 +31,7 @@
 
                 {{ include('home/_watchlist.html.twig') }}
 
-                <!-- SECTION B : NIVEAUX & ANALYSE TECHNIQUE -->
+                <!-- SECTION B : PERFORMANCE & STRATÉGIE -->
                 <div class="p-4 flex-1 flex flex-col gap-4">
                     {{ include('home/_technical.html.twig') }}
                     {% if dashboard %}
