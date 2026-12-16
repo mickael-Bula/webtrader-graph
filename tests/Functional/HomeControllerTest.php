@@ -63,7 +63,7 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('main #tv-chart-container', 'Le graphique est absent.');
         self::assertSelectorExists('main #tab-positions', 'Le panneau inférieur est absent.');
         self::assertSelectorExists('aside #watchlist-container', 'La watchlist est absente.');
-        self::assertSelectorExists('aside #rsi-value', "L'analyse technique est absente.");
+        self::assertSelectorExists('aside #period-portfolio', 'La comparaison de performance est absente.');
     }
 
     public function testLeSimulateurDePositionEstRemplaceParLaStrategieActive(): void

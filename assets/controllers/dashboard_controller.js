@@ -2,7 +2,7 @@ import { Controller } from '@hotwired/stimulus';
 import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
 import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_strategy.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
-import { renderWatchlist, updateHeaderUI, updateTechnicalPanel } from '../dashboard/panels.js';
+import { renderWatchlist, updateHeaderUI } from '../dashboard/panels.js';
 import { countActiveIndicators, resetState, state } from '../dashboard/state.js';
 
 /**
@@ -14,7 +14,6 @@ function renderActiveChart(fitContent = true) {
 
     drawChart(fitContent);
     updateHeaderUI();
-    updateTechnicalPanel();
 }
 
 /**

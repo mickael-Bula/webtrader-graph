@@ -42,14 +42,9 @@ export function calculateIndicators(candles) {
         }
     }
 
-    const rsiSeries = calculateRsi(candles);
-    const rsi = rsiSeries.length ? rsiSeries[rsiSeries.length - 1].value : null;
-
     return {
         sma20, sma50, bbUpper, bbLower,
-        // Dernière valeur du RSI, null s'il y a moins de RSI_PERIOD + 1 bougies
-        rsi: rsi === null ? null : Number(rsi.toFixed(1)),
-        rsiSeries,
+        rsiSeries: calculateRsi(candles),
         ...calculateMacd(candles),
     };
 }
