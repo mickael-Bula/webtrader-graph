@@ -4,13 +4,14 @@
     <!-- Groupe Gauche : Logo + Sélecteur d'actif + Dernier cours -->
     <div class="flex flex-wrap items-center gap-3">
         <!-- Marque / Terminal -->
-        <div class="flex items-center gap-2 pr-3 border-r border-tv-border">
-            <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-tv-blue to-indigo-600 flex items-center justify-center shadow-lg shadow-tv-blue/20">
+        <div class="hidden sm:flex items-center gap-2 pr-3 border-r border-tv-border">
+            {# Icône affichée seulement quand l'en-tête a la place : voir .brand-icon dans app.css #}
+            <div class="brand-icon w-8 h-8 rounded-lg bg-gradient-to-br from-tv-blue to-indigo-600 items-center justify-center shadow-lg shadow-tv-blue/20">
                 <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
                 </svg>
             </div>
-            <div class="hidden sm:block">
+            <div>
                 <span class="font-bold text-sm tracking-tight text-white block leading-none">WEB<span class="text-tv-blue">TRADER</span></span>
                 <span class="text-[10px] text-tv-muted uppercase tracking-wider">Pro Terminal</span>
             </div>

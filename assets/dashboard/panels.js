@@ -12,7 +12,7 @@ export function updateHeaderUI() {
     document.getElementById('asset-selector').value = symbol;
     document.getElementById('header-price').textContent = quote.price.toFixed(config.decimals);
     document.getElementById('header-currency').textContent = config.currency;
-    document.getElementById('header-date').textContent = `Clôture du ${quote.date.split('-').reverse().join('/')}`;
+    document.getElementById('header-date').textContent = quote.date.split('-').reverse().join('/');
 
     const isPos = quote.change >= 0;
     const badge = document.getElementById('header-change-badge');

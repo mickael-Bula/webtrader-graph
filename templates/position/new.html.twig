@@ -18,7 +18,7 @@
             </p>
         {% endif %}
 
-        {{ form_start(form, {attr: {class: 'space-y-5 bg-tv-panel border border-tv-border rounded-xl p-6', novalidate: 'novalidate'}}) }}
+        {{ form_start(form, {attr: {class: 'space-y-5 bg-tv-panel border border-tv-border rounded-xl p-6', novalidate: 'novalidate', 'data-controller': 'position-type'}}) }}
             {{ form_errors(form) }}
             {{ form_row(form.tradeDate) }}
             {{ form_row(form.quantity) }}
@@ -26,12 +26,14 @@
                 {{ form_row(form.vehiclePrice) }}
                 {{ form_row(form.fees) }}
             </div>
-            {{ form_row(form.type) }}
+            {# Le contrôleur Stimulus désactive les champs du trading quand CORE est coché (position-type_controller.js) #}
+            {{ form_row(form.type, {attr: {'data-position-type-target': 'type', 'data-action': 'change->position-type#toggle'}}) }}
             {# Place d'une position de trading : ignorés en CORE, qui a son propre cycle #}
             <div id="position-placement" class="grid grid-cols-[minmax(0,1fr)_9rem] gap-3">
-                {{ form_row(form.cycle) }}
-                {{ form_row(form.rank) }}
+                {{ form_row(form.cycle, {attr: {'data-position-type-target': 'tradingOnly'}}) }}
+                {{ form_row(form.rank, {attr: {'data-position-type-target': 'tradingOnly'}}) }}
             </div>
+            {{ form_row(form.vehicleSellTarget, {attr: {'data-position-type-target': 'tradingOnly'}}) }}
             {{ form_rest(form) }}
 
             <div class="flex gap-3">
