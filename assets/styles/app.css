@@ -2,6 +2,47 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Thème sombre déclaré au navigateur pour les champs seulement : sans lui, l'icône du calendrier et les listes
+   déroulantes natives gardent leurs couleurs claires (icône noire sur fond sombre, liste blanche à l'ouverture).
+   Posé sur html, il changerait aussi la barre de défilement de la page, donc la largeur disponible. */
+input,
+select,
+textarea {
+    color-scheme: dark;
+}
+
+/* Flèches de pas des champs numériques masquées : le navigateur les dessine en noir sur fond sombre, et rien ne permet
+   de les recolorer de façon fiable. Les touches ↑ ↓ restent actives dans le champ. */
+input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Icône de la marque dans l'en-tête du dashboard : l'en-tête passe sur deux lignes quand le cours, la date et la variation
+   s'affichent sur un écran trop étroit. Elle n'apparaît donc qu'à partir d'une largeur où tout tient (laptop : le seuil
+   de retour à la ligne était d'environ 1530 px sans elle, 1570 px avec ; marge pour les variations du cours). Pour la
+   récupérer plus tôt, mesurer le seuil dans les outils de développement et abaisser cette valeur. */
+.brand-icon {
+    display: none;
+}
+@media (min-width: 1600px) {
+    .brand-icon {
+        display: flex;
+    }
+}
+
+/* Champ qui ne s'applique pas au choix en cours (ex. rang d'une position CORE) */
+input:disabled,
+select:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
 /* Styles personnalisés pour la barre de défilement et l'alignement numérique */
 body {
     background-color: #0B0E14;

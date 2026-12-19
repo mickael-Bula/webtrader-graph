@@ -65,6 +65,16 @@ final class ManualPositionControllerTest extends WebTestCase
         self::assertSelectorNotExists('input[name="manual_position[type]"][checked]', 'Le type doit être choisi explicitement.');
     }
 
+    public function testLesChampsDuTradingSontDesactivablesEnCore(): void
+    {
+        $crawler = $this->client->request('GET', '/positions/ajouter');
+
+        self::assertSelectorExists('form[data-controller="position-type"]');
+        self::assertSelectorExists('[data-position-type-target="type"][data-action="change->position-type#toggle"] input[value="core"]');
+        $fields = $crawler->filter('[data-position-type-target="tradingOnly"]')->each(static fn (Crawler $field): ?string => $field->attr('name'));
+        self::assertEqualsCanonicalizing(['manual_position[cycle]', 'manual_position[rank]', 'manual_position[vehicleSellTarget]'], $fields);
+    }
+
     public function testLeBoutonDuDashboardMeneAuFormulaire(): void
     {
         $crawler = $this->client->request('GET', '/');
