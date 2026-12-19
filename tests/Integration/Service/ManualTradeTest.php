@@ -7,6 +7,7 @@ namespace App\Tests\Integration\Service;
 use App\Broker\BrokerageFeeCalculator;
 use App\Broker\BrokerOrderStateResolver;
 use App\Engine\CycleOpener;
+use App\Engine\PendingCoreRefresher;
 use App\Engine\PendingOrderRemover;
 use App\Engine\PurchaseProcessor;
 use App\Engine\SaleProcessor;
@@ -63,6 +64,7 @@ final class ManualTradeTest extends EngineTestCase
             $container->get(LineRepository::class),
             $container->get(SaleRecalculator::class),
             $container->get(BrokerageFeeCalculator::class),
+            $container->get(PendingCoreRefresher::class),
         );
     }
 
@@ -1141,6 +1143,39 @@ final class ManualTradeTest extends EngineTestCase
         }
 
         throw new \LogicException(sprintf('Le cycle n\'a pas de ligne de rang %d.', $rank));
+    }
+
+    /**
+     * Cotations du 04/12/2026 (CAC 8 000, LVC 22 €) : sans elles, il n'y a pas de dernière séance où valoriser le plan.
+     */
+    private function lastMarketDay(): void
+    {
+        $vehicle = $this->plan->getVehicle();
+        $underlying = $vehicle?->getUnderlying();
+        self::assertNotNull($vehicle);
+        self::assertNotNull($underlying);
+        $date = new \DateTimeImmutable('2026-12-04');
+        $quotes = self::getContainer()->get(QuoteRepository::class);
+        $quotes->upsert($underlying, [new QuoteData($date, 8000, 8000, 8000, 8000)]);
+        $quotes->upsert($vehicle, [new QuoteData($date, 22, 22, 22, 22)]);
+    }
+
+    /**
+     * Cent parts CORE achetées 18 € valent 2 200 € au dernier cours, soit 27,8 % d'un plan de 7 900 € : le CORE est complet.
+     * Cinquante parts n'en valent que 1 100 € sur 7 700 €, soit environ 14 %.
+     */
+    #[TestWith([100, false], 'CORE complété')]
+    #[TestWith([50, true], 'CORE encore incomplet')]
+    public function testUnePositionCoreRetireLEtiquetCoreDesOrdresEnAttenteSiElleCompleteLeCore(int $quantity, bool $expectedCore): void
+    {
+        $this->lastMarketDay();
+        $cycle = self::getContainer()->get(CycleOpener::class)->open($this->plan, 8000, $this->marketDay());
+        $this->entityManager->flush();
+        self::assertSame([true, true, true], $this->each($cycle->getLines(), static fn (Line $line) => $line->isCore()));
+
+        $this->manualTrade->addPosition($this->plan, new ManualPosition(new \DateTimeImmutable('2026-06-15'), $quantity, 18.0, 7600.0, true, fees: 0.0));
+
+        self::assertSame([$expectedCore, $expectedCore, $expectedCore], $this->each($cycle->getLines(), static fn (Line $line) => $line->isCore()));
     }
 
     private function core(): ManualPosition
