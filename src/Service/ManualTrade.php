@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Broker\BrokerageFeeCalculator;
+use App\Engine\PendingCoreRefresher;
 use App\Engine\PendingOrderRemover;
 use App\Engine\SaleRecorder;
 use App\Entity\Cycle;
@@ -43,6 +44,7 @@ final readonly class ManualTrade
         private LineRepository $lineRepository,
         private SaleRecalculator $saleRecalculator,
         private BrokerageFeeCalculator $feeCalculator,
+        private PendingCoreRefresher $pendingCoreRefresher,
     ) {
     }
 
@@ -140,6 +142,10 @@ final readonly class ManualTrade
             'recalculatedSales' => $recalculatedSales,
         ], LogOrigin::USER);
 
+        // Une position CORE peut compléter le CORE : les ordres en attente deviennent alors des ordres de trading. Le
+        // recalcul relit les parts détenues en base, donc l'achat doit y être déjà.
+        $this->entityManager->flush();
+        $this->pendingCoreRefresher->refreshAtLastClose($plan);
         $this->entityManager->flush();
 
         return $line;
