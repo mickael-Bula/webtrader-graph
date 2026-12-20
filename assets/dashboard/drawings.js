@@ -48,15 +48,38 @@ export function createTrendLine(start, end) {
  * ou son mois. Renvoie null avant la première bougie. candles est trié par date croissante.
  */
 export function resolveAnchorTime(candles, date) {
+    const index = anchorIndex(candles, date);
+
+    return index === -1 ? null : candles[index].time;
+}
+
+/**
+ * Date de la bougie située bars bougies après la bougie qui contient date (avant si bars est négatif),
+ * ou null hors de l'historique. Sans décalage, la date d'origine est gardée telle quelle : un point tracé en 1J
+ * et déplacé seulement en prix en 1S ne perd pas son jour.
+ */
+export function offsetAnchorTime(candles, date, bars) {
+    if (bars === 0) return date;
+
+    const index = anchorIndex(candles, date);
+    const target = index + bars;
+
+    return index === -1 || target < 0 || target >= candles.length ? null : candles[target].time;
+}
+
+/**
+ * Indice de la dernière bougie datée de ce jour ou avant, -1 avant la première bougie
+ */
+function anchorIndex(candles, date) {
     let low = 0;
     let high = candles.length - 1;
-    let found = null;
+    let found = -1;
 
     // Recherche dichotomique : l'historique compte plusieurs milliers de séances
     while (low <= high) {
         const middle = (low + high) >> 1;
         if (candles[middle].time <= date) {
-            found = candles[middle].time;
+            found = middle;
             low = middle + 1;
         } else {
             high = middle - 1;
@@ -64,6 +87,59 @@ export function resolveAnchorTime(candles, date) {
     }
 
     return found;
+}
+
+/**
+ * Partie d'un tracé saisie à la souris : 'start' ou 'end' sur une poignée de ligne de tendance (la plus proche,
+ * à moins de tolerance pixels), sinon 'line' (toute la ligne). pointToScreen comme pour findDrawingAt.
+ */
+export function pickDrawingPart(drawing, click, pointToScreen, tolerance = HIT_TOLERANCE_PX) {
+    if (drawing.type !== 'trend') return 'line';
+
+    let part = 'line';
+    let closestDistance = tolerance;
+    drawing.points.forEach((point, index) => {
+        const position = pointToScreen(point);
+        if (position === null) return;
+
+        const distance = Math.hypot(position.x - click.x, position.y - click.y);
+        if (distance <= closestDistance) {
+            part = index === 0 ? 'start' : 'end';
+            closestDistance = distance;
+        }
+    });
+
+    return part;
+}
+
+/**
+ * Tracé déplacé de bars bougies et d'un écart de prix (price) depuis sa position d'origine, ou null si le
+ * déplacement est impossible (point hors de l'historique, prix nul ou négatif, deux points le même jour).
+ * part : 'line' déplace tout le tracé, 'start' ou 'end' un seul point d'une ligne de tendance.
+ * Les prix sont arrondis à decimals ; les points restent dans l'ordre chronologique.
+ */
+export function moveDrawing(drawing, part, { bars, price }, candles, decimals) {
+    const round = (value) => Number(value.toFixed(decimals));
+
+    if (drawing.type === 'horizontal') {
+        const moved = { ...drawing, price: round(drawing.price + price) };
+
+        return isValidDrawing(moved) ? moved : null;
+    }
+
+    const movedIndexes = { line: [0, 1], start: [0], end: [1] }[part];
+    const points = drawing.points.map((point, index) => {
+        if (!movedIndexes.includes(index)) return point;
+
+        const time = offsetAnchorTime(candles, point.time, bars);
+
+        return time === null ? null : { time, price: round(point.price + price) };
+    });
+    if (points.includes(null)) return null;
+
+    const moved = { ...drawing, points: points[0].time <= points[1].time ? points : [points[1], points[0]] };
+
+    return isValidDrawing(moved) ? moved : null;
 }
 
 /**

@@ -9,6 +9,9 @@ import {
     findDrawingAt,
     isValidDrawing,
     loadDrawings,
+    moveDrawing,
+    offsetAnchorTime,
+    pickDrawingPart,
     removeDrawing,
     resolveAnchorTime,
     saveDrawings,
@@ -315,5 +318,105 @@ describe('findDrawingAt', () => {
         const partial = { priceToY, pointToScreen: (point) => (point.time === '2026-11-01' ? null : pointToScreen(point)) };
 
         assert.equal(findDrawingAt([trend], { x: 100, y: 400 }, partial), null);
+    });
+});
+
+describe('offsetAnchorTime', () => {
+    const weekly = [{ time: '2026-11-02' }, { time: '2026-11-09' }, { time: '2026-11-16' }, { time: '2026-11-23' }];
+
+    test('décale une date du nombre de bougies demandé, vers l’avant ou l’arrière', () => {
+        assert.equal(offsetAnchorTime(weekly, '2026-11-09', 2), '2026-11-23');
+        assert.equal(offsetAnchorTime(weekly, '2026-11-16', -2), '2026-11-02');
+    });
+
+    test('part de la bougie qui contient la date', () => {
+        assert.equal(offsetAnchorTime(weekly, '2026-11-12', 1), '2026-11-16');
+    });
+
+    test('garde la date d’origine sans décalage, même hors d’une date de bougie', () => {
+        assert.equal(offsetAnchorTime(weekly, '2026-11-12', 0), '2026-11-12');
+    });
+
+    test('renvoie null hors de l’historique', () => {
+        assert.equal(offsetAnchorTime(weekly, '2026-11-16', 2), null);
+        assert.equal(offsetAnchorTime(weekly, '2026-11-09', -2), null);
+        assert.equal(offsetAnchorTime(weekly, '2026-11-01', 1), null);
+    });
+});
+
+describe('pickDrawingPart', () => {
+    // Abscisse fictive : 10 pixels par jour de novembre ; ordonnée : 1 pixel par point sous 8000
+    const pointToScreen = ({ time, price }) => ({ x: 10 * Number(time.slice(8, 10)), y: 8000 - price });
+    // Du (20, 500) au (90, 400)
+    const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-02', price: 7500 }, { time: '2026-11-09', price: 7600 }] };
+
+    test('désigne la poignée la plus proche, à la tolérance près', () => {
+        assert.equal(pickDrawingPart(trend, { x: 20, y: 500 }, pointToScreen), 'start');
+        assert.equal(pickDrawingPart(trend, { x: 90 + HIT_TOLERANCE_PX, y: 400 }, pointToScreen), 'end');
+    });
+
+    test('désigne toute la ligne loin des poignées', () => {
+        assert.equal(pickDrawingPart(trend, { x: 55, y: 450 }, pointToScreen), 'line');
+        assert.equal(pickDrawingPart(trend, { x: 20 + HIT_TOLERANCE_PX + 1, y: 500 }, pointToScreen), 'line');
+    });
+
+    test('désigne toujours toute la ligne pour une ligne horizontale', () => {
+        assert.equal(pickDrawingPart({ id: 's', type: 'horizontal', price: 7500 }, { x: 20, y: 500 }, pointToScreen), 'line');
+    });
+
+    test('ignore une poignée qui ne peut pas être placée', () => {
+        assert.equal(pickDrawingPart(trend, { x: 20, y: 500 }, () => null), 'line');
+    });
+});
+
+describe('moveDrawing', () => {
+    const daily = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'].map((time) => ({ time }));
+    const support = { id: 's', type: 'horizontal', price: 7500 };
+    const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-03', price: 7500 }, { time: '2026-11-05', price: 7600 }] };
+
+    test('déplace une ligne horizontale en prix, arrondi à la précision de l’actif, sans tenir compte des bougies', () => {
+        assert.deepEqual(moveDrawing(support, 'line', { bars: 3, price: 12.3456 }, daily, 2), { ...support, price: 7512.35 });
+    });
+
+    test('refuse un prix nul ou négatif', () => {
+        assert.equal(moveDrawing(support, 'line', { bars: 0, price: -7500 }, daily, 2), null);
+    });
+
+    test('déplace toute une ligne de tendance en temps et en prix', () => {
+        assert.deepEqual(moveDrawing(trend, 'line', { bars: 1, price: -10 }, daily, 2), {
+            ...trend,
+            points: [{ time: '2026-11-04', price: 7490 }, { time: '2026-11-06', price: 7590 }],
+        });
+    });
+
+    test('déplace un seul point d’une ligne de tendance', () => {
+        assert.deepEqual(moveDrawing(trend, 'start', { bars: -1, price: 5 }, daily, 2).points, [
+            { time: '2026-11-02', price: 7505 },
+            { time: '2026-11-05', price: 7600 },
+        ]);
+        assert.deepEqual(moveDrawing(trend, 'end', { bars: 1, price: 0 }, daily, 2).points, [
+            { time: '2026-11-03', price: 7500 },
+            { time: '2026-11-06', price: 7600 },
+        ]);
+    });
+
+    test('remet les points dans l’ordre quand un point passe de l’autre côté', () => {
+        assert.deepEqual(moveDrawing(trend, 'start', { bars: 3, price: 0 }, daily, 2).points, [
+            { time: '2026-11-05', price: 7600 },
+            { time: '2026-11-06', price: 7500 },
+        ]);
+    });
+
+    test('refuse deux points le même jour, un point hors de l’historique ou un prix négatif', () => {
+        assert.equal(moveDrawing(trend, 'start', { bars: 2, price: 0 }, daily, 2), null);
+        assert.equal(moveDrawing(trend, 'line', { bars: 2, price: 0 }, daily, 2), null);
+        assert.equal(moveDrawing(trend, 'line', { bars: 0, price: -7550 }, daily, 2), null);
+    });
+
+    test('garde l’identifiant et ne modifie pas le tracé d’origine', () => {
+        const moved = moveDrawing(trend, 'line', { bars: 1, price: 0 }, daily, 2);
+
+        assert.equal(moved.id, 't');
+        assert.equal(trend.points[0].time, '2026-11-03');
     });
 });

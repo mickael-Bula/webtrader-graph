@@ -467,6 +467,32 @@ export function subscribePriceHover(handler) {
 }
 
 /**
+ * Position d'un pointeur (coordonnées de la fenêtre) dans le panneau des prix : { x, y, price, logical },
+ * logical étant l'indice de bougie, fractionnaire. Null hors du panneau des prix (échelle, panneaux du bas).
+ */
+export function pointerToChart(clientX, clientY) {
+    const rect = document.getElementById('tv-chart-container').getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    if (x < 0 || x > chart.timeScale().width() || y < 0 || y > chart.panes()[PRICE_PANE_INDEX].getHeight()) {
+        return null;
+    }
+
+    const price = candleSeries.coordinateToPrice(y);
+    const logical = chart.timeScale().coordinateToLogical(x);
+
+    return price === null || logical === null ? null : { x, y, price, logical };
+}
+
+/**
+ * Active ou suspend le défilement du graphique au glisser de la souris (suspendu pendant le déplacement d'un tracé).
+ * La bibliothèque lit cette option à chaque mouvement : la changer à l'appui du bouton suffit.
+ */
+export function setChartScroll(enabled) {
+    chart.applyOptions({ handleScroll: { pressedMouseMove: enabled } });
+}
+
+/**
  * Aperçu de la ligne de tendance en cours de tracé : null pour le retirer, sinon { start, end }
  * (end : point survolé, null quand le curseur n'est pas sur une bougie)
  */

@@ -4,9 +4,11 @@ import {
     drawChart,
     fitChart,
     initChart,
+    pointerToChart,
     pointToCoordinates,
     priceToCoordinate,
     refreshUserDrawings,
+    setChartScroll,
     setTrendLinePreview,
     showChartMessage,
     subscribePriceClick,
@@ -19,6 +21,8 @@ import {
     createTrendLine,
     findDrawingAt,
     loadDrawings,
+    moveDrawing,
+    pickDrawingPart,
     removeDrawing,
     saveDrawings,
 } from '../dashboard/drawings.js';
@@ -176,6 +180,8 @@ export default class extends Controller {
         this.activeTool = null;
         // Premier point de la ligne de tendance en cours de tracé : { symbol, point }, ou null
         this.trendStart = null;
+        // Tracé en cours de déplacement à la souris (voir startDrag), ou null
+        this.drag = null;
         this.storage = browserStorage();
 
         resetState();
@@ -190,6 +196,7 @@ export default class extends Controller {
         subscribePriceHover((point) => this.previewTrendLine(point));
         this.trackPanelSubmissions(this.abortController.signal);
         this.trackKeyboard(this.abortController.signal);
+        this.trackDrawingDrag(this.abortController.signal);
         this.start(this.abortController.signal);
     }
 
@@ -367,15 +374,101 @@ export default class extends Controller {
     }
 
     /**
-     * Clavier : Échap abandonne le tracé en cours, sinon retire la sélection ; Suppr ou Retour arrière efface
-     * la ligne sélectionnée. Ignoré pendant une saisie ou dans une modale (la modale gère elle-même Échap).
+     * Déplacement d'un tracé à la souris, sans outil actif : l'appui sur une ligne la sélectionne et suspend
+     * le défilement du graphique ; elle suit la souris, puis est enregistrée au relâchement.
+     * L'appui est écouté en phase de capture, avant que le graphique ne le reçoive.
+     */
+    trackDrawingDrag(signal) {
+        const container = document.getElementById('tv-chart-container');
+        container.addEventListener('pointerdown', (event) => this.startDrag(event), { signal, capture: true });
+        document.addEventListener('pointermove', (event) => this.continueDrag(event), { signal });
+        document.addEventListener('pointerup', () => this.endDrag(), { signal });
+        document.addEventListener('pointercancel', () => this.cancelDrag(), { signal });
+    }
+
+    startDrag(event) {
+        // Souris seulement : au doigt, glisser fait défiler le graphique
+        if (!this.chartReady || this.activeTool !== null || event.button !== 0 || event.pointerType !== 'mouse') return;
+
+        const pointer = pointerToChart(event.clientX, event.clientY);
+        const drawing = pointer === null ? null : this.findDrawingAt(pointer);
+        if (!drawing) return;
+
+        this.drag = {
+            symbol: state.currentSymbol,
+            origin: drawing,
+            part: pickDrawingPart(drawing, pointer, pointToCoordinates),
+            start: pointer,
+            changed: false,
+        };
+        setChartScroll(false);
+        this.selectDrawing(drawing.id);
+    }
+
+    /**
+     * Place le tracé selon le déplacement depuis l'appui : nombre de bougies et écart de prix.
+     * Hors du panneau des prix, ou si la position est impossible, le tracé reste à sa dernière position.
+     */
+    continueDrag(event) {
+        if (this.drag === null) return;
+
+        const pointer = pointerToChart(event.clientX, event.clientY);
+        if (pointer === null) return;
+
+        const { symbol, origin, part, start } = this.drag;
+        const moved = moveDrawing(
+            origin,
+            part,
+            { bars: Math.round(pointer.logical - start.logical), price: pointer.price - start.price },
+            state.marketData[symbol].candles,
+            ASSETS_CONFIG[symbol].decimals,
+        );
+        if (!moved) return;
+
+        this.replaceDrawing(symbol, moved);
+        this.drag.changed = true;
+    }
+
+    endDrag() {
+        if (this.drag === null) return;
+
+        const { symbol, changed } = this.drag;
+        this.drag = null;
+        setChartScroll(true);
+        if (changed) this.saveSymbolDrawings(symbol, state.drawings[symbol]);
+    }
+
+    /**
+     * Échap pendant le déplacement : le tracé revient à sa position d'origine, rien n'est enregistré
+     */
+    cancelDrag() {
+        if (this.drag === null) return;
+
+        const { symbol, origin } = this.drag;
+        this.drag = null;
+        setChartScroll(true);
+        this.replaceDrawing(symbol, origin);
+    }
+
+    /**
+     * Remplace un tracé (même identifiant) à l'affichage, sans l'enregistrer
+     */
+    replaceDrawing(symbol, drawing) {
+        state.drawings[symbol] = state.drawings[symbol].map((item) => (item.id === drawing.id ? drawing : item));
+        refreshUserDrawings();
+    }
+
+    /**
+     * Clavier : Échap annule le déplacement en cours, sinon abandonne le tracé en cours, sinon retire la sélection ;
+     * Suppr ou Retour arrière efface la ligne sélectionnée. Ignoré pendant une saisie ou dans une modale (la modale gère elle-même Échap).
      */
     trackKeyboard(signal) {
         document.addEventListener('keydown', (event) => {
             if (isTypingOrInDialog(event)) return;
 
             if (event.key === 'Escape') {
-                if (this.activeTool !== null) this.setActiveTool(null);
+                if (this.drag !== null) this.cancelDrag();
+                else if (this.activeTool !== null) this.setActiveTool(null);
                 else this.selectDrawing(null);
             }
             if ((event.key === 'Delete' || event.key === 'Backspace') && this.deleteSelectedDrawing()) {
