@@ -6,6 +6,7 @@ import {
     createHorizontalLine,
     createTrendLine,
     distanceToSegment,
+    dragDelta,
     duplicateDrawing,
     findDrawingAt,
     isValidDrawing,
@@ -462,5 +463,31 @@ describe('duplicateDrawing', () => {
 
         assert.equal(trend.points[0].price, 7500);
         assert.equal(trend.id, 't');
+    });
+});
+
+describe('dragDelta', () => {
+    const start = { logical: 10.4, price: 7500 };
+
+    test('compte les bougies parcourues, arrondies, et l’écart de prix', () => {
+        assert.deepEqual(dragDelta(start, { logical: 13.2, price: 7525.5 }, false), { bars: 3, price: 25.5 });
+        assert.deepEqual(dragDelta(start, { logical: 8.1, price: 7480 }, false), { bars: -2, price: -20 });
+    });
+
+    test('ne compte aucune bougie pour un déplacement de moins d’une demi-bougie', () => {
+        assert.equal(dragDelta(start, { logical: 10.8, price: 7500 }, false).bars, 0);
+    });
+
+    test('garde seulement l’écart de prix en déplacement vertical (Maj)', () => {
+        assert.deepEqual(dragDelta(start, { logical: 13.2, price: 7525.5 }, true), { bars: 0, price: 25.5 });
+    });
+
+    test('garde les dates d’une ligne de tendance déplacée verticalement en 1S', () => {
+        const weekly = [{ time: '2026-11-02' }, { time: '2026-11-09' }, { time: '2026-11-16' }];
+        // Points tracés en 1J, en milieu de semaine
+        const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-04', price: 7500 }, { time: '2026-11-11', price: 7600 }] };
+        const moved = moveDrawing(trend, 'line', dragDelta(start, { logical: 11.6, price: 7520 }, true), weekly, 2);
+
+        assert.deepEqual(moved.points, [{ time: '2026-11-04', price: 7520 }, { time: '2026-11-11', price: 7620 }]);
     });
 });

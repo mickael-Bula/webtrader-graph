@@ -113,6 +113,18 @@ export function pickDrawingPart(drawing, click, pointToScreen, tolerance = HIT_T
 }
 
 /**
+ * Déplacement de la souris depuis l'appui, en nombre de bougies et en écart de prix, pour moveDrawing.
+ * start et pointer : { logical, price } (logical : indice de bougie, fractionnaire). Avec verticalOnly
+ * (Maj enfoncée), le tracé ne bouge qu'en prix et garde ses dates : un canal reste exactement parallèle en 1S et 1M.
+ */
+export function dragDelta(start, pointer, verticalOnly) {
+    return {
+        bars: verticalOnly ? 0 : Math.round(pointer.logical - start.logical),
+        price: pointer.price - start.price,
+    };
+}
+
+/**
  * Tracé déplacé de bars bougies et d'un écart de prix (price) depuis sa position d'origine, ou null si le
  * déplacement est impossible (point hors de l'historique, prix nul ou négatif, deux points le même jour).
  * part : 'line' déplace tout le tracé, 'start' ou 'end' un seul point d'une ligne de tendance.

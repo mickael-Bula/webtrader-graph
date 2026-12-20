@@ -21,6 +21,7 @@ import { confirmWithDialog } from '../confirm_dialog.js';
 import {
     createHorizontalLine,
     createTrendLine,
+    dragDelta,
     duplicateDrawing,
     findDrawingAt,
     loadDrawings,
@@ -433,6 +434,7 @@ export default class extends Controller {
     /**
      * Déplacement d'un tracé à la souris, sans outil actif : l'appui sur une ligne la sélectionne et suspend
      * le défilement du graphique ; elle suit la souris, puis est enregistrée au relâchement.
+     * Maj enfoncée : déplacement vertical seulement (prix), les dates restent celles d'origine.
      * L'appui est écouté en phase de capture, avant que le graphique ne le reçoive.
      */
     trackDrawingDrag(signal) {
@@ -476,7 +478,7 @@ export default class extends Controller {
         const moved = moveDrawing(
             origin,
             part,
-            { bars: Math.round(pointer.logical - start.logical), price: pointer.price - start.price },
+            dragDelta(start, pointer, event.shiftKey),
             state.marketData[symbol].candles,
             ASSETS_CONFIG[symbol].decimals,
         );
