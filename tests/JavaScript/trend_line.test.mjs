@@ -5,13 +5,15 @@ import { TrendLinesPrimitive } from '../../assets/dashboard/trend_line.js';
 
 // Position fictive : 10 pixels par jour de novembre, 1 pixel par point de prix sous 8000
 const toScreen = ({ time, price }) => ({ x: 10 * Number(time.slice(8, 10)), y: 8000 - price });
+// Largeur fictive du panneau des prix, en pixels CSS
+const PANE_WIDTH = 300;
 const line = (start, end) => ({ id: start, type: 'trend', points: [{ time: start, price: 7500 }, { time: end, price: 7600 }] });
 
 /**
  * Faux canevas : enregistre, en pixels physiques, les segments tracés (avec leur style), les cercles pleins
  * (point de départ de l'aperçu) et les cercles creux (poignées d'une ligne sélectionnée)
  */
-function fakeTarget(pixelRatio = 1) {
+function fakeTarget(pixelRatio = 1, width = PANE_WIDTH) {
     const calls = { segments: [], dashed: [], colors: [], widths: [], markers: [], handles: [] };
     let path = [];
     let circle = null;
@@ -45,7 +47,12 @@ function fakeTarget(pixelRatio = 1) {
         setLineDash(segments) { dash = segments; },
     };
     const target = {
-        useBitmapCoordinateSpace: (draw) => draw({ context, horizontalPixelRatio: pixelRatio, verticalPixelRatio: pixelRatio }),
+        useBitmapCoordinateSpace: (draw) => draw({
+            context,
+            mediaSize: { width, height: 600 },
+            horizontalPixelRatio: pixelRatio,
+            verticalPixelRatio: pixelRatio,
+        }),
     };
 
     return { target, calls };
@@ -75,6 +82,35 @@ describe('TrendLinesPrimitive', () => {
         primitive.setLines([line('2026-11-02', '2026-11-09')]);
 
         assert.deepEqual(render(primitive, 2).segments, [[[40, 1000], [180, 800]]]);
+    });
+
+    test('prolonge une ligne de tendance jusqu’au bord du panneau, du côté demandé', () => {
+        // Du (20, 500) au (90, 400) : pente de -10/7 pixel par pixel
+        const base = line('2026-11-02', '2026-11-09');
+        const primitive = new TrendLinesPrimitive(toScreen);
+
+        primitive.setLines([{ ...base, extendRight: true }]);
+        assert.deepEqual(render(primitive).segments, [[[20, 500], [300, 100]]]);
+
+        primitive.setLines([{ ...base, extendLeft: true }]);
+        const [[[x, y], end]] = render(primitive).segments;
+        assert.deepEqual([x, end], [0, [90, 400]]);
+        assert.ok(Math.abs(y - (500 + 200 / 7)) < 1e-9);
+    });
+
+    test('prolonge en pixels physiques jusqu’au bord sur un écran haute densité', () => {
+        const primitive = new TrendLinesPrimitive(toScreen);
+        primitive.setLines([{ ...line('2026-11-02', '2026-11-09'), extendRight: true }]);
+
+        assert.deepEqual(render(primitive, 2).segments, [[[40, 1000], [600, 200]]]);
+    });
+
+    test('garde les poignées d’une ligne prolongée sur ses deux points', () => {
+        const primitive = new TrendLinesPrimitive(toScreen);
+        const extended = { ...line('2026-11-02', '2026-11-09'), extendLeft: true, extendRight: true };
+        primitive.setLines([extended], extended.id);
+
+        assert.deepEqual(render(primitive).handles.map(({ center }) => center), [[20, 500], [90, 400]]);
     });
 
     test('ne trace pas une ligne dont un point ne peut pas être placé', () => {

@@ -24,11 +24,13 @@ import {
     dragDelta,
     duplicateDrawing,
     findDrawingAt,
+    isExtended,
     loadDrawings,
     moveDrawing,
     pickDrawingPart,
     removeDrawing,
     saveDrawings,
+    toggleExtension,
 } from '../dashboard/drawings.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI } from '../dashboard/panels.js';
@@ -77,7 +79,7 @@ function selectAsset(symbol) {
     state.currentSymbol = symbol;
     // La sélection d'un tracé ne vaut que pour l'actif où il a été tracé
     state.selectedDrawingId = null;
-    syncDuplicateButton();
+    syncDrawingButtons();
     renderWatchlist(selectAsset);
     renderActiveChart(true);
 }
@@ -95,11 +97,29 @@ function browserStorage() {
 }
 
 /**
- * Le bouton « Dupliquer » n'est actif que lorsqu'une ligne est sélectionnée
+ * Ligne sélectionnée de l'actif affiché, ou null
  */
-function syncDuplicateButton() {
-    const button = document.getElementById('duplicate-drawing-btn');
-    if (button) button.disabled = state.selectedDrawingId === null;
+function selectedDrawing() {
+    return (state.drawings[state.currentSymbol] ?? []).find((drawing) => drawing.id === state.selectedDrawingId) ?? null;
+}
+
+/**
+ * Boutons qui agissent sur la ligne sélectionnée : « Dupliquer » est actif dès qu'une ligne est sélectionnée ;
+ * les deux boutons de prolongement, seulement pour une ligne de tendance, en bleu quand elle est prolongée de ce côté
+ */
+function syncDrawingButtons() {
+    const drawing = selectedDrawing();
+    const duplicateButton = document.getElementById('duplicate-drawing-btn');
+    if (duplicateButton) duplicateButton.disabled = drawing === null;
+
+    document.querySelectorAll('[data-drawing-extension]').forEach((button) => {
+        const isTrend = drawing?.type === 'trend';
+        const isActive = isTrend && isExtended(drawing, button.dataset.drawingExtension);
+        button.disabled = !isTrend;
+        button.setAttribute('aria-pressed', String(isActive));
+        TOOL_ACTIVE_CLASSES.forEach((name) => button.classList.toggle(name, isActive));
+        TOOL_IDLE_CLASSES.forEach((name) => button.classList.toggle(name, !isActive));
+    });
 }
 
 /**
@@ -351,7 +371,7 @@ export default class extends Controller {
         if (state.selectedDrawingId === id) return;
 
         state.selectedDrawingId = id;
-        syncDuplicateButton();
+        syncDrawingButtons();
         if (this.chartReady) refreshUserDrawings();
     }
 
@@ -380,10 +400,23 @@ export default class extends Controller {
         if (!copy) return false;
 
         state.selectedDrawingId = copy.id;
-        syncDuplicateButton();
+        syncDrawingButtons();
         this.saveSymbolDrawings(symbol, [...state.drawings[symbol], copy]);
 
         return true;
+    }
+
+    /**
+     * Boutons « Prolonger vers la gauche / la droite » : active ou retire le prolongement de ce côté sur la ligne
+     * de tendance sélectionnée, qui reste sélectionnée
+     */
+    toggleLineExtension({ params: { side } }) {
+        const symbol = state.currentSymbol;
+        const original = selectedDrawing();
+        const extended = original === null ? null : toggleExtension(original, side);
+        if (!this.chartReady || extended === null) return;
+
+        this.saveSymbolDrawings(symbol, state.drawings[symbol].map((drawing) => (drawing.id === extended.id ? extended : drawing)));
     }
 
     /**
@@ -424,7 +457,7 @@ export default class extends Controller {
         state.drawings[symbol] = drawings;
         // Une ligne effacée (Suppr, gomme, « Tout effacer ») n'est plus sélectionnée
         if (!drawings.some((drawing) => drawing.id === state.selectedDrawingId)) state.selectedDrawingId = null;
-        syncDuplicateButton();
+        syncDrawingButtons();
         if (!saveDrawings(this.storage, symbol, drawings)) {
             console.warn('Tracés non enregistrés : le stockage du navigateur est plein ou désactivé.');
         }

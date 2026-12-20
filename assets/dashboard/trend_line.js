@@ -1,6 +1,9 @@
 // Dessin des lignes de tendance de l'utilisateur sur la série des bougies (primitive de lightweight-charts).
 // La bibliothèque n'a pas d'outil de dessin : la primitive recalcule les positions à chaque mise à jour
 // du graphique (déplacement, zoom, redimensionnement) et trace les segments sur le canevas du panneau des prix.
+// Une ligne prolongée est tracée jusqu'au bord du panneau, du côté demandé.
+
+import { extendSegment, isExtended } from './drawings.js';
 
 // Même gris clair que les supports et résistances
 const LINE_COLOR = '#B2B5BE';
@@ -80,7 +83,11 @@ export class TrendLinesPrimitive {
 
     updateAllViews() {
         this.segments = this.lines
-            .map((line) => ({ points: line.points.map(this.toScreen), selected: line.id === this.selectedId }))
+            .map((line) => ({
+                points: line.points.map(this.toScreen),
+                selected: line.id === this.selectedId,
+                extension: { left: isExtended(line, 'left'), right: isExtended(line, 'right') },
+            }))
             .filter(({ points: [start, end] }) => start !== null && end !== null);
 
         if (this.preview === null) {
@@ -97,17 +104,20 @@ export class TrendLinesPrimitive {
     }
 
     draw(target) {
-        target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio, verticalPixelRatio }) => {
+        target.useBitmapCoordinateSpace(({ context, mediaSize, horizontalPixelRatio, verticalPixelRatio }) => {
             const toPixels = ({ x, y }) => [x * horizontalPixelRatio, y * verticalPixelRatio];
             const toLineWidth = (width) => Math.max(1, Math.floor(width * horizontalPixelRatio));
 
             context.save();
 
-            for (const { points: [start, end], selected } of this.segments) {
+            for (const { points: [start, end], selected, extension } of this.segments) {
+                // Le prolongement se calcule en pixels CSS (largeur du panneau), puis passe en pixels physiques
+                const [from, to] = extendSegment(start, end, extension, mediaSize.width);
                 context.strokeStyle = selected ? SELECTED_COLOR : LINE_COLOR;
                 context.lineWidth = toLineWidth(selected ? SELECTED_WIDTH : LINE_WIDTH);
-                strokeSegment(context, toPixels(start), toPixels(end));
+                strokeSegment(context, toPixels(from), toPixels(to));
 
+                // Les poignées restent sur les deux points de la ligne, pas aux bords du panneau
                 if (selected) {
                     context.fillStyle = BACKGROUND_COLOR;
                     for (const point of [start, end]) {

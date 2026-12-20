@@ -8,7 +8,9 @@ import {
     distanceToSegment,
     dragDelta,
     duplicateDrawing,
+    extendSegment,
     findDrawingAt,
+    isExtended,
     isValidDrawing,
     loadDrawings,
     moveDrawing,
@@ -18,6 +20,7 @@ import {
     resolveAnchorTime,
     saveDrawings,
     storageKey,
+    toggleExtension,
 } from '../../assets/dashboard/drawings.js';
 
 /**
@@ -93,6 +96,21 @@ describe('isValidDrawing', () => {
         for (const drawing of invalid) {
             assert.equal(isValidDrawing(drawing), false, JSON.stringify(drawing));
         }
+    });
+
+    test('accepte le prolongement d’une ligne de tendance, enregistré ou non', () => {
+        const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-03', price: 7420 }, { time: '2026-12-01', price: 7650 }] };
+
+        assert.equal(isValidDrawing({ ...trend, extendRight: true }), true);
+        assert.equal(isValidDrawing({ ...trend, extendLeft: true, extendRight: false }), true);
+    });
+
+    test('écarte un prolongement qui n’est pas un booléen', () => {
+        const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-03', price: 7420 }, { time: '2026-12-01', price: 7650 }] };
+
+        assert.equal(isValidDrawing({ ...trend, extendRight: 'oui' }), false);
+        assert.equal(isValidDrawing({ ...trend, extendLeft: 1 }), false);
+        assert.equal(isValidDrawing({ ...trend, extendLeft: null }), false);
     });
 });
 
@@ -190,6 +208,23 @@ describe('distanceToSegment', () => {
 
     test('vaut la distance au point quand le segment est réduit à un point', () => {
         assert.equal(distanceToSegment({ x: 3, y: 4 }, a, a), 5);
+    });
+
+    test('mesure la distance à la droite au-delà d’une extrémité prolongée', () => {
+        assert.equal(distanceToSegment({ x: 13, y: 4 }, a, b, { extendEnd: true }), 4);
+        assert.equal(distanceToSegment({ x: -3, y: -4 }, a, b, { extendStart: true }), 4);
+    });
+
+    test('garde la distance à l’extrémité du côté qui n’est pas prolongé', () => {
+        assert.equal(distanceToSegment({ x: -3, y: -4 }, a, b, { extendEnd: true }), 5);
+        assert.equal(distanceToSegment({ x: 13, y: 4 }, a, b, { extendStart: true }), 5);
+    });
+
+    test('mesure la distance à la droite entière quand les deux côtés sont prolongés', () => {
+        const both = { extendStart: true, extendEnd: true };
+
+        assert.equal(distanceToSegment({ x: -300, y: 2 }, a, b, both), 2);
+        assert.equal(distanceToSegment({ x: 300, y: -2 }, a, b, both), 2);
     });
 });
 
@@ -321,6 +356,27 @@ describe('findDrawingAt', () => {
 
         assert.equal(findDrawingAt([trend], { x: 100, y: 400 }, partial), null);
     });
+
+    test('trouve une ligne de tendance sur son prolongement, du seul côté prolongé', () => {
+        // Le point (120, 380) est sur la droite, à droite du segment ; (-20, 520) l'est à gauche
+        const right = { ...trend, extendRight: true };
+        const left = { ...trend, extendLeft: true };
+
+        assert.equal(findDrawingAt([right], { x: 120, y: 380 }, toScreen), right);
+        assert.equal(findDrawingAt([right], { x: -20, y: 520 }, toScreen), null);
+        assert.equal(findDrawingAt([left], { x: -20, y: 520 }, toScreen), left);
+        assert.equal(findDrawingAt([left], { x: 120, y: 380 }, toScreen), null);
+    });
+
+    test('ignore le prolongement d’une ligne verticale (deux points sur la même bougie)', () => {
+        // Les deux points tombent sur la même bougie : segment vertical de (0, 500) à (0, 400)
+        const sameCandle = { priceToY, pointToScreen: ({ price }) => ({ x: 0, y: priceToY(price) }) };
+        const extended = { ...trend, extendLeft: true, extendRight: true };
+
+        assert.equal(findDrawingAt([extended], { x: 0, y: 450 }, sameCandle), extended);
+        assert.equal(findDrawingAt([extended], { x: 0, y: 300 }, sameCandle), null);
+        assert.equal(findDrawingAt([extended], { x: 0, y: 600 }, sameCandle), null);
+    });
 });
 
 describe('offsetAnchorTime', () => {
@@ -415,6 +471,13 @@ describe('moveDrawing', () => {
         assert.equal(moveDrawing(trend, 'line', { bars: 0, price: -7550 }, daily, 2), null);
     });
 
+    test('garde le prolongement d’une ligne de tendance déplacée', () => {
+        const extended = { ...trend, extendLeft: true, extendRight: true };
+
+        assert.equal(isExtended(moveDrawing(extended, 'line', { bars: 1, price: 5 }, daily, 2), 'left'), true);
+        assert.equal(isExtended(moveDrawing(extended, 'end', { bars: -1, price: 0 }, daily, 2), 'right'), true);
+    });
+
     test('garde l’identifiant et ne modifie pas le tracé d’origine', () => {
         const moved = moveDrawing(trend, 'line', { bars: 1, price: 0 }, daily, 2);
 
@@ -447,6 +510,13 @@ describe('duplicateDrawing', () => {
         const daily = { ...trend, points: [{ time: '2026-11-04', price: 7500 }, { time: '2026-11-12', price: 7600 }] };
 
         assert.deepEqual(duplicateDrawing(daily, 10, 2).points.map(({ time }) => time), ['2026-11-04', '2026-11-12']);
+    });
+
+    test('garde le prolongement de l’original sur la copie', () => {
+        const copy = duplicateDrawing({ ...trend, extendRight: true }, -50, 2);
+
+        assert.equal(isExtended(copy, 'right'), true);
+        assert.equal(isExtended(copy, 'left'), false);
     });
 
     test('donne un identifiant différent à chaque copie', () => {
@@ -489,5 +559,88 @@ describe('dragDelta', () => {
         const moved = moveDrawing(trend, 'line', dragDelta(start, { logical: 11.6, price: 7520 }, true), weekly, 2);
 
         assert.deepEqual(moved.points, [{ time: '2026-11-04', price: 7520 }, { time: '2026-11-11', price: 7620 }]);
+    });
+});
+
+describe('toggleExtension et isExtended', () => {
+    const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-03', price: 7500 }, { time: '2026-11-05', price: 7600 }] };
+    const support = { id: 's', type: 'horizontal', price: 7500 };
+
+    test('une nouvelle ligne de tendance n’est prolongée d’aucun côté', () => {
+        const created = createTrendLine({ time: '2026-11-03', price: 7500 }, { time: '2026-11-05', price: 7600 });
+
+        assert.equal(isExtended(created, 'left'), false);
+        assert.equal(isExtended(created, 'right'), false);
+    });
+
+    test('prolonge un seul côté à la fois, sans toucher au reste du tracé', () => {
+        const right = toggleExtension(trend, 'right');
+
+        assert.deepEqual(right, { ...trend, extendRight: true });
+        assert.equal(isExtended(right, 'right'), true);
+        assert.equal(isExtended(right, 'left'), false);
+        assert.deepEqual(toggleExtension(right, 'left'), { ...trend, extendLeft: true, extendRight: true });
+    });
+
+    test('retire le prolongement au second appel, sans laisser l’option enregistrée', () => {
+        assert.deepEqual(toggleExtension(toggleExtension(trend, 'left'), 'left'), trend);
+        assert.equal('extendLeft' in toggleExtension(toggleExtension(trend, 'left'), 'left'), false);
+    });
+
+    test('ne modifie pas le tracé d’origine', () => {
+        toggleExtension(trend, 'right');
+
+        assert.equal('extendRight' in trend, false);
+    });
+
+    test('le tracé prolongé reste valide et se relit tel quel', () => {
+        const storage = fakeStorage();
+        const both = toggleExtension(toggleExtension(trend, 'left'), 'right');
+        saveDrawings(storage, 'LVC.PA', [both]);
+
+        assert.ok(isValidDrawing(both));
+        assert.deepEqual(loadDrawings(storage, 'LVC.PA'), [both]);
+    });
+
+    test('ne prolonge ni un support ou une résistance, ni un côté inconnu', () => {
+        assert.equal(toggleExtension(support, 'right'), null);
+        assert.equal(toggleExtension(trend, 'haut'), null);
+        assert.equal(isExtended({ ...support, extendRight: true }, 'right'), false);
+    });
+});
+
+describe('extendSegment', () => {
+    // Pente de -1 : de (20, 500) à (90, 430)
+    const start = { x: 20, y: 500 };
+    const end = { x: 90, y: 430 };
+    const width = 300;
+
+    test('rend le segment tel quel sans prolongement', () => {
+        assert.deepEqual(extendSegment(start, end, {}, width), [start, end]);
+    });
+
+    test('prolonge jusqu’au bord gauche, au bord droit, ou des deux côtés en suivant la pente', () => {
+        assert.deepEqual(extendSegment(start, end, { left: true }, width), [{ x: 0, y: 520 }, end]);
+        assert.deepEqual(extendSegment(start, end, { right: true }, width), [start, { x: 300, y: 220 }]);
+        assert.deepEqual(extendSegment(start, end, { left: true, right: true }, width), [{ x: 0, y: 520 }, { x: 300, y: 220 }]);
+    });
+
+    test('garde une extrémité déjà hors du panneau de son côté', () => {
+        const offLeft = { x: -50, y: 570 };
+        const offRight = { x: 350, y: 170 };
+
+        assert.deepEqual(extendSegment(offLeft, end, { left: true }, width), [offLeft, end]);
+        assert.deepEqual(extendSegment(start, offRight, { right: true }, width), [start, offRight]);
+    });
+
+    test('prolonge un segment entièrement hors du panneau jusqu’au bord, du côté demandé', () => {
+        // Segment à gauche du panneau, prolongé vers la droite : il traverse le panneau
+        assert.deepEqual(extendSegment({ x: -100, y: 620 }, { x: -50, y: 570 }, { right: true }, width)[1], { x: 300, y: 220 });
+    });
+
+    test('ne prolonge pas une ligne verticale', () => {
+        const top = { x: 20, y: 400 };
+
+        assert.deepEqual(extendSegment(start, top, { left: true, right: true }, width), [start, top]);
     });
 });
