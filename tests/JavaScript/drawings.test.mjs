@@ -8,6 +8,7 @@ import {
     distanceToSegment,
     dragDelta,
     duplicateDrawing,
+    extendSegment,
     findDrawingAt,
     isExtended,
     isValidDrawing,
@@ -366,6 +367,16 @@ describe('findDrawingAt', () => {
         assert.equal(findDrawingAt([left], { x: -20, y: 520 }, toScreen), left);
         assert.equal(findDrawingAt([left], { x: 120, y: 380 }, toScreen), null);
     });
+
+    test('ignore le prolongement d’une ligne verticale (deux points sur la même bougie)', () => {
+        // Les deux points tombent sur la même bougie : segment vertical de (0, 500) à (0, 400)
+        const sameCandle = { priceToY, pointToScreen: ({ price }) => ({ x: 0, y: priceToY(price) }) };
+        const extended = { ...trend, extendLeft: true, extendRight: true };
+
+        assert.equal(findDrawingAt([extended], { x: 0, y: 450 }, sameCandle), extended);
+        assert.equal(findDrawingAt([extended], { x: 0, y: 300 }, sameCandle), null);
+        assert.equal(findDrawingAt([extended], { x: 0, y: 600 }, sameCandle), null);
+    });
 });
 
 describe('offsetAnchorTime', () => {
@@ -595,5 +606,41 @@ describe('toggleExtension et isExtended', () => {
         assert.equal(toggleExtension(support, 'right'), null);
         assert.equal(toggleExtension(trend, 'haut'), null);
         assert.equal(isExtended({ ...support, extendRight: true }, 'right'), false);
+    });
+});
+
+describe('extendSegment', () => {
+    // Pente de -1 : de (20, 500) à (90, 430)
+    const start = { x: 20, y: 500 };
+    const end = { x: 90, y: 430 };
+    const width = 300;
+
+    test('rend le segment tel quel sans prolongement', () => {
+        assert.deepEqual(extendSegment(start, end, {}, width), [start, end]);
+    });
+
+    test('prolonge jusqu’au bord gauche, au bord droit, ou des deux côtés en suivant la pente', () => {
+        assert.deepEqual(extendSegment(start, end, { left: true }, width), [{ x: 0, y: 520 }, end]);
+        assert.deepEqual(extendSegment(start, end, { right: true }, width), [start, { x: 300, y: 220 }]);
+        assert.deepEqual(extendSegment(start, end, { left: true, right: true }, width), [{ x: 0, y: 520 }, { x: 300, y: 220 }]);
+    });
+
+    test('garde une extrémité déjà hors du panneau de son côté', () => {
+        const offLeft = { x: -50, y: 570 };
+        const offRight = { x: 350, y: 170 };
+
+        assert.deepEqual(extendSegment(offLeft, end, { left: true }, width), [offLeft, end]);
+        assert.deepEqual(extendSegment(start, offRight, { right: true }, width), [start, offRight]);
+    });
+
+    test('prolonge un segment entièrement hors du panneau jusqu’au bord, du côté demandé', () => {
+        // Segment à gauche du panneau, prolongé vers la droite : il traverse le panneau
+        assert.deepEqual(extendSegment({ x: -100, y: 620 }, { x: -50, y: 570 }, { right: true }, width)[1], { x: 300, y: 220 });
+    });
+
+    test('ne prolonge pas une ligne verticale', () => {
+        const top = { x: 20, y: 400 };
+
+        assert.deepEqual(extendSegment(start, top, { left: true, right: true }, width), [start, top]);
     });
 });

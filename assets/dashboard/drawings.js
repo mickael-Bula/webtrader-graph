@@ -209,10 +209,34 @@ function distanceToDrawing(drawing, click, priceToY, pointToScreen) {
 
     const [start, end] = drawing.points.map(pointToScreen);
 
-    // Les points sont dans l'ordre chronologique : le premier est à gauche
-    return start === null || end === null
-        ? null
-        : distanceToSegment(click, start, end, { extendStart: isExtended(drawing, 'left'), extendEnd: isExtended(drawing, 'right') });
+    if (start === null || end === null) return null;
+
+    // Les points sont dans l'ordre chronologique : le premier est à gauche. Une ligne verticale (deux points sur la
+    // même bougie en 1S ou 1M) n'est pas prolongée à l'écran : le clic l'ignore aussi.
+    const extensible = start.x !== end.x;
+
+    return distanceToSegment(click, start, end, {
+        extendStart: extensible && isExtended(drawing, 'left'),
+        extendEnd: extensible && isExtended(drawing, 'right'),
+    });
+}
+
+/**
+ * Extrémités à l'écran d'un segment [start, end] (start à gauche) prolongé jusqu'au bord du panneau, à gauche
+ * (x = 0) et/ou à droite (x = width), en suivant sa pente. Une extrémité déjà hors du panneau de ce côté est gardée
+ * (la prolonger jusqu'au bord raccourcirait la ligne). Une ligne verticale n'a pas de prolongement : elle est
+ * renvoyée telle quelle.
+ */
+export function extendSegment(start, end, { left = false, right = false }, width) {
+    if (start.x === end.x) return [start, end];
+
+    const slope = (end.y - start.y) / (end.x - start.x);
+    const atX = (x) => ({ x, y: start.y + (x - start.x) * slope });
+
+    return [
+        left && start.x > 0 ? atX(0) : start,
+        right && end.x < width ? atX(width) : end,
+    ];
 }
 
 /**
