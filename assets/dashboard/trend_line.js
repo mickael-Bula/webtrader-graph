@@ -5,6 +5,11 @@
 // Même gris clair que les supports et résistances
 const LINE_COLOR = '#B2B5BE';
 const LINE_WIDTH = 1;
+// Ligne sélectionnée : blanc, 2 px, et une poignée ronde à chaque point (cercle creux sur le fond du graphique)
+const SELECTED_COLOR = '#FFFFFF';
+const SELECTED_WIDTH = 2;
+const HANDLE_RADIUS = 4;
+const BACKGROUND_COLOR = '#0B0E14';
 // Aperçu entre les deux clics : tirets, et un point plein au départ
 const PREVIEW_DASH = [4, 4];
 const START_MARKER_RADIUS = 3;
@@ -17,6 +22,7 @@ export class TrendLinesPrimitive {
     constructor(toScreen) {
         this.toScreen = toScreen;
         this.lines = [];
+        this.selectedId = null;
         this.preview = null;
         this.requestUpdate = null;
         // Positions calculées à la dernière mise à jour, lues par le rendu
@@ -34,10 +40,11 @@ export class TrendLinesPrimitive {
     }
 
     /**
-     * Remplace les lignes tracées (lignes de tendance de l'actif affiché)
+     * Remplace les lignes tracées (lignes de tendance de l'actif affiché) et l'identifiant de la ligne sélectionnée
      */
-    setLines(lines) {
+    setLines(lines, selectedId = null) {
         this.lines = lines;
+        this.selectedId = selectedId;
         this.requestUpdate?.();
     }
 
@@ -51,8 +58,8 @@ export class TrendLinesPrimitive {
 
     updateAllViews() {
         this.segments = this.lines
-            .map((line) => line.points.map(this.toScreen))
-            .filter(([start, end]) => start !== null && end !== null);
+            .map((line) => ({ points: line.points.map(this.toScreen), selected: line.id === this.selectedId }))
+            .filter(({ points: [start, end] }) => start !== null && end !== null);
 
         if (this.preview === null) {
             this.previewShape = null;
@@ -70,15 +77,26 @@ export class TrendLinesPrimitive {
     draw(target) {
         target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio, verticalPixelRatio }) => {
             const toPixels = ({ x, y }) => [x * horizontalPixelRatio, y * verticalPixelRatio];
+            const toLineWidth = (width) => Math.max(1, Math.floor(width * horizontalPixelRatio));
 
             context.save();
+
+            for (const { points: [start, end], selected } of this.segments) {
+                context.strokeStyle = selected ? SELECTED_COLOR : LINE_COLOR;
+                context.lineWidth = toLineWidth(selected ? SELECTED_WIDTH : LINE_WIDTH);
+                strokeSegment(context, toPixels(start), toPixels(end));
+
+                if (selected) {
+                    context.fillStyle = BACKGROUND_COLOR;
+                    for (const point of [start, end]) {
+                        drawHandle(context, toPixels(point), HANDLE_RADIUS * horizontalPixelRatio);
+                    }
+                }
+            }
+
             context.strokeStyle = LINE_COLOR;
             context.fillStyle = LINE_COLOR;
-            context.lineWidth = Math.max(1, Math.floor(LINE_WIDTH * horizontalPixelRatio));
-
-            for (const [start, end] of this.segments) {
-                strokeSegment(context, toPixels(start), toPixels(end));
-            }
+            context.lineWidth = toLineWidth(LINE_WIDTH);
 
             if (this.previewShape !== null) {
                 const start = toPixels(this.previewShape.start);
@@ -95,6 +113,13 @@ export class TrendLinesPrimitive {
             context.restore();
         });
     }
+}
+
+function drawHandle(context, [x, y], radius) {
+    context.beginPath();
+    context.arc(x, y, radius, 0, 2 * Math.PI);
+    context.fill();
+    context.stroke();
 }
 
 function strokeSegment(context, [startX, startY], [endX, endY]) {

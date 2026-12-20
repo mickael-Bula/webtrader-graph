@@ -8,21 +8,40 @@ const toScreen = ({ time, price }) => ({ x: 10 * Number(time.slice(8, 10)), y: 8
 const line = (start, end) => ({ id: start, type: 'trend', points: [{ time: start, price: 7500 }, { time: end, price: 7600 }] });
 
 /**
- * Faux canevas : enregistre les segments tracés (en pixels physiques) et les points pleins
+ * Faux canevas : enregistre, en pixels physiques, les segments tracés (avec leur style), les cercles pleins
+ * (point de départ de l'aperçu) et les cercles creux (poignées d'une ligne sélectionnée)
  */
 function fakeTarget(pixelRatio = 1) {
-    const calls = { segments: [], markers: [], dashed: [] };
+    const calls = { segments: [], dashed: [], colors: [], widths: [], markers: [], handles: [] };
     let path = [];
+    let circle = null;
     let dash = [];
     const context = {
+        strokeStyle: null,
+        fillStyle: null,
+        lineWidth: null,
         save() {},
         restore() {},
-        beginPath() { path = []; },
+        beginPath() { path = []; circle = null; },
         moveTo(x, y) { path.push([x, y]); },
         lineTo(x, y) { path.push([x, y]); },
-        stroke() { calls.segments.push(path); calls.dashed.push(dash.length > 0); },
-        arc(x, y) { path = [[x, y]]; },
-        fill() { calls.markers.push(path[0]); },
+        arc(x, y, radius) { circle = { center: [x, y], radius, fill: null }; },
+        fill() {
+            circle.fill = this.fillStyle;
+            // Un cercle plein et non cerclé est un point de départ ; s'il est cerclé ensuite, c'est une poignée
+            calls.markers.push(circle.center);
+        },
+        stroke() {
+            if (circle !== null) {
+                calls.markers.pop();
+                calls.handles.push({ center: circle.center, radius: circle.radius, fill: circle.fill, color: this.strokeStyle });
+                return;
+            }
+            calls.segments.push(path);
+            calls.dashed.push(dash.length > 0);
+            calls.colors.push(this.strokeStyle);
+            calls.widths.push(this.lineWidth);
+        },
         setLineDash(segments) { dash = segments; },
     };
     const target = {
@@ -97,6 +116,57 @@ describe('TrendLinesPrimitive', () => {
 
         assert.deepEqual(calls.markers, []);
         assert.deepEqual(calls.segments, []);
+    });
+
+    test('trace les lignes non sélectionnées en gris, 1 px, sans poignée', () => {
+        const primitive = new TrendLinesPrimitive(toScreen);
+        primitive.setLines([line('2026-11-02', '2026-11-09')]);
+
+        const calls = render(primitive);
+
+        assert.deepEqual(calls.colors, ['#B2B5BE']);
+        assert.deepEqual(calls.widths, [1]);
+        assert.deepEqual(calls.handles, []);
+    });
+
+    test('met en évidence la ligne sélectionnée : blanc, 2 px, une poignée creuse à chaque point', () => {
+        const primitive = new TrendLinesPrimitive(toScreen);
+        primitive.setLines([line('2026-11-02', '2026-11-09'), line('2026-11-10', '2026-11-20')], '2026-11-10');
+
+        const calls = render(primitive);
+
+        assert.deepEqual(calls.colors, ['#B2B5BE', '#FFFFFF']);
+        assert.deepEqual(calls.widths, [1, 2]);
+        assert.deepEqual(calls.handles, [
+            { center: [100, 500], radius: 4, fill: '#0B0E14', color: '#FFFFFF' },
+            { center: [200, 400], radius: 4, fill: '#0B0E14', color: '#FFFFFF' },
+        ]);
+        assert.deepEqual(calls.markers, []);
+    });
+
+    test('agrandit l’épaisseur et les poignées sur un écran haute densité', () => {
+        const primitive = new TrendLinesPrimitive(toScreen);
+        primitive.setLines([line('2026-11-02', '2026-11-09')], '2026-11-02');
+
+        const calls = render(primitive, 2);
+
+        assert.deepEqual(calls.widths, [4]);
+        assert.deepEqual(calls.handles.map(({ center, radius }) => ({ center, radius })), [
+            { center: [40, 1000], radius: 8 },
+            { center: [180, 800], radius: 8 },
+        ]);
+    });
+
+    test('trace l’aperçu en gris après une ligne sélectionnée', () => {
+        const primitive = new TrendLinesPrimitive(toScreen);
+        primitive.setLines([line('2026-11-10', '2026-11-20')], '2026-11-10');
+        primitive.setPreview({ start: { time: '2026-11-02', price: 7500 }, end: { time: '2026-11-05', price: 7550 } });
+
+        const calls = render(primitive);
+
+        assert.deepEqual(calls.colors, ['#FFFFFF', '#B2B5BE']);
+        assert.deepEqual(calls.widths, [2, 1]);
+        assert.deepEqual(calls.markers, [[20, 500]]);
     });
 
     test('demande un nouveau rendu au graphique quand les lignes ou l’aperçu changent', () => {

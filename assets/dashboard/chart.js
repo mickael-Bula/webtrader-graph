@@ -35,6 +35,8 @@ let trendLines = null;
 // Supports et résistances de l'utilisateur : gris clair en trait plein, distinct des niveaux de la stratégie.
 // Ils n'étendent pas l'échelle des prix : une ligne lointaine écraserait les bougies.
 const USER_LINE_STYLE = { color: '#B2B5BE', lineStyle: LineStyle.Solid, lineWidth: 1 };
+// Ligne sélectionnée : blanc et 2 px (le bleu se confondrait avec les niveaux déclencheurs de la stratégie)
+const SELECTED_LINE_STYLE = { ...USER_LINE_STYLE, color: '#FFFFFF', lineWidth: 2 };
 
 // Indice du panneau des prix (les panneaux du bas suivent)
 const PRICE_PANE_INDEX = 0;
@@ -296,7 +298,7 @@ export function drawChart(fitContent = true) {
     bbLowerSeries.setData(state.indicators.bb ? data.indicators.bbLower : []);
 
     drawStrategyLevels(symbol);
-    drawUserLines(state.drawings[symbol] ?? []);
+    refreshUserDrawings();
 
     // Visibilité des légendes indicateurs
     document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
@@ -417,10 +419,14 @@ function drawStrategyLevels(symbol) {
 }
 
 /**
- * Trace les supports, résistances et lignes de tendance de l'utilisateur pour l'actif affiché
+ * Trace les supports, résistances et lignes de tendance de l'utilisateur pour l'actif affiché,
+ * la ligne sélectionnée mise en évidence. Ne touche pas aux bougies : suffit après une sélection.
  */
-function drawUserLines(drawings) {
-    trendLines.setLines(drawings.filter((drawing) => drawing.type === 'trend'));
+export function refreshUserDrawings() {
+    const drawings = state.drawings[state.currentSymbol] ?? [];
+    const selectedId = state.selectedDrawingId;
+
+    trendLines.setLines(drawings.filter((drawing) => drawing.type === 'trend'), selectedId);
 
     userLines.forEach((line) => candleSeries.removePriceLine(line));
 
@@ -429,7 +435,7 @@ function drawUserLines(drawings) {
         .map((drawing) => candleSeries.createPriceLine({
             price: drawing.price,
             axisLabelVisible: true,
-            ...USER_LINE_STYLE,
+            ...(drawing.id === selectedId ? SELECTED_LINE_STYLE : USER_LINE_STYLE),
         }));
 }
 

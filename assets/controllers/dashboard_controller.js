@@ -6,6 +6,7 @@ import {
     initChart,
     pointToCoordinates,
     priceToCoordinate,
+    refreshUserDrawings,
     setTrendLinePreview,
     showChartMessage,
     subscribePriceClick,
@@ -55,6 +56,8 @@ function syncIndicatorMenu() {
  */
 function selectAsset(symbol) {
     state.currentSymbol = symbol;
+    // La sélection d'un tracé ne vaut que pour l'actif où il a été tracé
+    state.selectedDrawingId = null;
     renderWatchlist(selectAsset);
     renderActiveChart(true);
 }
@@ -69,6 +72,17 @@ function browserStorage() {
     } catch {
         return null;
     }
+}
+
+/**
+ * La touche vise un champ de saisie ou une modale ouverte : elle ne s'adresse pas au graphique
+ */
+function isTypingOrInDialog(event) {
+    const target = event.target;
+    const isEditable = target instanceof HTMLElement
+        && (target.isContentEditable || target.closest('input, textarea, select') !== null);
+
+    return isEditable || document.querySelector('dialog[open]') !== null;
 }
 
 /**
@@ -175,7 +189,7 @@ export default class extends Controller {
         subscribePriceClick((click) => this.handleChartClick(click));
         subscribePriceHover((point) => this.previewTrendLine(point));
         this.trackPanelSubmissions(this.abortController.signal);
-        this.trackEscapeKey(this.abortController.signal);
+        this.trackKeyboard(this.abortController.signal);
         this.start(this.abortController.signal);
     }
 
@@ -192,9 +206,10 @@ export default class extends Controller {
      */
     setActiveTool(tool) {
         this.activeTool = tool;
-        // Changer d'outil abandonne la ligne de tendance commencée
+        // Changer d'outil abandonne la ligne de tendance commencée ; prendre un outil retire la sélection
         this.trendStart = null;
         setTrendLinePreview(null);
+        if (tool !== null) this.selectDrawing(null);
 
         for (const button of this.toolTargets) {
             const isActive = button.dataset.dashboardToolParam === tool;
@@ -205,11 +220,12 @@ export default class extends Controller {
     }
 
     /**
-     * Clic dans le panneau des prix : action de l'outil actif, rien sans outil
+     * Clic dans le panneau des prix : action de l'outil actif ; sans outil, sélection de la ligne cliquée
      */
     handleChartClick({ price, time, x, y }) {
         if (!this.chartReady) return;
 
+        if (this.activeTool === null) this.selectDrawingAt({ x, y });
         if (this.activeTool === 'horizontal') this.placeLine(price);
         if (this.activeTool === 'trend') this.placeTrendPoint(time, price);
         if (this.activeTool === 'eraser') this.eraseLineAt({ x, y });
@@ -272,14 +288,51 @@ export default class extends Controller {
      */
     eraseLineAt(click) {
         const symbol = state.currentSymbol;
-        const line = findDrawingAt(state.drawings[symbol], click, {
-            priceToY: priceToCoordinate,
-            pointToScreen: pointToCoordinates,
-        });
+        const line = this.findDrawingAt(click);
         if (!line) return;
 
         this.setActiveTool(null);
         this.saveSymbolDrawings(symbol, removeDrawing(state.drawings[symbol], line.id));
+    }
+
+    /**
+     * Tracé de l'actif affiché le plus proche d'un clic { x, y }, ou null
+     */
+    findDrawingAt(click) {
+        return findDrawingAt(state.drawings[state.currentSymbol], click, {
+            priceToY: priceToCoordinate,
+            pointToScreen: pointToCoordinates,
+        });
+    }
+
+    /**
+     * Sélectionne la ligne cliquée ; un clic à côté retire la sélection
+     */
+    selectDrawingAt(click) {
+        this.selectDrawing(this.findDrawingAt(click)?.id ?? null);
+    }
+
+    /**
+     * Change la ligne sélectionnée (null : aucune) et la met en évidence, sans redessiner les bougies
+     */
+    selectDrawing(id) {
+        if (state.selectedDrawingId === id) return;
+
+        state.selectedDrawingId = id;
+        if (this.chartReady) refreshUserDrawings();
+    }
+
+    /**
+     * Supprime la ligne sélectionnée de l'actif affiché. Renvoie false s'il n'y en a pas.
+     */
+    deleteSelectedDrawing() {
+        const symbol = state.currentSymbol;
+        const id = state.selectedDrawingId;
+        if (id === null || !state.drawings[symbol].some((drawing) => drawing.id === id)) return false;
+
+        this.saveSymbolDrawings(symbol, removeDrawing(state.drawings[symbol], id));
+
+        return true;
     }
 
     /**
@@ -305,6 +358,8 @@ export default class extends Controller {
      */
     saveSymbolDrawings(symbol, drawings) {
         state.drawings[symbol] = drawings;
+        // Une ligne effacée (Suppr, gomme, « Tout effacer ») n'est plus sélectionnée
+        if (!drawings.some((drawing) => drawing.id === state.selectedDrawingId)) state.selectedDrawingId = null;
         if (!saveDrawings(this.storage, symbol, drawings)) {
             console.warn('Tracés non enregistrés : le stockage du navigateur est plein ou désactivé.');
         }
@@ -312,11 +367,20 @@ export default class extends Controller {
     }
 
     /**
-     * Échap abandonne le tracé en cours
+     * Clavier : Échap abandonne le tracé en cours, sinon retire la sélection ; Suppr ou Retour arrière efface
+     * la ligne sélectionnée. Ignoré pendant une saisie ou dans une modale (la modale gère elle-même Échap).
      */
-    trackEscapeKey(signal) {
+    trackKeyboard(signal) {
         document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && this.activeTool !== null) this.setActiveTool(null);
+            if (isTypingOrInDialog(event)) return;
+
+            if (event.key === 'Escape') {
+                if (this.activeTool !== null) this.setActiveTool(null);
+                else this.selectDrawing(null);
+            }
+            if ((event.key === 'Delete' || event.key === 'Backspace') && this.deleteSelectedDrawing()) {
+                event.preventDefault();
+            }
         }, { signal });
     }
 
