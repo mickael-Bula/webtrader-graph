@@ -2,11 +2,14 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    DEFAULT_DRAWING_COLOR,
+    DRAWING_COLORS,
     HIT_TOLERANCE_PX,
     createHorizontalLine,
     createTrendLine,
     distanceToSegment,
     dragDelta,
+    drawingColor,
     duplicateDrawing,
     extendSegment,
     findDrawingAt,
@@ -19,6 +22,7 @@ import {
     removeDrawing,
     resolveAnchorTime,
     saveDrawings,
+    setDrawingColor,
     storageKey,
     toggleExtension,
 } from '../../assets/dashboard/drawings.js';
@@ -519,6 +523,11 @@ describe('duplicateDrawing', () => {
         assert.equal(isExtended(copy, 'left'), false);
     });
 
+    test('garde la couleur de l’original sur la copie', () => {
+        assert.equal(duplicateDrawing({ ...support, color: '#FF5252' }, -10, 2).color, '#FF5252');
+        assert.equal(duplicateDrawing({ ...trend, color: '#69F0AE' }, -10, 2).color, '#69F0AE');
+    });
+
     test('donne un identifiant différent à chaque copie', () => {
         assert.notEqual(duplicateDrawing(support, -10, 2).id, duplicateDrawing(support, -10, 2).id);
     });
@@ -642,5 +651,90 @@ describe('extendSegment', () => {
         const top = { x: 20, y: 400 };
 
         assert.deepEqual(extendSegment(start, top, { left: true, right: true }, width), [start, top]);
+    });
+});
+
+describe('couleur des tracés', () => {
+    const support = { id: 's', type: 'horizontal', price: 7500 };
+    const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-03', price: 7500 }, { time: '2026-11-05', price: 7600 }] };
+
+    test('propose huit couleurs distinctes au format #RRGGBB, la couleur par défaut en premier', () => {
+        const values = DRAWING_COLORS.map(({ value }) => value);
+
+        assert.equal(values.length, 8);
+        assert.equal(new Set(values).size, 8);
+        assert.equal(values[0], DEFAULT_DRAWING_COLOR);
+        assert.ok(values.every((value) => /^#[0-9A-F]{6}$/.test(value)), values.join(', '));
+        assert.ok(DRAWING_COLORS.every(({ name }) => typeof name === 'string' && name !== ''));
+    });
+
+    test('évite les couleurs qui ont déjà un sens sur le graphique', () => {
+        // Bleu des niveaux, ambre du PRU, cyan et rose des SMA, violets de Bollinger et du RSI, vert et rouge des bougies
+        const reserved = ['#2962FF', '#F59E0B', '#00BCD4', '#EC407A', '#9C27B0', '#7E57C2', '#089981', '#F23645'];
+
+        assert.deepEqual(DRAWING_COLORS.filter(({ value }) => reserved.includes(value)), []);
+    });
+
+    test('un tracé sans couleur choisie est gris clair, y compris un tracé neuf', () => {
+        assert.equal(drawingColor(support), DEFAULT_DRAWING_COLOR);
+        assert.equal(drawingColor(createHorizontalLine(7500)), DEFAULT_DRAWING_COLOR);
+        assert.equal(drawingColor(createTrendLine({ time: '2026-11-03', price: 7500 }, { time: '2026-11-05', price: 7600 })), DEFAULT_DRAWING_COLOR);
+    });
+
+    test('change la couleur d’un support ou d’une ligne de tendance, sans toucher au reste', () => {
+        assert.deepEqual(setDrawingColor(support, '#FF5252'), { ...support, color: '#FF5252' });
+        assert.deepEqual(setDrawingColor({ ...trend, extendRight: true }, '#69F0AE'), { ...trend, extendRight: true, color: '#69F0AE' });
+        assert.equal(drawingColor(setDrawingColor(trend, '#69F0AE')), '#69F0AE');
+    });
+
+    test('enregistre la couleur en majuscules', () => {
+        assert.equal(setDrawingColor(support, '#ff5252').color, '#FF5252');
+    });
+
+    test('n’enregistre pas la couleur par défaut : le tracé revient au format d’origine', () => {
+        const red = setDrawingColor(trend, '#FF5252');
+
+        assert.deepEqual(setDrawingColor(red, DEFAULT_DRAWING_COLOR), trend);
+        assert.equal('color' in setDrawingColor(red, DEFAULT_DRAWING_COLOR.toLowerCase()), false);
+    });
+
+    test('accepte une couleur hors de la palette', () => {
+        assert.equal(setDrawingColor(support, '#123ABC').color, '#123ABC');
+    });
+
+    test('refuse un code qui n’est pas une couleur #RRGGBB', () => {
+        for (const color of ['rouge', '#FFF', '#FF52520', 'FF5252', '#GG5252', '', null, undefined, 0xff5252]) {
+            assert.equal(setDrawingColor(support, color), null, String(color));
+        }
+    });
+
+    test('ne modifie pas le tracé d’origine', () => {
+        setDrawingColor(support, '#FF5252');
+
+        assert.equal('color' in support, false);
+    });
+
+    test('garde la couleur au déplacement', () => {
+        const daily = ['2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'].map((time) => ({ time }));
+
+        assert.equal(moveDrawing({ ...support, color: '#FFEB3B' }, 'line', { bars: 0, price: 5 }, daily, 2).color, '#FFEB3B');
+        assert.equal(moveDrawing({ ...trend, color: '#FFEB3B' }, 'line', { bars: 1, price: 5 }, daily, 2).color, '#FFEB3B');
+    });
+
+    test('accepte au chargement un tracé coloré ou sans couleur, écarte une couleur mal formée', () => {
+        assert.equal(isValidDrawing({ ...support, color: '#FF5252' }), true);
+        assert.equal(isValidDrawing({ ...trend, color: '#ff5252' }), true);
+        for (const color of ['rouge', '#FFF', null, 42]) {
+            assert.equal(isValidDrawing({ ...support, color }), false, String(color));
+            assert.equal(isValidDrawing({ ...trend, color }), false, String(color));
+        }
+    });
+
+    test('un tracé coloré se relit tel quel', () => {
+        const storage = fakeStorage();
+        const drawings = [setDrawingColor(support, '#FF5252'), setDrawingColor(trend, '#E040FB')];
+        saveDrawings(storage, '^FCHI', drawings);
+
+        assert.deepEqual(loadDrawings(storage, '^FCHI'), drawings);
     });
 });

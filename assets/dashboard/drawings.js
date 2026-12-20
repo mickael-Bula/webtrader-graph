@@ -17,6 +17,26 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 // Option enregistrée sur une ligne de tendance prolongée, pour chaque côté (absente : pas de prolongement)
 const EXTENSION_KEYS = { left: 'extendLeft', right: 'extendRight' };
 
+// Couleur d'un tracé qui n'en a pas choisi : gris clair, celle des premiers tracés
+export const DEFAULT_DRAWING_COLOR = '#B2B5BE';
+
+// Couleurs proposées. Elles évitent celles qui ont déjà un sens sur le graphique : bleu des niveaux de la stratégie,
+// ambre du PRU, cyan et rose des SMA, violets des bandes de Bollinger et du RSI, vert et rouge des bougies.
+export const DRAWING_COLORS = [
+    { value: DEFAULT_DRAWING_COLOR, name: 'Gris clair' },
+    { value: '#FFFFFF', name: 'Blanc' },
+    { value: '#FF5252', name: 'Rouge' },
+    { value: '#FF6E40', name: 'Orange' },
+    { value: '#FFEB3B', name: 'Jaune' },
+    { value: '#69F0AE', name: 'Vert' },
+    { value: '#E040FB', name: 'Violet' },
+    { value: '#FF80AB', name: 'Rose' },
+];
+
+// Couleur enregistrée : code hexadécimal à six chiffres. Le format seul est contrôlé, pas l'appartenance à la
+// palette : la changer plus tard ne fait perdre aucune couleur.
+const COLOR_PATTERN = /^#[0-9A-F]{6}$/i;
+
 /**
  * Clé de stockage des tracés d'un actif
  */
@@ -261,6 +281,27 @@ export function toggleExtension(drawing, side) {
 }
 
 /**
+ * Couleur d'un tracé : celle qui a été choisie, sinon le gris clair d'origine
+ */
+export function drawingColor(drawing) {
+    return drawing.color ?? DEFAULT_DRAWING_COLOR;
+}
+
+/**
+ * Tracé dans la couleur donnée (#RRGGBB, enregistrée en majuscules), ou null si le code n'est pas une couleur.
+ * La couleur par défaut n'est pas enregistrée : les tracés d'avant le choix de la couleur gardent le même format.
+ */
+export function setDrawingColor(drawing, color) {
+    if (typeof color !== 'string' || !COLOR_PATTERN.test(color)) return null;
+
+    const rest = { ...drawing };
+    delete rest.color;
+    const normalized = color.toUpperCase();
+
+    return normalized === DEFAULT_DRAWING_COLOR ? rest : { ...rest, color: normalized };
+}
+
+/**
  * Copie d'un tracé décalée en prix (priceOffset, négatif vers le bas), avec un nouvel identifiant, ou null si un prix
  * devient nul ou négatif. Une ligne de tendance garde ses dates : la copie lui est parallèle (canal).
  */
@@ -276,6 +317,10 @@ export function duplicateDrawing(drawing, priceOffset, decimals) {
  */
 export function isValidDrawing(drawing) {
     if (drawing === null || typeof drawing !== 'object' || typeof drawing.id !== 'string' || drawing.id === '') {
+        return false;
+    }
+
+    if (drawing.color !== undefined && (typeof drawing.color !== 'string' || !COLOR_PATTERN.test(drawing.color))) {
         return false;
     }
 
