@@ -1,9 +1,14 @@
 import { Controller } from '@hotwired/stimulus';
-import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
+import { destroyChart, drawChart, fitChart, initChart, showChartMessage, subscribePriceClick } from '../dashboard/chart.js';
 import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_strategy.js';
+import { createHorizontalLine, loadDrawings, saveDrawings } from '../dashboard/drawings.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI } from '../dashboard/panels.js';
-import { countActiveIndicators, resetState, state } from '../dashboard/state.js';
+import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dashboard/state.js';
+
+// Classes du bouton d'un outil de tracé, selon qu'il est actif ou non
+const TOOL_ACTIVE_CLASSES = ['bg-tv-blue', 'border-tv-blue', 'text-white'];
+const TOOL_IDLE_CLASSES = ['bg-tv-panel/90', 'border-tv-border', 'text-tv-muted'];
 
 /**
  * Affiche l'actif et l'unité de temps sélectionnés dans le graphique et les panneaux
@@ -33,6 +38,18 @@ function selectAsset(symbol) {
     state.currentSymbol = symbol;
     renderWatchlist(selectAsset);
     renderActiveChart(true);
+}
+
+/**
+ * Stockage du navigateur, ou null s'il est désactivé (son accès lève alors une exception) :
+ * les tracés restent affichés jusqu'au rechargement, sans être enregistrés
+ */
+function browserStorage() {
+    try {
+        return window.localStorage;
+    } catch {
+        return null;
+    }
 }
 
 /**
@@ -118,19 +135,75 @@ function bindUIEvents(signal) {
  */
 export default class extends Controller {
     static values = { quotesUrl: String };
-    static targets = ['levels'];
+    static targets = ['levels', 'horizontalLineTool'];
 
     connect() {
         this.abortController = new AbortController();
         this.chartReady = false;
+        this.activeTool = null;
+        this.storage = browserStorage();
 
         resetState();
         state.levels = this.hasLevelsTarget ? JSON.parse(this.levelsTarget.dataset.levels) : {};
+        for (const symbol of Object.keys(ASSETS_CONFIG)) {
+            state.drawings[symbol] = loadDrawings(this.storage, symbol);
+        }
         syncIndicatorMenu();
         this.syncStrategyLevels();
         initChart();
+        subscribePriceClick((price) => this.placeDrawing(price));
         this.trackPanelSubmissions(this.abortController.signal);
+        this.trackEscapeKey(this.abortController.signal);
         this.start(this.abortController.signal);
+    }
+
+    /**
+     * Active ou désactive l'outil de tracé des supports et résistances
+     */
+    toggleHorizontalLineTool() {
+        this.setActiveTool(this.activeTool === 'horizontal' ? null : 'horizontal');
+    }
+
+    /**
+     * Change l'outil de tracé actif (null : aucun) et l'état de son bouton
+     */
+    setActiveTool(tool) {
+        this.activeTool = tool;
+        if (!this.hasHorizontalLineToolTarget) return;
+
+        const button = this.horizontalLineToolTarget;
+        const isActive = tool === 'horizontal';
+        button.setAttribute('aria-pressed', String(isActive));
+        TOOL_ACTIVE_CLASSES.forEach((name) => button.classList.toggle(name, isActive));
+        TOOL_IDLE_CLASSES.forEach((name) => button.classList.toggle(name, !isActive));
+    }
+
+    /**
+     * Place un support ou une résistance au prix cliqué, l'enregistre, puis rend la main au curseur
+     */
+    placeDrawing(price) {
+        if (this.activeTool !== 'horizontal' || !this.chartReady) return;
+
+        const symbol = state.currentSymbol;
+        // Arrondi à la précision de l'actif : le prix cliqué vient d'une position à l'écran
+        const line = createHorizontalLine(Number(price.toFixed(ASSETS_CONFIG[symbol].decimals)));
+        this.setActiveTool(null);
+        if (!line) return;
+
+        state.drawings[symbol] = [...state.drawings[symbol], line];
+        if (!saveDrawings(this.storage, symbol, state.drawings[symbol])) {
+            console.warn('Tracé non enregistré : le stockage du navigateur est plein ou désactivé.');
+        }
+        renderActiveChart(false);
+    }
+
+    /**
+     * Échap abandonne le tracé en cours
+     */
+    trackEscapeKey(signal) {
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && this.activeTool !== null) this.setActiveTool(null);
+        }, { signal });
     }
 
     /**

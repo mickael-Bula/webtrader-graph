@@ -25,6 +25,16 @@ let bbLowerSeries = null;
 let strategyLines = [];
 let strategyPrices = [];
 
+// Supports et résistances tracés par l'utilisateur sur l'actif affiché
+let userLines = [];
+
+// Supports et résistances de l'utilisateur : gris clair en trait plein, distinct des niveaux de la stratégie.
+// Ils n'étendent pas l'échelle des prix : une ligne lointaine écraserait les bougies.
+const USER_LINE_STYLE = { color: '#B2B5BE', lineStyle: LineStyle.Solid, lineWidth: 1 };
+
+// Indice du panneau des prix (les panneaux du bas suivent)
+const PRICE_PANE_INDEX = 0;
+
 // Gris pointillé : point de départ ; bleu tirets : niveau déclencheur ; ambre : PRU fiscal
 const LEVEL_STYLES = {
     reference: { color: '#787B86', lineStyle: LineStyle.Dotted },
@@ -236,6 +246,7 @@ export function destroyChart() {
     lowerPanesKey = null;
     strategyLines = [];
     strategyPrices = [];
+    userLines = [];
 }
 
 /**
@@ -277,6 +288,7 @@ export function drawChart(fitContent = true) {
     bbLowerSeries.setData(state.indicators.bb ? data.indicators.bbLower : []);
 
     drawStrategyLevels(symbol);
+    drawUserLines(state.drawings[symbol] ?? []);
 
     // Visibilité des légendes indicateurs
     document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
@@ -394,6 +406,34 @@ function drawStrategyLevels(symbol) {
 
     // Réappliquer l'option force le recalcul de l'échelle, qui ignore sinon le changement de niveaux
     candleSeries.applyOptions({ autoscaleInfoProvider: includeStrategyLevels });
+}
+
+/**
+ * Trace les supports et résistances de l'utilisateur pour l'actif affiché
+ */
+function drawUserLines(drawings) {
+    userLines.forEach((line) => candleSeries.removePriceLine(line));
+
+    userLines = drawings
+        .filter((drawing) => drawing.type === 'horizontal')
+        .map((drawing) => candleSeries.createPriceLine({
+            price: drawing.price,
+            axisLabelVisible: true,
+            ...USER_LINE_STYLE,
+        }));
+}
+
+/**
+ * Appelle handler avec le prix cliqué dans le panneau des prix. Les clics dans les panneaux du bas,
+ * hors des bougies ou sur l'échelle sont ignorés. Un glisser (déplacement du graphique) n'est pas un clic.
+ */
+export function subscribePriceClick(handler) {
+    chart.subscribeClick((param) => {
+        if (!param.point || param.paneIndex !== PRICE_PANE_INDEX) return;
+
+        const price = candleSeries.coordinateToPrice(param.point.y);
+        if (price !== null) handler(price);
+    });
 }
 
 /**
