@@ -24,6 +24,7 @@ import {
     createTrendLine,
     dragDelta,
     drawingColor,
+    drawingWidth,
     duplicateDrawing,
     findDrawingAt,
     isExtended,
@@ -33,6 +34,7 @@ import {
     removeDrawing,
     saveDrawings,
     setDrawingColor,
+    setDrawingWidth,
     toggleExtension,
 } from '../dashboard/drawings.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
@@ -107,7 +109,7 @@ function selectedDrawing() {
 }
 
 /**
- * Boutons qui agissent sur la ligne sélectionnée : « Dupliquer » et « Couleur » sont actifs dès qu'une ligne est
+ * Boutons qui agissent sur la ligne sélectionnée : « Dupliquer » et « Couleur et épaisseur » sont actifs dès qu'une ligne est
  * sélectionnée (la palette se ferme sinon) ; les deux boutons de prolongement, seulement pour une ligne de tendance,
  * en bleu quand elle est prolongée de ce côté
  */
@@ -115,7 +117,7 @@ function syncDrawingButtons() {
     const drawing = selectedDrawing();
     const duplicateButton = document.getElementById('duplicate-drawing-btn');
     if (duplicateButton) duplicateButton.disabled = drawing === null;
-    syncColorMenu(drawing === null ? null : drawingColor(drawing));
+    syncColorMenu(drawing === null ? null : { color: drawingColor(drawing), width: drawingWidth(drawing) });
 
     document.querySelectorAll('[data-drawing-extension]').forEach((button) => {
         const isTrend = drawing?.type === 'trend';
@@ -426,7 +428,7 @@ export default class extends Controller {
     }
 
     /**
-     * Bouton « Couleur » : ouvre ou ferme la palette de la ligne sélectionnée
+     * Bouton « Couleur et épaisseur » : ouvre ou ferme la palette de la ligne sélectionnée
      */
     toggleColorMenu() {
         if (selectedDrawing() === null) return;
@@ -439,12 +441,26 @@ export default class extends Controller {
      * ouverte pour essayer d'autres couleurs ; elle se ferme par son bouton, un clic ailleurs ou Échap.
      */
     chooseDrawingColor(color) {
+        this.restyleSelectedDrawing((drawing) => setDrawingColor(drawing, color));
+    }
+
+    /**
+     * Épaisseur de la palette : la ligne sélectionnée la prend, enregistrée aussitôt ; la palette reste ouverte
+     */
+    chooseDrawingWidth(width) {
+        this.restyleSelectedDrawing((drawing) => setDrawingWidth(drawing, width));
+    }
+
+    /**
+     * Remplace la ligne sélectionnée par restyle(ligne), l'enregistre et la redessine ; rien si restyle renvoie null
+     */
+    restyleSelectedDrawing(restyle) {
         const symbol = state.currentSymbol;
         const original = selectedDrawing();
-        const colored = original === null ? null : setDrawingColor(original, color);
-        if (!this.chartReady || colored === null) return;
+        const restyled = original === null ? null : restyle(original);
+        if (!this.chartReady || restyled === null) return;
 
-        this.saveSymbolDrawings(symbol, state.drawings[symbol].map((drawing) => (drawing.id === colored.id ? colored : drawing)));
+        this.saveSymbolDrawings(symbol, state.drawings[symbol].map((drawing) => (drawing.id === restyled.id ? restyled : drawing)));
     }
 
     /**
@@ -453,7 +469,10 @@ export default class extends Controller {
      * que le graphique ou un autre élément ne le reçoive.
      */
     trackColorMenu(signal) {
-        buildColorMenu((color) => this.chooseDrawingColor(color), signal);
+        buildColorMenu({
+            onChooseColor: (color) => this.chooseDrawingColor(color),
+            onChooseWidth: (width) => this.chooseDrawingWidth(width),
+        }, signal);
         document.addEventListener('pointerdown', (event) => {
             if (isColorMenuOpen() && !isInsideColorMenu(event.target)) setColorMenuOpen(false);
         }, { capture: true, signal });
@@ -609,7 +628,7 @@ export default class extends Controller {
     }
 
     /**
-     * Clavier : Échap ferme la palette des couleurs (la ligne reste sélectionnée), sinon annule le déplacement en
+     * Clavier : Échap ferme la palette de couleur et d'épaisseur (la ligne reste sélectionnée), sinon annule le déplacement en
      * cours, sinon abandonne le tracé en cours, sinon retire la sélection ;
      * Suppr ou Retour arrière efface la ligne sélectionnée ; Ctrl+D (Cmd+D sur Mac) la duplique. Sans ligne
      * sélectionnée, Ctrl+D garde son effet habituel dans le navigateur (favori). Ignoré pendant une saisie ou dans une modale (la modale gère elle-même Échap).
