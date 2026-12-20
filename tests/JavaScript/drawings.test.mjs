@@ -6,6 +6,7 @@ import {
     createHorizontalLine,
     createTrendLine,
     distanceToSegment,
+    duplicateDrawing,
     findDrawingAt,
     isValidDrawing,
     loadDrawings,
@@ -418,5 +419,48 @@ describe('moveDrawing', () => {
 
         assert.equal(moved.id, 't');
         assert.equal(trend.points[0].time, '2026-11-03');
+    });
+});
+
+describe('duplicateDrawing', () => {
+    const support = { id: 's', type: 'horizontal', price: 7500 };
+    const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-03', price: 7500 }, { time: '2026-11-05', price: 7600 }] };
+
+    test('copie une ligne horizontale décalée en prix, arrondie, avec un nouvel identifiant', () => {
+        const copy = duplicateDrawing(support, -12.3456, 2);
+
+        assert.equal(copy.type, 'horizontal');
+        assert.equal(copy.price, 7487.65);
+        assert.notEqual(copy.id, support.id);
+        assert.ok(isValidDrawing(copy));
+    });
+
+    test('copie une ligne de tendance parallèle : mêmes dates, prix décalés du même écart', () => {
+        const copy = duplicateDrawing(trend, -50, 2);
+
+        assert.deepEqual(copy.points, [{ time: '2026-11-03', price: 7450 }, { time: '2026-11-05', price: 7550 }]);
+        assert.notEqual(copy.id, trend.id);
+    });
+
+    test('garde les dates d’origine même hors d’une date de bougie (point tracé en 1J, vu en 1S)', () => {
+        const daily = { ...trend, points: [{ time: '2026-11-04', price: 7500 }, { time: '2026-11-12', price: 7600 }] };
+
+        assert.deepEqual(duplicateDrawing(daily, 10, 2).points.map(({ time }) => time), ['2026-11-04', '2026-11-12']);
+    });
+
+    test('donne un identifiant différent à chaque copie', () => {
+        assert.notEqual(duplicateDrawing(support, -10, 2).id, duplicateDrawing(support, -10, 2).id);
+    });
+
+    test('refuse une copie dont un prix deviendrait nul ou négatif', () => {
+        assert.equal(duplicateDrawing({ ...support, price: 5 }, -5, 2), null);
+        assert.equal(duplicateDrawing(trend, -7500, 2), null);
+    });
+
+    test('ne modifie pas le tracé d’origine', () => {
+        duplicateDrawing(trend, -50, 2);
+
+        assert.equal(trend.points[0].price, 7500);
+        assert.equal(trend.id, 't');
     });
 });

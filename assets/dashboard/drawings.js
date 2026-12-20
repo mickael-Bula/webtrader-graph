@@ -198,6 +198,17 @@ function distanceToDrawing(drawing, click, priceToY, pointToScreen) {
 }
 
 /**
+ * Copie d'un tracé décalée en prix (priceOffset, négatif vers le bas), avec un nouvel identifiant, ou null si un prix
+ * devient nul ou négatif. Une ligne de tendance garde ses dates : la copie lui est parallèle (canal).
+ */
+export function duplicateDrawing(drawing, priceOffset, decimals) {
+    // Sans décalage dans le temps, les bougies ne servent pas : la liste peut être vide
+    const moved = moveDrawing(drawing, 'line', { bars: 0, price: priceOffset }, [], decimals);
+
+    return moved === null ? null : { ...moved, id: generateId() };
+}
+
+/**
  * Vérifie qu'un tracé lu dans le stockage est exploitable
  */
 export function isValidDrawing(drawing) {

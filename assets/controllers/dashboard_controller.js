@@ -4,6 +4,7 @@ import {
     drawChart,
     fitChart,
     initChart,
+    pixelsToPriceOffset,
     pointerToChart,
     pointToCoordinates,
     priceToCoordinate,
@@ -20,6 +21,7 @@ import { confirmWithDialog } from '../confirm_dialog.js';
 import {
     createHorizontalLine,
     createTrendLine,
+    duplicateDrawing,
     findDrawingAt,
     loadDrawings,
     moveDrawing,
@@ -34,6 +36,9 @@ import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dash
 // Classes du bouton d'un outil de tracé, selon qu'il est actif ou non
 const TOOL_ACTIVE_CLASSES = ['bg-tv-blue', 'border-tv-blue', 'text-white'];
 const TOOL_IDLE_CLASSES = ['bg-tv-panel/90', 'border-tv-border', 'text-tv-muted'];
+
+// Décalage, en pixels vers le bas, d'une copie de tracé par rapport à l'original : visible et facile à attraper
+const DUPLICATE_OFFSET_PX = 20;
 
 // Curseur au survol d'un tracé, sans outil actif, selon la partie survolée (voir pickDrawingPart)
 const DRAWING_CURSORS = {
@@ -71,6 +76,7 @@ function selectAsset(symbol) {
     state.currentSymbol = symbol;
     // La sélection d'un tracé ne vaut que pour l'actif où il a été tracé
     state.selectedDrawingId = null;
+    syncDuplicateButton();
     renderWatchlist(selectAsset);
     renderActiveChart(true);
 }
@@ -85,6 +91,14 @@ function browserStorage() {
     } catch {
         return null;
     }
+}
+
+/**
+ * Le bouton « Dupliquer » n'est actif que lorsqu'une ligne est sélectionnée
+ */
+function syncDuplicateButton() {
+    const button = document.getElementById('duplicate-drawing-btn');
+    if (button) button.disabled = state.selectedDrawingId === null;
 }
 
 /**
@@ -336,7 +350,39 @@ export default class extends Controller {
         if (state.selectedDrawingId === id) return;
 
         state.selectedDrawingId = id;
+        syncDuplicateButton();
         if (this.chartReady) refreshUserDrawings();
+    }
+
+    /**
+     * Bouton « Dupliquer » : copie de la ligne sélectionnée
+     */
+    duplicateDrawing() {
+        this.duplicateSelectedDrawing();
+    }
+
+    /**
+     * Copie la ligne sélectionnée un peu plus bas (au-dessus si un prix deviendrait négatif), l'enregistre
+     * et la sélectionne, prête à être déplacée. Renvoie false s'il n'y a rien à dupliquer.
+     */
+    duplicateSelectedDrawing() {
+        const symbol = state.currentSymbol;
+        const original = state.drawings[symbol].find((drawing) => drawing.id === state.selectedDrawingId);
+        if (!this.chartReady || !original) return false;
+
+        const referencePrice = original.type === 'horizontal' ? original.price : original.points[0].price;
+        const offset = pixelsToPriceOffset(referencePrice, DUPLICATE_OFFSET_PX);
+        if (offset === null) return false;
+
+        const decimals = ASSETS_CONFIG[symbol].decimals;
+        const copy = duplicateDrawing(original, offset, decimals) ?? duplicateDrawing(original, -offset, decimals);
+        if (!copy) return false;
+
+        state.selectedDrawingId = copy.id;
+        syncDuplicateButton();
+        this.saveSymbolDrawings(symbol, [...state.drawings[symbol], copy]);
+
+        return true;
     }
 
     /**
@@ -377,6 +423,7 @@ export default class extends Controller {
         state.drawings[symbol] = drawings;
         // Une ligne effacée (Suppr, gomme, « Tout effacer ») n'est plus sélectionnée
         if (!drawings.some((drawing) => drawing.id === state.selectedDrawingId)) state.selectedDrawingId = null;
+        syncDuplicateButton();
         if (!saveDrawings(this.storage, symbol, drawings)) {
             console.warn('Tracés non enregistrés : le stockage du navigateur est plein ou désactivé.');
         }
@@ -488,7 +535,8 @@ export default class extends Controller {
 
     /**
      * Clavier : Échap annule le déplacement en cours, sinon abandonne le tracé en cours, sinon retire la sélection ;
-     * Suppr ou Retour arrière efface la ligne sélectionnée. Ignoré pendant une saisie ou dans une modale (la modale gère elle-même Échap).
+     * Suppr ou Retour arrière efface la ligne sélectionnée ; Ctrl+D (Cmd+D sur Mac) la duplique. Sans ligne
+     * sélectionnée, Ctrl+D garde son effet habituel dans le navigateur (favori). Ignoré pendant une saisie ou dans une modale (la modale gère elle-même Échap).
      */
     trackKeyboard(signal) {
         document.addEventListener('keydown', (event) => {
@@ -500,6 +548,11 @@ export default class extends Controller {
                 else this.selectDrawing(null);
             }
             if ((event.key === 'Delete' || event.key === 'Backspace') && this.deleteSelectedDrawing()) {
+                event.preventDefault();
+            }
+            const isDuplicateShortcut = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey
+                && event.key.toLowerCase() === 'd';
+            if (isDuplicateShortcut && this.duplicateSelectedDrawing()) {
                 event.preventDefault();
             }
         }, { signal });
