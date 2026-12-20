@@ -17,11 +17,13 @@ import {
     subscribePriceHover,
 } from '../dashboard/chart.js';
 import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_strategy.js';
+import { buildColorMenu, isColorMenuOpen, isInsideColorMenu, setColorMenuOpen, syncColorMenu } from '../dashboard/color_menu.js';
 import { confirmWithDialog } from '../confirm_dialog.js';
 import {
     createHorizontalLine,
     createTrendLine,
     dragDelta,
+    drawingColor,
     duplicateDrawing,
     findDrawingAt,
     isExtended,
@@ -30,6 +32,7 @@ import {
     pickDrawingPart,
     removeDrawing,
     saveDrawings,
+    setDrawingColor,
     toggleExtension,
 } from '../dashboard/drawings.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
@@ -104,13 +107,15 @@ function selectedDrawing() {
 }
 
 /**
- * Boutons qui agissent sur la ligne sélectionnée : « Dupliquer » est actif dès qu'une ligne est sélectionnée ;
- * les deux boutons de prolongement, seulement pour une ligne de tendance, en bleu quand elle est prolongée de ce côté
+ * Boutons qui agissent sur la ligne sélectionnée : « Dupliquer » et « Couleur » sont actifs dès qu'une ligne est
+ * sélectionnée (la palette se ferme sinon) ; les deux boutons de prolongement, seulement pour une ligne de tendance,
+ * en bleu quand elle est prolongée de ce côté
  */
 function syncDrawingButtons() {
     const drawing = selectedDrawing();
     const duplicateButton = document.getElementById('duplicate-drawing-btn');
     if (duplicateButton) duplicateButton.disabled = drawing === null;
+    syncColorMenu(drawing === null ? null : drawingColor(drawing));
 
     document.querySelectorAll('[data-drawing-extension]').forEach((button) => {
         const isTrend = drawing?.type === 'trend';
@@ -242,6 +247,7 @@ export default class extends Controller {
         this.trackPanelSubmissions(this.abortController.signal);
         this.trackKeyboard(this.abortController.signal);
         this.trackDrawingDrag(this.abortController.signal);
+        this.trackColorMenu(this.abortController.signal);
         this.start(this.abortController.signal);
     }
 
@@ -420,6 +426,40 @@ export default class extends Controller {
     }
 
     /**
+     * Bouton « Couleur » : ouvre ou ferme la palette de la ligne sélectionnée
+     */
+    toggleColorMenu() {
+        if (selectedDrawing() === null) return;
+
+        setColorMenuOpen(!isColorMenuOpen());
+    }
+
+    /**
+     * Pastille de la palette : la ligne sélectionnée prend cette couleur, enregistrée aussitôt. La palette reste
+     * ouverte pour essayer d'autres couleurs ; elle se ferme par son bouton, un clic ailleurs ou Échap.
+     */
+    chooseDrawingColor(color) {
+        const symbol = state.currentSymbol;
+        const original = selectedDrawing();
+        const colored = original === null ? null : setDrawingColor(original, color);
+        if (!this.chartReady || colored === null) return;
+
+        this.saveSymbolDrawings(symbol, state.drawings[symbol].map((drawing) => (drawing.id === colored.id ? colored : drawing)));
+    }
+
+    /**
+     * Construit la palette et la ferme au clic en dehors d'elle et de son bouton. Le clic garde son effet habituel :
+     * sur le graphique, il sélectionne une autre ligne ou retire la sélection. Écouté en phase de capture, avant
+     * que le graphique ou un autre élément ne le reçoive.
+     */
+    trackColorMenu(signal) {
+        buildColorMenu((color) => this.chooseDrawingColor(color), signal);
+        document.addEventListener('pointerdown', (event) => {
+            if (isColorMenuOpen() && !isInsideColorMenu(event.target)) setColorMenuOpen(false);
+        }, { capture: true, signal });
+    }
+
+    /**
      * Supprime la ligne sélectionnée de l'actif affiché. Renvoie false s'il n'y en a pas.
      */
     deleteSelectedDrawing() {
@@ -569,7 +609,8 @@ export default class extends Controller {
     }
 
     /**
-     * Clavier : Échap annule le déplacement en cours, sinon abandonne le tracé en cours, sinon retire la sélection ;
+     * Clavier : Échap ferme la palette des couleurs (la ligne reste sélectionnée), sinon annule le déplacement en
+     * cours, sinon abandonne le tracé en cours, sinon retire la sélection ;
      * Suppr ou Retour arrière efface la ligne sélectionnée ; Ctrl+D (Cmd+D sur Mac) la duplique. Sans ligne
      * sélectionnée, Ctrl+D garde son effet habituel dans le navigateur (favori). Ignoré pendant une saisie ou dans une modale (la modale gère elle-même Échap).
      */
@@ -578,7 +619,11 @@ export default class extends Controller {
             if (isTypingOrInDialog(event)) return;
 
             if (event.key === 'Escape') {
-                if (this.drag !== null) this.cancelDrag();
+                if (isColorMenuOpen()) {
+                    setColorMenuOpen(false);
+                    // Le focus quitte une pastille, désormais masquée, pour revenir au bouton
+                    document.getElementById('drawing-color-btn')?.focus();
+                } else if (this.drag !== null) this.cancelDrag();
                 else if (this.activeTool !== null) this.setActiveTool(null);
                 else this.selectDrawing(null);
             }
