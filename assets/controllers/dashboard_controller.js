@@ -9,6 +9,7 @@ import {
     priceToCoordinate,
     refreshUserDrawings,
     setChartScroll,
+    setDrawingCursorResolver,
     setTrendLinePreview,
     showChartMessage,
     subscribePriceClick,
@@ -33,6 +34,14 @@ import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dash
 // Classes du bouton d'un outil de tracé, selon qu'il est actif ou non
 const TOOL_ACTIVE_CLASSES = ['bg-tv-blue', 'border-tv-blue', 'text-white'];
 const TOOL_IDLE_CLASSES = ['bg-tv-panel/90', 'border-tv-border', 'text-tv-muted'];
+
+// Curseur au survol d'un tracé, sans outil actif, selon la partie survolée (voir pickDrawingPart)
+const DRAWING_CURSORS = {
+    horizontal: 'ns-resize', // un support ou une résistance ne se déplace qu'en prix
+    line: 'move', // toute la ligne de tendance
+    start: 'pointer', // une poignée
+    end: 'pointer',
+};
 
 /**
  * Affiche l'actif et l'unité de temps sélectionnés dans le graphique et les panneaux
@@ -194,6 +203,7 @@ export default class extends Controller {
         initChart();
         subscribePriceClick((click) => this.handleChartClick(click));
         subscribePriceHover((point) => this.previewTrendLine(point));
+        setDrawingCursorResolver((position) => this.drawingCursorAt(position));
         this.trackPanelSubmissions(this.abortController.signal);
         this.trackKeyboard(this.abortController.signal);
         this.trackDrawingDrag(this.abortController.signal);
@@ -448,6 +458,24 @@ export default class extends Controller {
         this.drag = null;
         setChartScroll(true);
         this.replaceDrawing(symbol, origin);
+    }
+
+    /**
+     * Curseur au survol d'une position { x, y } : il montre qu'une ligne peut être déplacée (sans outil)
+     * ou effacée (gomme). Null pour garder celui du graphique.
+     */
+    drawingCursorAt(position) {
+        if (!this.chartReady) return null;
+        if (this.drag !== null) return 'grabbing';
+        if (this.activeTool !== null && this.activeTool !== 'eraser') return null;
+
+        const drawing = this.findDrawingAt(position);
+        if (!drawing) return null;
+        if (this.activeTool === 'eraser') return 'pointer';
+
+        return drawing.type === 'horizontal'
+            ? DRAWING_CURSORS.horizontal
+            : DRAWING_CURSORS[pickDrawingPart(drawing, position, pointToCoordinates)];
     }
 
     /**

@@ -14,9 +14,13 @@ const BACKGROUND_COLOR = '#0B0E14';
 const PREVIEW_DASH = [4, 4];
 const START_MARKER_RADIUS = 3;
 
+// Identifiant transmis au graphique quand le curseur survole un tracé
+const HOVER_ID = 'user-drawing';
+
 /**
  * Primitive qui trace toutes les lignes de tendance de l'actif affiché, et l'aperçu de celle en cours de tracé.
  * toScreen({ time, price }) donne la position { x, y } d'un point à l'écran, ou null s'il ne peut pas être placé.
+ * Elle indique aussi au graphique le curseur à afficher au survol d'un tracé, quel qu'il soit (voir hitTest).
  */
 export class TrendLinesPrimitive {
     constructor(toScreen) {
@@ -25,6 +29,7 @@ export class TrendLinesPrimitive {
         this.selectedId = null;
         this.preview = null;
         this.requestUpdate = null;
+        this.cursorResolver = null;
         // Positions calculées à la dernière mise à jour, lues par le rendu
         this.segments = [];
         this.previewShape = null;
@@ -46,6 +51,23 @@ export class TrendLinesPrimitive {
         this.lines = lines;
         this.selectedId = selectedId;
         this.requestUpdate?.();
+    }
+
+    /**
+     * Fonction qui donne le curseur à afficher en un point { x, y } du panneau des prix (null : curseur du graphique)
+     */
+    setCursorResolver(resolver) {
+        this.cursorResolver = resolver;
+    }
+
+    /**
+     * Appelée par le graphique au survol : le curseur choisi l'emporte sur celui du graphique.
+     * Les supports et résistances passent aussi par ici : leurs lignes de prix ne peuvent pas changer le curseur.
+     */
+    hitTest(x, y) {
+        const cursorStyle = this.cursorResolver?.({ x, y }) ?? null;
+
+        return cursorStyle === null ? null : { cursorStyle, externalId: HOVER_ID, zOrder: 'top' };
     }
 
     /**

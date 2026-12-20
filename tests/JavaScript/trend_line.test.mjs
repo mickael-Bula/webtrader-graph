@@ -169,6 +169,24 @@ describe('TrendLinesPrimitive', () => {
         assert.deepEqual(calls.markers, [[20, 500]]);
     });
 
+    test('indique au graphique le curseur choisi au survol d’un tracé', () => {
+        const primitive = new TrendLinesPrimitive(toScreen);
+        const positions = [];
+        primitive.setCursorResolver((position) => {
+            positions.push(position);
+
+            return position.x === 20 ? 'move' : null;
+        });
+
+        assert.deepEqual(primitive.hitTest(20, 500), { cursorStyle: 'move', externalId: 'user-drawing', zOrder: 'top' });
+        assert.equal(primitive.hitTest(300, 500), null);
+        assert.deepEqual(positions, [{ x: 20, y: 500 }, { x: 300, y: 500 }]);
+    });
+
+    test('laisse le curseur du graphique tant qu’aucune règle de curseur n’est donnée', () => {
+        assert.equal(new TrendLinesPrimitive(toScreen).hitTest(20, 500), null);
+    });
+
     test('demande un nouveau rendu au graphique quand les lignes ou l’aperçu changent', () => {
         let updates = 0;
         const primitive = new TrendLinesPrimitive(toScreen);

@@ -493,6 +493,13 @@ export function setChartScroll(enabled) {
 }
 
 /**
+ * Curseur au survol des tracés : resolver({ x, y }) renvoie le curseur CSS à afficher, ou null pour celui du graphique
+ */
+export function setDrawingCursorResolver(resolver) {
+    trendLines.setCursorResolver(resolver);
+}
+
+/**
  * Aperçu de la ligne de tendance en cours de tracé : null pour le retirer, sinon { start, end }
  * (end : point survolé, null quand le curseur n'est pas sur une bougie)
  */
