@@ -1,6 +1,8 @@
 import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from 'lightweight-charts';
+import { resolveAnchorTime } from './drawings.js';
 import { formatCompactNumber } from './format.js';
 import { ASSETS_CONFIG, state } from './state.js';
+import { TrendLinesPrimitive } from './trend_line.js';
 
 // Nombre de bougies affichées par défaut : l'historique complet serait illisible
 const VISIBLE_CANDLES = 180;
@@ -24,6 +26,20 @@ let bbLowerSeries = null;
 // Niveaux de la stratégie tracés sur l'actif affiché
 let strategyLines = [];
 let strategyPrices = [];
+
+// Supports et résistances tracés par l'utilisateur sur l'actif affiché
+let userLines = [];
+// Lignes de tendance de l'utilisateur et aperçu de celle en cours de tracé, dessinées sur la série des bougies
+let trendLines = null;
+
+// Supports et résistances de l'utilisateur : gris clair en trait plein, distinct des niveaux de la stratégie.
+// Ils n'étendent pas l'échelle des prix : une ligne lointaine écraserait les bougies.
+const USER_LINE_STYLE = { color: '#B2B5BE', lineStyle: LineStyle.Solid, lineWidth: 1 };
+// Ligne sélectionnée : blanc et 2 px (le bleu se confondrait avec les niveaux déclencheurs de la stratégie)
+const SELECTED_LINE_STYLE = { ...USER_LINE_STYLE, color: '#FFFFFF', lineWidth: 2 };
+
+// Indice du panneau des prix (les panneaux du bas suivent)
+const PRICE_PANE_INDEX = 0;
 
 // Gris pointillé : point de départ ; bleu tirets : niveau déclencheur ; ambre : PRU fiscal
 const LEVEL_STYLES = {
@@ -129,6 +145,9 @@ export function initChart() {
         wickDownColor: '#F23645',
         autoscaleInfoProvider: includeStrategyLevels,
     });
+
+    trendLines = new TrendLinesPrimitive(pointToCoordinates);
+    candleSeries.attachPrimitive(trendLines);
 
     candleSeries.priceScale().applyOptions({
         scaleMargins: {
@@ -236,6 +255,8 @@ export function destroyChart() {
     lowerPanesKey = null;
     strategyLines = [];
     strategyPrices = [];
+    userLines = [];
+    trendLines = null;
 }
 
 /**
@@ -277,6 +298,7 @@ export function drawChart(fitContent = true) {
     bbLowerSeries.setData(state.indicators.bb ? data.indicators.bbLower : []);
 
     drawStrategyLevels(symbol);
+    refreshUserDrawings();
 
     // Visibilité des légendes indicateurs
     document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
@@ -394,6 +416,117 @@ function drawStrategyLevels(symbol) {
 
     // Réappliquer l'option force le recalcul de l'échelle, qui ignore sinon le changement de niveaux
     candleSeries.applyOptions({ autoscaleInfoProvider: includeStrategyLevels });
+}
+
+/**
+ * Trace les supports, résistances et lignes de tendance de l'utilisateur pour l'actif affiché,
+ * la ligne sélectionnée mise en évidence. Ne touche pas aux bougies : suffit après une sélection.
+ */
+export function refreshUserDrawings() {
+    const drawings = state.drawings[state.currentSymbol] ?? [];
+    const selectedId = state.selectedDrawingId;
+
+    trendLines.setLines(drawings.filter((drawing) => drawing.type === 'trend'), selectedId);
+
+    userLines.forEach((line) => candleSeries.removePriceLine(line));
+
+    userLines = drawings
+        .filter((drawing) => drawing.type === 'horizontal')
+        .map((drawing) => candleSeries.createPriceLine({
+            price: drawing.price,
+            axisLabelVisible: true,
+            ...(drawing.id === selectedId ? SELECTED_LINE_STYLE : USER_LINE_STYLE),
+        }));
+}
+
+/**
+ * Appelle handler avec le prix et la position du clic dans le panneau des prix, ainsi que la date de la bougie
+ * cliquée (time : null à droite de la dernière bougie). Les clics dans les panneaux du bas ou sur l'échelle sont
+ * ignorés. Un glisser (déplacement du graphique) n'est pas un clic.
+ */
+export function subscribePriceClick(handler) {
+    chart.subscribeClick((param) => {
+        if (!param.point || param.paneIndex !== PRICE_PANE_INDEX) return;
+
+        const price = candleSeries.coordinateToPrice(param.point.y);
+        if (price !== null) handler({ price, time: param.time ?? null, x: param.point.x, y: param.point.y });
+    });
+}
+
+/**
+ * Appelle handler à chaque mouvement du curseur avec le point survolé { time, price } dans le panneau des prix,
+ * ou null hors des bougies (à droite de la dernière, dans les panneaux du bas, hors du graphique)
+ */
+export function subscribePriceHover(handler) {
+    chart.subscribeCrosshairMove((param) => {
+        const price = param.point && param.time && param.paneIndex === PRICE_PANE_INDEX
+            ? candleSeries.coordinateToPrice(param.point.y)
+            : null;
+        handler(price === null ? null : { time: param.time, price });
+    });
+}
+
+/**
+ * Position d'un pointeur (coordonnées de la fenêtre) dans le panneau des prix : { x, y, price, logical },
+ * logical étant l'indice de bougie, fractionnaire. Null hors du panneau des prix (échelle, panneaux du bas).
+ */
+export function pointerToChart(clientX, clientY) {
+    const rect = document.getElementById('tv-chart-container').getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    if (x < 0 || x > chart.timeScale().width() || y < 0 || y > chart.panes()[PRICE_PANE_INDEX].getHeight()) {
+        return null;
+    }
+
+    const price = candleSeries.coordinateToPrice(y);
+    const logical = chart.timeScale().coordinateToLogical(x);
+
+    return price === null || logical === null ? null : { x, y, price, logical };
+}
+
+/**
+ * Active ou suspend le défilement du graphique au glisser de la souris (suspendu pendant le déplacement d'un tracé).
+ * La bibliothèque lit cette option à chaque mouvement : la changer à l'appui du bouton suffit.
+ */
+export function setChartScroll(enabled) {
+    chart.applyOptions({ handleScroll: { pressedMouseMove: enabled } });
+}
+
+/**
+ * Curseur au survol des tracés : resolver({ x, y }) renvoie le curseur CSS à afficher, ou null pour celui du graphique
+ */
+export function setDrawingCursorResolver(resolver) {
+    trendLines.setCursorResolver(resolver);
+}
+
+/**
+ * Aperçu de la ligne de tendance en cours de tracé : null pour le retirer, sinon { start, end }
+ * (end : point survolé, null quand le curseur n'est pas sur une bougie)
+ */
+export function setTrendLinePreview(preview) {
+    trendLines?.setPreview(preview);
+}
+
+/**
+ * Ordonnée à l'écran d'un prix dans le panneau des prix, ou null si le graphique ne peut pas la calculer
+ */
+export function priceToCoordinate(price) {
+    return candleSeries.priceToCoordinate(price);
+}
+
+/**
+ * Position à l'écran { x, y } d'un point de ligne de tendance { time, price }, placé sur la bougie affichée qui
+ * contient sa date (voir resolveAnchorTime). Null si le point précède l'historique ou si le graphique ne peut pas
+ * calculer la position.
+ */
+export function pointToCoordinates(point) {
+    const time = resolveAnchorTime(state.marketData[state.currentSymbol]?.candles ?? [], point.time);
+    if (time === null) return null;
+
+    const x = chart.timeScale().timeToCoordinate(time);
+    const y = candleSeries.priceToCoordinate(point.price);
+
+    return x === null || y === null ? null : { x, y };
 }
 
 /**

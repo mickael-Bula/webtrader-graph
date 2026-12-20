@@ -1,9 +1,47 @@
 import { Controller } from '@hotwired/stimulus';
-import { destroyChart, drawChart, fitChart, initChart, showChartMessage } from '../dashboard/chart.js';
+import {
+    destroyChart,
+    drawChart,
+    fitChart,
+    initChart,
+    pointerToChart,
+    pointToCoordinates,
+    priceToCoordinate,
+    refreshUserDrawings,
+    setChartScroll,
+    setDrawingCursorResolver,
+    setTrendLinePreview,
+    showChartMessage,
+    subscribePriceClick,
+    subscribePriceHover,
+} from '../dashboard/chart.js';
 import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_strategy.js';
+import { confirmWithDialog } from '../confirm_dialog.js';
+import {
+    createHorizontalLine,
+    createTrendLine,
+    findDrawingAt,
+    loadDrawings,
+    moveDrawing,
+    pickDrawingPart,
+    removeDrawing,
+    saveDrawings,
+} from '../dashboard/drawings.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI } from '../dashboard/panels.js';
-import { countActiveIndicators, resetState, state } from '../dashboard/state.js';
+import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dashboard/state.js';
+
+// Classes du bouton d'un outil de tracé, selon qu'il est actif ou non
+const TOOL_ACTIVE_CLASSES = ['bg-tv-blue', 'border-tv-blue', 'text-white'];
+const TOOL_IDLE_CLASSES = ['bg-tv-panel/90', 'border-tv-border', 'text-tv-muted'];
+
+// Curseur au survol d'un tracé, sans outil actif, selon la partie survolée (voir pickDrawingPart)
+const DRAWING_CURSORS = {
+    horizontal: 'ns-resize', // un support ou une résistance ne se déplace qu'en prix
+    line: 'move', // toute la ligne de tendance
+    start: 'pointer', // une poignée
+    end: 'pointer',
+};
 
 /**
  * Affiche l'actif et l'unité de temps sélectionnés dans le graphique et les panneaux
@@ -31,8 +69,33 @@ function syncIndicatorMenu() {
  */
 function selectAsset(symbol) {
     state.currentSymbol = symbol;
+    // La sélection d'un tracé ne vaut que pour l'actif où il a été tracé
+    state.selectedDrawingId = null;
     renderWatchlist(selectAsset);
     renderActiveChart(true);
+}
+
+/**
+ * Stockage du navigateur, ou null s'il est désactivé (son accès lève alors une exception) :
+ * les tracés restent affichés jusqu'au rechargement, sans être enregistrés
+ */
+function browserStorage() {
+    try {
+        return window.localStorage;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * La touche vise un champ de saisie ou une modale ouverte : elle ne s'adresse pas au graphique
+ */
+function isTypingOrInDialog(event) {
+    const target = event.target;
+    const isEditable = target instanceof HTMLElement
+        && (target.isContentEditable || target.closest('input, textarea, select') !== null);
+
+    return isEditable || document.querySelector('dialog[open]') !== null;
 }
 
 /**
@@ -118,19 +181,328 @@ function bindUIEvents(signal) {
  */
 export default class extends Controller {
     static values = { quotesUrl: String };
-    static targets = ['levels'];
+    static targets = ['levels', 'tool'];
 
     connect() {
         this.abortController = new AbortController();
         this.chartReady = false;
+        this.activeTool = null;
+        // Premier point de la ligne de tendance en cours de tracé : { symbol, point }, ou null
+        this.trendStart = null;
+        // Tracé en cours de déplacement à la souris (voir startDrag), ou null
+        this.drag = null;
+        this.storage = browserStorage();
 
         resetState();
         state.levels = this.hasLevelsTarget ? JSON.parse(this.levelsTarget.dataset.levels) : {};
+        for (const symbol of Object.keys(ASSETS_CONFIG)) {
+            state.drawings[symbol] = loadDrawings(this.storage, symbol);
+        }
         syncIndicatorMenu();
         this.syncStrategyLevels();
         initChart();
+        subscribePriceClick((click) => this.handleChartClick(click));
+        subscribePriceHover((point) => this.previewTrendLine(point));
+        setDrawingCursorResolver((position) => this.drawingCursorAt(position));
         this.trackPanelSubmissions(this.abortController.signal);
+        this.trackKeyboard(this.abortController.signal);
+        this.trackDrawingDrag(this.abortController.signal);
         this.start(this.abortController.signal);
+    }
+
+    /**
+     * Active ou désactive un outil de tracé (horizontal : support ou résistance ; trend : ligne de tendance ;
+     * eraser : gomme). Un seul outil est actif à la fois.
+     */
+    toggleTool({ params: { tool } }) {
+        this.setActiveTool(this.activeTool === tool ? null : tool);
+    }
+
+    /**
+     * Change l'outil de tracé actif (null : aucun) et l'état des boutons
+     */
+    setActiveTool(tool) {
+        this.activeTool = tool;
+        // Changer d'outil abandonne la ligne de tendance commencée ; prendre un outil retire la sélection
+        this.trendStart = null;
+        setTrendLinePreview(null);
+        if (tool !== null) this.selectDrawing(null);
+
+        for (const button of this.toolTargets) {
+            const isActive = button.dataset.dashboardToolParam === tool;
+            button.setAttribute('aria-pressed', String(isActive));
+            TOOL_ACTIVE_CLASSES.forEach((name) => button.classList.toggle(name, isActive));
+            TOOL_IDLE_CLASSES.forEach((name) => button.classList.toggle(name, !isActive));
+        }
+    }
+
+    /**
+     * Clic dans le panneau des prix : action de l'outil actif ; sans outil, sélection de la ligne cliquée
+     */
+    handleChartClick({ price, time, x, y }) {
+        if (!this.chartReady) return;
+
+        if (this.activeTool === null) this.selectDrawingAt({ x, y });
+        if (this.activeTool === 'horizontal') this.placeLine(price);
+        if (this.activeTool === 'trend') this.placeTrendPoint(time, price);
+        if (this.activeTool === 'eraser') this.eraseLineAt({ x, y });
+    }
+
+    /**
+     * Ligne de tendance : le premier clic fixe le départ, le second l'arrivée, puis l'outil se désactive.
+     * Un clic hors des bougies, ou le même jour que le départ, est ignoré.
+     */
+    placeTrendPoint(time, price) {
+        if (time === null) return;
+
+        const symbol = state.currentSymbol;
+        const point = { time, price: this.roundPrice(symbol, price) };
+
+        // Départ, ou nouveau départ si l'actif a changé depuis le premier clic
+        if (this.trendStart === null || this.trendStart.symbol !== symbol) {
+            this.trendStart = { symbol, point };
+            setTrendLinePreview({ start: point, end: null });
+            return;
+        }
+
+        const line = createTrendLine(this.trendStart.point, point);
+        if (!line) return;
+
+        this.setActiveTool(null);
+        this.saveSymbolDrawings(symbol, [...state.drawings[symbol], line]);
+    }
+
+    /**
+     * Aperçu de la ligne de tendance commencée : du départ jusqu'au point survolé
+     */
+    previewTrendLine(point) {
+        if (this.trendStart === null || this.trendStart.symbol !== state.currentSymbol) return;
+
+        setTrendLinePreview({ start: this.trendStart.point, end: point });
+    }
+
+    /**
+     * Prix arrondi à la précision de l'actif : le prix cliqué vient d'une position à l'écran
+     */
+    roundPrice(symbol, price) {
+        return Number(price.toFixed(ASSETS_CONFIG[symbol].decimals));
+    }
+
+    /**
+     * Place un support ou une résistance au prix cliqué, l'enregistre, puis rend la main au curseur
+     */
+    placeLine(price) {
+        const symbol = state.currentSymbol;
+        const line = createHorizontalLine(this.roundPrice(symbol, price));
+        this.setActiveTool(null);
+        if (!line) return;
+
+        this.saveSymbolDrawings(symbol, [...state.drawings[symbol], line]);
+    }
+
+    /**
+     * Supprime la ligne cliquée, puis rend la main au curseur. Un clic à côté laisse la gomme active.
+     */
+    eraseLineAt(click) {
+        const symbol = state.currentSymbol;
+        const line = this.findDrawingAt(click);
+        if (!line) return;
+
+        this.setActiveTool(null);
+        this.saveSymbolDrawings(symbol, removeDrawing(state.drawings[symbol], line.id));
+    }
+
+    /**
+     * Tracé de l'actif affiché le plus proche d'un clic { x, y }, ou null
+     */
+    findDrawingAt(click) {
+        return findDrawingAt(state.drawings[state.currentSymbol], click, {
+            priceToY: priceToCoordinate,
+            pointToScreen: pointToCoordinates,
+        });
+    }
+
+    /**
+     * Sélectionne la ligne cliquée ; un clic à côté retire la sélection
+     */
+    selectDrawingAt(click) {
+        this.selectDrawing(this.findDrawingAt(click)?.id ?? null);
+    }
+
+    /**
+     * Change la ligne sélectionnée (null : aucune) et la met en évidence, sans redessiner les bougies
+     */
+    selectDrawing(id) {
+        if (state.selectedDrawingId === id) return;
+
+        state.selectedDrawingId = id;
+        if (this.chartReady) refreshUserDrawings();
+    }
+
+    /**
+     * Supprime la ligne sélectionnée de l'actif affiché. Renvoie false s'il n'y en a pas.
+     */
+    deleteSelectedDrawing() {
+        const symbol = state.currentSymbol;
+        const id = state.selectedDrawingId;
+        if (id === null || !state.drawings[symbol].some((drawing) => drawing.id === id)) return false;
+
+        this.saveSymbolDrawings(symbol, removeDrawing(state.drawings[symbol], id));
+
+        return true;
+    }
+
+    /**
+     * Efface, après confirmation, toutes les lignes de l'actif affiché. Sans ligne, rien ne se passe.
+     */
+    async clearDrawings({ currentTarget }) {
+        this.setActiveTool(null);
+
+        const symbol = state.currentSymbol;
+        const count = state.drawings[symbol].length;
+        if (count === 0 || !this.chartReady) return;
+
+        const lines = count === 1 ? 'la ligne tracée' : `les ${count} lignes tracées`;
+        const confirmed = await confirmWithDialog(`Effacer ${lines} sur ${ASSETS_CONFIG[symbol].name} ?`, currentTarget);
+        // La page a pu être quittée pendant la confirmation
+        if (!confirmed || this.abortController.signal.aborted) return;
+
+        this.saveSymbolDrawings(symbol, []);
+    }
+
+    /**
+     * Remplace les tracés d'un actif, les enregistre et redessine le graphique
+     */
+    saveSymbolDrawings(symbol, drawings) {
+        state.drawings[symbol] = drawings;
+        // Une ligne effacée (Suppr, gomme, « Tout effacer ») n'est plus sélectionnée
+        if (!drawings.some((drawing) => drawing.id === state.selectedDrawingId)) state.selectedDrawingId = null;
+        if (!saveDrawings(this.storage, symbol, drawings)) {
+            console.warn('Tracés non enregistrés : le stockage du navigateur est plein ou désactivé.');
+        }
+        renderActiveChart(false);
+    }
+
+    /**
+     * Déplacement d'un tracé à la souris, sans outil actif : l'appui sur une ligne la sélectionne et suspend
+     * le défilement du graphique ; elle suit la souris, puis est enregistrée au relâchement.
+     * L'appui est écouté en phase de capture, avant que le graphique ne le reçoive.
+     */
+    trackDrawingDrag(signal) {
+        const container = document.getElementById('tv-chart-container');
+        container.addEventListener('pointerdown', (event) => this.startDrag(event), { signal, capture: true });
+        document.addEventListener('pointermove', (event) => this.continueDrag(event), { signal });
+        document.addEventListener('pointerup', () => this.endDrag(), { signal });
+        document.addEventListener('pointercancel', () => this.cancelDrag(), { signal });
+    }
+
+    startDrag(event) {
+        // Souris seulement : au doigt, glisser fait défiler le graphique
+        if (!this.chartReady || this.activeTool !== null || event.button !== 0 || event.pointerType !== 'mouse') return;
+
+        const pointer = pointerToChart(event.clientX, event.clientY);
+        const drawing = pointer === null ? null : this.findDrawingAt(pointer);
+        if (!drawing) return;
+
+        this.drag = {
+            symbol: state.currentSymbol,
+            origin: drawing,
+            part: pickDrawingPart(drawing, pointer, pointToCoordinates),
+            start: pointer,
+            changed: false,
+        };
+        setChartScroll(false);
+        this.selectDrawing(drawing.id);
+    }
+
+    /**
+     * Place le tracé selon le déplacement depuis l'appui : nombre de bougies et écart de prix.
+     * Hors du panneau des prix, ou si la position est impossible, le tracé reste à sa dernière position.
+     */
+    continueDrag(event) {
+        if (this.drag === null) return;
+
+        const pointer = pointerToChart(event.clientX, event.clientY);
+        if (pointer === null) return;
+
+        const { symbol, origin, part, start } = this.drag;
+        const moved = moveDrawing(
+            origin,
+            part,
+            { bars: Math.round(pointer.logical - start.logical), price: pointer.price - start.price },
+            state.marketData[symbol].candles,
+            ASSETS_CONFIG[symbol].decimals,
+        );
+        if (!moved) return;
+
+        this.replaceDrawing(symbol, moved);
+        this.drag.changed = true;
+    }
+
+    endDrag() {
+        if (this.drag === null) return;
+
+        const { symbol, changed } = this.drag;
+        this.drag = null;
+        setChartScroll(true);
+        if (changed) this.saveSymbolDrawings(symbol, state.drawings[symbol]);
+    }
+
+    /**
+     * Échap pendant le déplacement : le tracé revient à sa position d'origine, rien n'est enregistré
+     */
+    cancelDrag() {
+        if (this.drag === null) return;
+
+        const { symbol, origin } = this.drag;
+        this.drag = null;
+        setChartScroll(true);
+        this.replaceDrawing(symbol, origin);
+    }
+
+    /**
+     * Curseur au survol d'une position { x, y } : il montre qu'une ligne peut être déplacée (sans outil)
+     * ou effacée (gomme). Null pour garder celui du graphique.
+     */
+    drawingCursorAt(position) {
+        if (!this.chartReady) return null;
+        if (this.drag !== null) return 'grabbing';
+        if (this.activeTool !== null && this.activeTool !== 'eraser') return null;
+
+        const drawing = this.findDrawingAt(position);
+        if (!drawing) return null;
+        if (this.activeTool === 'eraser') return 'pointer';
+
+        return drawing.type === 'horizontal'
+            ? DRAWING_CURSORS.horizontal
+            : DRAWING_CURSORS[pickDrawingPart(drawing, position, pointToCoordinates)];
+    }
+
+    /**
+     * Remplace un tracé (même identifiant) à l'affichage, sans l'enregistrer
+     */
+    replaceDrawing(symbol, drawing) {
+        state.drawings[symbol] = state.drawings[symbol].map((item) => (item.id === drawing.id ? drawing : item));
+        refreshUserDrawings();
+    }
+
+    /**
+     * Clavier : Échap annule le déplacement en cours, sinon abandonne le tracé en cours, sinon retire la sélection ;
+     * Suppr ou Retour arrière efface la ligne sélectionnée. Ignoré pendant une saisie ou dans une modale (la modale gère elle-même Échap).
+     */
+    trackKeyboard(signal) {
+        document.addEventListener('keydown', (event) => {
+            if (isTypingOrInDialog(event)) return;
+
+            if (event.key === 'Escape') {
+                if (this.drag !== null) this.cancelDrag();
+                else if (this.activeTool !== null) this.setActiveTool(null);
+                else this.selectDrawing(null);
+            }
+            if ((event.key === 'Delete' || event.key === 'Backspace') && this.deleteSelectedDrawing()) {
+                event.preventDefault();
+            }
+        }, { signal });
     }
 
     /**

@@ -3,10 +3,12 @@ import * as Turbo from '@hotwired/turbo';
 /**
  * Confirmation des formulaires qui portent data-turbo-confirm : une modale au style de l'application remplace la
  * fenêtre du navigateur. Le texte du bouton de confirmation se règle par formulaire avec data-confirm-label.
+ * Exportée pour les actions qui ne passent pas par un formulaire (effacement des tracés du graphique) :
+ * element est alors l'élément qui porte data-confirm-label.
  *
  * L'élément <dialog> gère la touche Échap et garde le focus dans la modale.
  */
-function confirmWithDialog(message, element) {
+export function confirmWithDialog(message, element) {
     const dialog = document.getElementById('confirm-dialog');
     if (!dialog) return Promise.resolve(window.confirm(message));
 
