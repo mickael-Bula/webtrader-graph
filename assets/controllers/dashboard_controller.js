@@ -9,6 +9,7 @@ import {
     subscribePriceClick,
 } from '../dashboard/chart.js';
 import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_strategy.js';
+import { confirmWithDialog } from '../confirm_dialog.js';
 import {
     createHorizontalLine,
     findHorizontalLineAt,
@@ -226,6 +227,24 @@ export default class extends Controller {
 
         this.setActiveTool(null);
         this.saveSymbolDrawings(symbol, removeDrawing(state.drawings[symbol], line.id));
+    }
+
+    /**
+     * Efface, après confirmation, toutes les lignes de l'actif affiché. Sans ligne, rien ne se passe.
+     */
+    async clearDrawings({ currentTarget }) {
+        this.setActiveTool(null);
+
+        const symbol = state.currentSymbol;
+        const count = state.drawings[symbol].length;
+        if (count === 0 || !this.chartReady) return;
+
+        const lines = count === 1 ? 'la ligne tracée' : `les ${count} lignes tracées`;
+        const confirmed = await confirmWithDialog(`Effacer ${lines} sur ${ASSETS_CONFIG[symbol].name} ?`, currentTarget);
+        // La page a pu être quittée pendant la confirmation
+        if (!confirmed || this.abortController.signal.aborted) return;
+
+        this.saveSymbolDrawings(symbol, []);
     }
 
     /**
