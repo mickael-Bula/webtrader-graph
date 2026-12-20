@@ -3,13 +3,16 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     DEFAULT_DRAWING_COLOR,
+    DEFAULT_DRAWING_WIDTH,
     DRAWING_COLORS,
+    DRAWING_WIDTHS,
     HIT_TOLERANCE_PX,
     createHorizontalLine,
     createTrendLine,
     distanceToSegment,
     dragDelta,
     drawingColor,
+    drawingWidth,
     duplicateDrawing,
     extendSegment,
     findDrawingAt,
@@ -23,6 +26,7 @@ import {
     resolveAnchorTime,
     saveDrawings,
     setDrawingColor,
+    setDrawingWidth,
     storageKey,
     toggleExtension,
 } from '../../assets/dashboard/drawings.js';
@@ -736,5 +740,72 @@ describe('couleur des tracés', () => {
         saveDrawings(storage, '^FCHI', drawings);
 
         assert.deepEqual(loadDrawings(storage, '^FCHI'), drawings);
+    });
+});
+
+describe('épaisseur des tracés', () => {
+    const support = { id: 's', type: 'horizontal', price: 7500 };
+    const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-03', price: 7500 }, { time: '2026-11-05', price: 7600 }] };
+
+    test('propose 1 à 4 px, 1 px par défaut', () => {
+        assert.deepEqual(DRAWING_WIDTHS, [1, 2, 3, 4]);
+        assert.equal(DEFAULT_DRAWING_WIDTH, 1);
+    });
+
+    test('un tracé sans épaisseur choisie fait 1 px, y compris un tracé neuf', () => {
+        assert.equal(drawingWidth(support), 1);
+        assert.equal(drawingWidth(createHorizontalLine(7500)), 1);
+        assert.equal(drawingWidth(createTrendLine({ time: '2026-11-03', price: 7500 }, { time: '2026-11-05', price: 7600 })), 1);
+    });
+
+    test('change l’épaisseur d’un support ou d’une ligne de tendance, sans toucher au reste', () => {
+        assert.deepEqual(setDrawingWidth(support, 3), { ...support, width: 3 });
+        assert.deepEqual(setDrawingWidth({ ...trend, color: '#FF5252', extendRight: true }, 4), { ...trend, color: '#FF5252', extendRight: true, width: 4 });
+        assert.equal(drawingWidth(setDrawingWidth(trend, 2)), 2);
+    });
+
+    test('n’enregistre pas l’épaisseur par défaut : le tracé revient au format d’origine', () => {
+        const thick = setDrawingWidth(trend, 4);
+
+        assert.deepEqual(setDrawingWidth(thick, 1), trend);
+        assert.equal('width' in setDrawingWidth(thick, 1), false);
+    });
+
+    test('refuse une épaisseur hors de la liste', () => {
+        for (const width of [0, 5, 2.5, -1, '2', null, undefined, NaN]) {
+            assert.equal(setDrawingWidth(support, width), null, String(width));
+        }
+    });
+
+    test('ne modifie pas le tracé d’origine', () => {
+        setDrawingWidth(support, 3);
+
+        assert.equal('width' in support, false);
+    });
+
+    test('garde l’épaisseur au déplacement et sur la copie', () => {
+        const daily = ['2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'].map((time) => ({ time }));
+
+        assert.equal(moveDrawing({ ...support, width: 3 }, 'line', { bars: 0, price: 5 }, daily, 2).width, 3);
+        assert.equal(moveDrawing({ ...trend, width: 3 }, 'line', { bars: 1, price: 5 }, daily, 2).width, 3);
+        assert.equal(duplicateDrawing({ ...support, width: 2 }, -10, 2).width, 2);
+        assert.equal(duplicateDrawing({ ...trend, width: 4 }, -10, 2).width, 4);
+    });
+
+    test('accepte au chargement un tracé avec ou sans épaisseur, écarte une épaisseur hors de la liste', () => {
+        assert.equal(isValidDrawing({ ...support, width: 4 }), true);
+        assert.equal(isValidDrawing({ ...trend, width: 2 }), true);
+        for (const width of [0, 5, 1.5, '2', null]) {
+            assert.equal(isValidDrawing({ ...support, width }), false, String(width));
+            assert.equal(isValidDrawing({ ...trend, width }), false, String(width));
+        }
+    });
+
+    test('un tracé épaissi se relit tel quel', () => {
+        const storage = fakeStorage();
+        const drawings = [setDrawingWidth(support, 3), setDrawingWidth(setDrawingColor(trend, '#E040FB'), 2)];
+        saveDrawings(storage, 'LVC.PA', drawings);
+
+        assert.deepEqual(loadDrawings(storage, 'LVC.PA'), drawings);
     });
 });

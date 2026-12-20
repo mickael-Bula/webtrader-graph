@@ -33,6 +33,11 @@ export const DRAWING_COLORS = [
     { value: '#FF80AB', name: 'Rose' },
 ];
 
+// Épaisseurs proposées, en pixels : la plage des lignes de prix de lightweight-charts. Au-delà, une ligne masquerait
+// les bougies. Une ligne qui n'en a pas choisi fait 1 px, comme les premiers tracés.
+export const DRAWING_WIDTHS = [1, 2, 3, 4];
+export const DEFAULT_DRAWING_WIDTH = 1;
+
 // Couleur enregistrée : code hexadécimal à six chiffres. Le format seul est contrôlé, pas l'appartenance à la
 // palette : la changer plus tard ne fait perdre aucune couleur.
 const COLOR_PATTERN = /^#[0-9A-F]{6}$/i;
@@ -302,6 +307,26 @@ export function setDrawingColor(drawing, color) {
 }
 
 /**
+ * Épaisseur d'un tracé, en pixels : celle qui a été choisie, sinon 1 px
+ */
+export function drawingWidth(drawing) {
+    return drawing.width ?? DEFAULT_DRAWING_WIDTH;
+}
+
+/**
+ * Tracé dans l'épaisseur donnée (une de DRAWING_WIDTHS), ou null pour une autre valeur.
+ * L'épaisseur par défaut n'est pas enregistrée : les tracés d'avant ce choix gardent le même format.
+ */
+export function setDrawingWidth(drawing, width) {
+    if (!DRAWING_WIDTHS.includes(width)) return null;
+
+    const rest = { ...drawing };
+    delete rest.width;
+
+    return width === DEFAULT_DRAWING_WIDTH ? rest : { ...rest, width };
+}
+
+/**
  * Copie d'un tracé décalée en prix (priceOffset, négatif vers le bas), avec un nouvel identifiant, ou null si un prix
  * devient nul ou négatif. Une ligne de tendance garde ses dates : la copie lui est parallèle (canal).
  */
@@ -323,6 +348,7 @@ export function isValidDrawing(drawing) {
     if (drawing.color !== undefined && (typeof drawing.color !== 'string' || !COLOR_PATTERN.test(drawing.color))) {
         return false;
     }
+    if (drawing.width !== undefined && !DRAWING_WIDTHS.includes(drawing.width)) return false;
 
     if (drawing.type === 'horizontal') return isPositiveNumber(drawing.price);
 

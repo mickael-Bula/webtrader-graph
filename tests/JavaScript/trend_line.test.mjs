@@ -172,14 +172,21 @@ describe('TrendLinesPrimitive', () => {
         assert.deepEqual(render(primitive).colors, ['#FF5252', '#B2B5BE']);
     });
 
-    test('met en évidence la ligne sélectionnée : sa couleur, 2 px, une poignée creuse à chaque point', () => {
+    test('trace chaque ligne dans son épaisseur', () => {
         const primitive = new TrendLinesPrimitive(toScreen);
-        primitive.setLines([line('2026-11-02', '2026-11-09'), { ...line('2026-11-10', '2026-11-20'), color: '#69F0AE' }], '2026-11-10');
+        primitive.setLines([{ ...line('2026-11-02', '2026-11-09'), width: 3 }, line('2026-11-10', '2026-11-20')]);
+
+        assert.deepEqual(render(primitive).widths, [3, 1]);
+    });
+
+    test('met en évidence la ligne sélectionnée par une poignée creuse à chaque point, sans changer sa couleur ni son épaisseur', () => {
+        const primitive = new TrendLinesPrimitive(toScreen);
+        primitive.setLines([line('2026-11-02', '2026-11-09'), { ...line('2026-11-10', '2026-11-20'), color: '#69F0AE', width: 4 }], '2026-11-10');
 
         const calls = render(primitive);
 
         assert.deepEqual(calls.colors, ['#B2B5BE', '#69F0AE']);
-        assert.deepEqual(calls.widths, [1, 2]);
+        assert.deepEqual(calls.widths, [1, 4]);
         assert.deepEqual(calls.handles, [
             { center: [100, 500], radius: 4, fill: '#0B0E14', color: '#69F0AE' },
             { center: [200, 400], radius: 4, fill: '#0B0E14', color: '#69F0AE' },
@@ -189,7 +196,7 @@ describe('TrendLinesPrimitive', () => {
 
     test('agrandit l’épaisseur et les poignées sur un écran haute densité', () => {
         const primitive = new TrendLinesPrimitive(toScreen);
-        primitive.setLines([line('2026-11-02', '2026-11-09')], '2026-11-02');
+        primitive.setLines([{ ...line('2026-11-02', '2026-11-09'), width: 2 }], '2026-11-02');
 
         const calls = render(primitive, 2);
 
@@ -200,15 +207,15 @@ describe('TrendLinesPrimitive', () => {
         ]);
     });
 
-    test('trace l’aperçu en gris après une ligne sélectionnée d’une autre couleur', () => {
+    test('trace l’aperçu en gris, 1 px, après une ligne sélectionnée d’une autre couleur et d’une autre épaisseur', () => {
         const primitive = new TrendLinesPrimitive(toScreen);
-        primitive.setLines([{ ...line('2026-11-10', '2026-11-20'), color: '#FFFFFF' }], '2026-11-10');
+        primitive.setLines([{ ...line('2026-11-10', '2026-11-20'), color: '#FFFFFF', width: 3 }], '2026-11-10');
         primitive.setPreview({ start: { time: '2026-11-02', price: 7500 }, end: { time: '2026-11-05', price: 7550 } });
 
         const calls = render(primitive);
 
         assert.deepEqual(calls.colors, ['#FFFFFF', '#B2B5BE']);
-        assert.deepEqual(calls.widths, [2, 1]);
+        assert.deepEqual(calls.widths, [3, 1]);
         assert.deepEqual(calls.markers, [[20, 500]]);
     });
 
