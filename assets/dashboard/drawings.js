@@ -113,6 +113,18 @@ export function pickDrawingPart(drawing, click, pointToScreen, tolerance = HIT_T
 }
 
 /**
+ * Déplacement de la souris depuis l'appui, en nombre de bougies et en écart de prix, pour moveDrawing.
+ * start et pointer : { logical, price } (logical : indice de bougie, fractionnaire). Avec verticalOnly
+ * (Maj enfoncée), le tracé ne bouge qu'en prix et garde ses dates : un canal reste exactement parallèle en 1S et 1M.
+ */
+export function dragDelta(start, pointer, verticalOnly) {
+    return {
+        bars: verticalOnly ? 0 : Math.round(pointer.logical - start.logical),
+        price: pointer.price - start.price,
+    };
+}
+
+/**
  * Tracé déplacé de bars bougies et d'un écart de prix (price) depuis sa position d'origine, ou null si le
  * déplacement est impossible (point hors de l'historique, prix nul ou négatif, deux points le même jour).
  * part : 'line' déplace tout le tracé, 'start' ou 'end' un seul point d'une ligne de tendance.
@@ -195,6 +207,17 @@ function distanceToDrawing(drawing, click, priceToY, pointToScreen) {
     const [start, end] = drawing.points.map(pointToScreen);
 
     return start === null || end === null ? null : distanceToSegment(click, start, end);
+}
+
+/**
+ * Copie d'un tracé décalée en prix (priceOffset, négatif vers le bas), avec un nouvel identifiant, ou null si un prix
+ * devient nul ou négatif. Une ligne de tendance garde ses dates : la copie lui est parallèle (canal).
+ */
+export function duplicateDrawing(drawing, priceOffset, decimals) {
+    // Sans décalage dans le temps, les bougies ne servent pas : la liste peut être vide
+    const moved = moveDrawing(drawing, 'line', { bars: 0, price: priceOffset }, [], decimals);
+
+    return moved === null ? null : { ...moved, id: generateId() };
 }
 
 /**

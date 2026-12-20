@@ -22,7 +22,7 @@
         </div>
     </div>
 
-    <!-- Outils du graphique en haut à droite : support ou résistance, ligne de tendance, gomme, effacement des lignes de l'actif, puis Reset Zoom -->
+    <!-- Outils du graphique en haut à droite : support ou résistance, ligne de tendance, duplication, gomme, effacement des lignes de l'actif, puis Reset Zoom -->
     <div class="absolute top-3 right-16 z-20 flex items-center gap-1.5">
         <button type="button" title="Tracer un support ou une résistance (Échap pour annuler)" aria-label="Tracer un support ou une résistance" aria-pressed="false"
                 data-dashboard-target="tool" data-dashboard-tool-param="horizontal" data-action="dashboard#toggleTool"
@@ -33,6 +33,12 @@
                 data-dashboard-target="tool" data-dashboard-tool-param="trend" data-action="dashboard#toggleTool"
                 class="bg-tv-panel/90 hover:bg-tv-hover border border-tv-border text-tv-muted hover:text-white rounded-lg p-1.5 text-xs transition-colors shadow">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-width="2" d="M5 19L19 5"/><circle cx="5" cy="19" r="2.5" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="2.5" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button id="duplicate-drawing-btn" type="button" disabled
+                title="Dupliquer la ligne sélectionnée, pour tracer un canal (Ctrl+D). Maj + glisser : déplacement vertical seulement" aria-label="Dupliquer la ligne sélectionnée"
+                data-action="dashboard#duplicateDrawing"
+                class="bg-tv-panel/90 hover:bg-tv-hover border border-tv-border text-tv-muted hover:text-white rounded-lg p-1.5 text-xs transition-colors shadow disabled:opacity-40 disabled:cursor-not-allowed">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
         </button>
         <button type="button" title="Effacer une ligne : cliquer dessus (Échap pour annuler)" aria-label="Effacer une ligne" aria-pressed="false"
                 data-dashboard-target="tool" data-dashboard-tool-param="eraser" data-action="dashboard#toggleTool"

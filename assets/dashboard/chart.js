@@ -485,6 +485,17 @@ export function pointerToChart(clientX, clientY) {
 }
 
 /**
+ * Écart de prix qui correspond à un décalage de pixels vers le bas de l'écran, au niveau d'un prix donné
+ * (négatif : le prix baisse vers le bas). Null si le graphique ne peut pas le calculer.
+ */
+export function pixelsToPriceOffset(price, pixels) {
+    const y = candleSeries.priceToCoordinate(price);
+    const shifted = y === null ? null : candleSeries.coordinateToPrice(y + pixels);
+
+    return shifted === null ? null : shifted - price;
+}
+
+/**
  * Active ou suspend le défilement du graphique au glisser de la souris (suspendu pendant le déplacement d'un tracé).
  * La bibliothèque lit cette option à chaque mouvement : la changer à l'appui du bouton suffit.
  */
