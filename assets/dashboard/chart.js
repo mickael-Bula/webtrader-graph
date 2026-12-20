@@ -1,5 +1,5 @@
 import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from 'lightweight-charts';
-import { resolveAnchorTime } from './drawings.js';
+import { drawingColor, resolveAnchorTime } from './drawings.js';
 import { formatCompactNumber } from './format.js';
 import { ASSETS_CONFIG, state } from './state.js';
 import { TrendLinesPrimitive } from './trend_line.js';
@@ -32,11 +32,11 @@ let userLines = [];
 // Lignes de tendance de l'utilisateur et aperçu de celle en cours de tracé, dessinées sur la série des bougies
 let trendLines = null;
 
-// Supports et résistances de l'utilisateur : gris clair en trait plein, distinct des niveaux de la stratégie.
+// Supports et résistances de l'utilisateur : trait plein dans leur couleur (gris clair par défaut).
 // Ils n'étendent pas l'échelle des prix : une ligne lointaine écraserait les bougies.
-const USER_LINE_STYLE = { color: '#B2B5BE', lineStyle: LineStyle.Solid, lineWidth: 1 };
-// Ligne sélectionnée : blanc et 2 px (le bleu se confondrait avec les niveaux déclencheurs de la stratégie)
-const SELECTED_LINE_STYLE = { ...USER_LINE_STYLE, color: '#FFFFFF', lineWidth: 2 };
+const USER_LINE_STYLE = { lineStyle: LineStyle.Solid, lineWidth: 1 };
+// Ligne sélectionnée : sa couleur, 2 px et en tirets (une ligne de prix ne peut pas porter de poignées)
+const SELECTED_LINE_STYLE = { lineStyle: LineStyle.Dashed, lineWidth: 2 };
 
 // Indice du panneau des prix (les panneaux du bas suivent)
 const PRICE_PANE_INDEX = 0;
@@ -436,6 +436,8 @@ export function refreshUserDrawings() {
             price: drawing.price,
             axisLabelVisible: true,
             ...(drawing.id === selectedId ? SELECTED_LINE_STYLE : USER_LINE_STYLE),
+            // L'étiquette de l'échelle des prix prend la même couleur (comportement de la bibliothèque)
+            color: drawingColor(drawing),
         }));
 }
 
