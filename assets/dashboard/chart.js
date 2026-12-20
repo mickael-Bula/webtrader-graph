@@ -424,7 +424,7 @@ function drawUserLines(drawings) {
 }
 
 /**
- * Appelle handler avec le prix cliqué dans le panneau des prix. Les clics dans les panneaux du bas,
+ * Appelle handler avec le prix et l'ordonnée du clic dans le panneau des prix. Les clics dans les panneaux du bas,
  * hors des bougies ou sur l'échelle sont ignorés. Un glisser (déplacement du graphique) n'est pas un clic.
  */
 export function subscribePriceClick(handler) {
@@ -432,8 +432,15 @@ export function subscribePriceClick(handler) {
         if (!param.point || param.paneIndex !== PRICE_PANE_INDEX) return;
 
         const price = candleSeries.coordinateToPrice(param.point.y);
-        if (price !== null) handler(price);
+        if (price !== null) handler({ price, y: param.point.y });
     });
+}
+
+/**
+ * Ordonnée à l'écran d'un prix dans le panneau des prix, ou null si le graphique ne peut pas la calculer
+ */
+export function priceToCoordinate(price) {
+    return candleSeries.priceToCoordinate(price);
 }
 
 /**

@@ -2,9 +2,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    HIT_TOLERANCE_PX,
     createHorizontalLine,
+    findHorizontalLineAt,
     isValidDrawing,
     loadDrawings,
+    removeDrawing,
     saveDrawings,
     storageKey,
 } from '../../assets/dashboard/drawings.js';
@@ -114,5 +117,53 @@ describe('loadDrawings et saveDrawings', () => {
         const storage = { setItem: () => { throw new Error('QuotaExceededError'); } };
 
         assert.equal(saveDrawings(storage, '^FCHI', [createHorizontalLine(41)]), false);
+    });
+});
+
+describe('removeDrawing', () => {
+    test('retire le tracé désigné sans modifier la liste d’origine', () => {
+        const drawings = [createHorizontalLine(7500), createHorizontalLine(7900)];
+        const remaining = removeDrawing(drawings, drawings[0].id);
+
+        assert.deepEqual(remaining, [drawings[1]]);
+        assert.equal(drawings.length, 2);
+    });
+
+    test('rend la liste inchangée pour un identifiant inconnu', () => {
+        const drawings = [createHorizontalLine(7500)];
+
+        assert.deepEqual(removeDrawing(drawings, 'inconnu'), drawings);
+    });
+});
+
+describe('findHorizontalLineAt', () => {
+    // Échelle fictive : 1 point de prix = 1 pixel, le prix 8000 en haut (y = 0)
+    const priceToY = (price) => 8000 - price;
+    const support = { id: 's', type: 'horizontal', price: 7500 }; // y = 500
+    const resistance = { id: 'r', type: 'horizontal', price: 7510 }; // y = 490
+
+    test('trouve la ligne cliquée à la tolérance près', () => {
+        assert.equal(findHorizontalLineAt([support], 500, priceToY), support);
+        assert.equal(findHorizontalLineAt([support], 500 + HIT_TOLERANCE_PX, priceToY), support);
+        assert.equal(findHorizontalLineAt([support], 500 - HIT_TOLERANCE_PX, priceToY), support);
+    });
+
+    test('ne trouve rien au-delà de la tolérance ou sans ligne', () => {
+        assert.equal(findHorizontalLineAt([support], 500 + HIT_TOLERANCE_PX + 1, priceToY), null);
+        assert.equal(findHorizontalLineAt([], 500, priceToY), null);
+    });
+
+    test('choisit la ligne la plus proche quand deux lignes sont à portée', () => {
+        assert.equal(findHorizontalLineAt([support, resistance], 493, priceToY), resistance);
+        assert.equal(findHorizontalLineAt([resistance, support], 497, priceToY), support);
+    });
+
+    test('ignore une ligne dont l’ordonnée ne peut pas être calculée', () => {
+        assert.equal(findHorizontalLineAt([support], 500, () => null), null);
+    });
+
+    test('accepte une autre tolérance', () => {
+        assert.equal(findHorizontalLineAt([support], 510, priceToY, 10), support);
+        assert.equal(findHorizontalLineAt([support], 502, priceToY, 1), null);
     });
 });

@@ -1,7 +1,21 @@
 import { Controller } from '@hotwired/stimulus';
-import { destroyChart, drawChart, fitChart, initChart, showChartMessage, subscribePriceClick } from '../dashboard/chart.js';
+import {
+    destroyChart,
+    drawChart,
+    fitChart,
+    initChart,
+    priceToCoordinate,
+    showChartMessage,
+    subscribePriceClick,
+} from '../dashboard/chart.js';
 import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_strategy.js';
-import { createHorizontalLine, loadDrawings, saveDrawings } from '../dashboard/drawings.js';
+import {
+    createHorizontalLine,
+    findHorizontalLineAt,
+    loadDrawings,
+    removeDrawing,
+    saveDrawings,
+} from '../dashboard/drawings.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI } from '../dashboard/panels.js';
 import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dashboard/state.js';
@@ -135,7 +149,7 @@ function bindUIEvents(signal) {
  */
 export default class extends Controller {
     static values = { quotesUrl: String };
-    static targets = ['levels', 'horizontalLineTool'];
+    static targets = ['levels', 'tool'];
 
     connect() {
         this.abortController = new AbortController();
@@ -151,48 +165,76 @@ export default class extends Controller {
         syncIndicatorMenu();
         this.syncStrategyLevels();
         initChart();
-        subscribePriceClick((price) => this.placeDrawing(price));
+        subscribePriceClick((click) => this.handleChartClick(click));
         this.trackPanelSubmissions(this.abortController.signal);
         this.trackEscapeKey(this.abortController.signal);
         this.start(this.abortController.signal);
     }
 
     /**
-     * Active ou désactive l'outil de tracé des supports et résistances
+     * Active ou désactive un outil de tracé (horizontal : support ou résistance ; eraser : gomme).
+     * Un seul outil est actif à la fois.
      */
-    toggleHorizontalLineTool() {
-        this.setActiveTool(this.activeTool === 'horizontal' ? null : 'horizontal');
+    toggleTool({ params: { tool } }) {
+        this.setActiveTool(this.activeTool === tool ? null : tool);
     }
 
     /**
-     * Change l'outil de tracé actif (null : aucun) et l'état de son bouton
+     * Change l'outil de tracé actif (null : aucun) et l'état des boutons
      */
     setActiveTool(tool) {
         this.activeTool = tool;
-        if (!this.hasHorizontalLineToolTarget) return;
 
-        const button = this.horizontalLineToolTarget;
-        const isActive = tool === 'horizontal';
-        button.setAttribute('aria-pressed', String(isActive));
-        TOOL_ACTIVE_CLASSES.forEach((name) => button.classList.toggle(name, isActive));
-        TOOL_IDLE_CLASSES.forEach((name) => button.classList.toggle(name, !isActive));
+        for (const button of this.toolTargets) {
+            const isActive = button.dataset.dashboardToolParam === tool;
+            button.setAttribute('aria-pressed', String(isActive));
+            TOOL_ACTIVE_CLASSES.forEach((name) => button.classList.toggle(name, isActive));
+            TOOL_IDLE_CLASSES.forEach((name) => button.classList.toggle(name, !isActive));
+        }
+    }
+
+    /**
+     * Clic dans le panneau des prix : action de l'outil actif, rien sans outil
+     */
+    handleChartClick({ price, y }) {
+        if (!this.chartReady) return;
+
+        if (this.activeTool === 'horizontal') this.placeLine(price);
+        if (this.activeTool === 'eraser') this.eraseLineAt(y);
     }
 
     /**
      * Place un support ou une résistance au prix cliqué, l'enregistre, puis rend la main au curseur
      */
-    placeDrawing(price) {
-        if (this.activeTool !== 'horizontal' || !this.chartReady) return;
-
+    placeLine(price) {
         const symbol = state.currentSymbol;
         // Arrondi à la précision de l'actif : le prix cliqué vient d'une position à l'écran
         const line = createHorizontalLine(Number(price.toFixed(ASSETS_CONFIG[symbol].decimals)));
         this.setActiveTool(null);
         if (!line) return;
 
-        state.drawings[symbol] = [...state.drawings[symbol], line];
-        if (!saveDrawings(this.storage, symbol, state.drawings[symbol])) {
-            console.warn('Tracé non enregistré : le stockage du navigateur est plein ou désactivé.');
+        this.saveSymbolDrawings(symbol, [...state.drawings[symbol], line]);
+    }
+
+    /**
+     * Supprime la ligne cliquée, puis rend la main au curseur. Un clic à côté laisse la gomme active.
+     */
+    eraseLineAt(y) {
+        const symbol = state.currentSymbol;
+        const line = findHorizontalLineAt(state.drawings[symbol], y, priceToCoordinate);
+        if (!line) return;
+
+        this.setActiveTool(null);
+        this.saveSymbolDrawings(symbol, removeDrawing(state.drawings[symbol], line.id));
+    }
+
+    /**
+     * Remplace les tracés d'un actif, les enregistre et redessine le graphique
+     */
+    saveSymbolDrawings(symbol, drawings) {
+        state.drawings[symbol] = drawings;
+        if (!saveDrawings(this.storage, symbol, drawings)) {
+            console.warn('Tracés non enregistrés : le stockage du navigateur est plein ou désactivé.');
         }
         renderActiveChart(false);
     }

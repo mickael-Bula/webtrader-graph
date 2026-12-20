@@ -22,12 +22,17 @@
         </div>
     </div>
 
-    <!-- Outils du graphique en haut à droite : tracé d'un support ou d'une résistance, puis Reset Zoom -->
+    <!-- Outils du graphique en haut à droite : tracé d'un support ou d'une résistance, gomme, puis Reset Zoom -->
     <div class="absolute top-3 right-16 z-20 flex items-center gap-1.5">
         <button type="button" title="Tracer un support ou une résistance (Échap pour annuler)" aria-label="Tracer un support ou une résistance" aria-pressed="false"
-                data-dashboard-target="horizontalLineTool" data-action="dashboard#toggleHorizontalLineTool"
+                data-dashboard-target="tool" data-dashboard-tool-param="horizontal" data-action="dashboard#toggleTool"
                 class="bg-tv-panel/90 hover:bg-tv-hover border border-tv-border text-tv-muted hover:text-white rounded-lg p-1.5 text-xs transition-colors shadow">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-width="2" d="M3 12h18"/><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button type="button" title="Effacer une ligne : cliquer dessus (Échap pour annuler)" aria-label="Effacer une ligne" aria-pressed="false"
+                data-dashboard-target="tool" data-dashboard-tool-param="eraser" data-action="dashboard#toggleTool"
+                class="bg-tv-panel/90 hover:bg-tv-hover border border-tv-border text-tv-muted hover:text-white rounded-lg p-1.5 text-xs transition-colors shadow">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" stroke-width="2" d="M14.5 4.5l5 5L10 19H6l-3-3z"/><path stroke-linecap="round" stroke-width="2" d="M9 10l5 5M13 21h8"/></svg>
         </button>
         <button id="reset-chart-btn" type="button" title="Ajuster l'échelle du graphique" class="bg-tv-panel/90 hover:bg-tv-hover border border-tv-border text-tv-muted hover:text-white rounded-lg p-1.5 text-xs transition-colors shadow">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
