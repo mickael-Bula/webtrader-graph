@@ -57,7 +57,9 @@ final class PendingCoreRefresherTest extends EngineTestCase
 
         $entries = array_values(array_filter($this->logEntries(), static fn (LogEntry $entry): bool => LogAction::TRAILING_ADJUSTMENT === $entry->getAction()));
         self::assertCount(3, $entries);
-        self::assertStringStartsWith('Ordre R1 destiné au trading : le CORE a atteint sa part du plan (cible 25,00 %)', $entries[0]->getMessage());
+        $message = $entries[0]->getMessage();
+        self::assertNotNull($message);
+        self::assertStringStartsWith('Ordre R1 destiné au trading : le CORE a atteint sa part du plan (cible 25,00 %)', $message);
     }
 
     public function testNeToucheNiAuxOrdresDeTradingNiAuJournal(): void
