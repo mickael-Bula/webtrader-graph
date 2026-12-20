@@ -14,6 +14,9 @@ export const HIT_TOLERANCE_PX = 6;
 // Date d'une séance, au format des bougies
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+// Option enregistrée sur une ligne de tendance prolongée, pour chaque côté (absente : pas de prolongement)
+const EXTENSION_KEYS = { left: 'extendLeft', right: 'extendRight' };
+
 /**
  * Clé de stockage des tracés d'un actif
  */
@@ -155,16 +158,16 @@ export function moveDrawing(drawing, part, { bars, price }, candles, decimals) {
 }
 
 /**
- * Distance, en pixels, d'un point { x, y } au segment [a, b]
+ * Distance, en pixels, d'un point { x, y } au segment [a, b]. Avec extendStart (ou extendEnd), le segment est
+ * prolongé sans fin au-delà de a (ou de b) : on mesure alors la distance à une demi-droite, ou à la droite entière.
  */
-export function distanceToSegment(point, a, b) {
+export function distanceToSegment(point, a, b, { extendStart = false, extendEnd = false } = {}) {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const lengthSquared = dx * dx + dy * dy;
-    // Projection du point sur le segment, bornée à ses extrémités
-    const t = lengthSquared === 0
-        ? 0
-        : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared));
+    // Projection du point sur la droite (a en 0, b en 1), bornée aux extrémités qui ne sont pas prolongées
+    const projection = lengthSquared === 0 ? 0 : ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared;
+    const t = Math.min(extendEnd ? Infinity : 1, Math.max(extendStart ? -Infinity : 0, projection));
 
     return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 }
@@ -206,7 +209,31 @@ function distanceToDrawing(drawing, click, priceToY, pointToScreen) {
 
     const [start, end] = drawing.points.map(pointToScreen);
 
-    return start === null || end === null ? null : distanceToSegment(click, start, end);
+    // Les points sont dans l'ordre chronologique : le premier est à gauche
+    return start === null || end === null
+        ? null
+        : distanceToSegment(click, start, end, { extendStart: isExtended(drawing, 'left'), extendEnd: isExtended(drawing, 'right') });
+}
+
+/**
+ * Indique si une ligne de tendance est prolongée du côté donné ('left' ou 'right') jusqu'au bord du graphique
+ */
+export function isExtended(drawing, side) {
+    return drawing.type === 'trend' && drawing[EXTENSION_KEYS[side]] === true;
+}
+
+/**
+ * Ligne de tendance dont le prolongement du côté donné ('left' ou 'right') est activé ou retiré, ou null pour un
+ * autre tracé (un support ou une résistance traverse déjà tout le graphique). Une ligne non prolongée n'enregistre
+ * pas l'option : les tracés d'avant le prolongement gardent le même format.
+ */
+export function toggleExtension(drawing, side) {
+    const key = EXTENSION_KEYS[side];
+    if (drawing.type !== 'trend' || key === undefined) return null;
+
+    const { [key]: current, ...rest } = drawing;
+
+    return current === true ? rest : { ...rest, [key]: true };
 }
 
 /**
@@ -234,7 +261,8 @@ export function isValidDrawing(drawing) {
         && Array.isArray(drawing.points)
         && drawing.points.length === 2
         && drawing.points.every(isValidPoint)
-        && drawing.points[0].time < drawing.points[1].time;
+        && drawing.points[0].time < drawing.points[1].time
+        && Object.values(EXTENSION_KEYS).every((key) => drawing[key] === undefined || typeof drawing[key] === 'boolean');
 }
 
 /**
