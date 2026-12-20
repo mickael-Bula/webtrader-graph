@@ -2,6 +2,7 @@ import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSer
 import { resolveAnchorTime } from './drawings.js';
 import { formatCompactNumber } from './format.js';
 import { ASSETS_CONFIG, state } from './state.js';
+import { TrendLinesPrimitive } from './trend_line.js';
 
 // Nombre de bougies affichées par défaut : l'historique complet serait illisible
 const VISIBLE_CANDLES = 180;
@@ -28,6 +29,8 @@ let strategyPrices = [];
 
 // Supports et résistances tracés par l'utilisateur sur l'actif affiché
 let userLines = [];
+// Lignes de tendance de l'utilisateur et aperçu de celle en cours de tracé, dessinées sur la série des bougies
+let trendLines = null;
 
 // Supports et résistances de l'utilisateur : gris clair en trait plein, distinct des niveaux de la stratégie.
 // Ils n'étendent pas l'échelle des prix : une ligne lointaine écraserait les bougies.
@@ -141,6 +144,9 @@ export function initChart() {
         autoscaleInfoProvider: includeStrategyLevels,
     });
 
+    trendLines = new TrendLinesPrimitive(pointToCoordinates);
+    candleSeries.attachPrimitive(trendLines);
+
     candleSeries.priceScale().applyOptions({
         scaleMargins: {
             top: 0.14,    // Espace en haut pour la légende flottante
@@ -248,6 +254,7 @@ export function destroyChart() {
     strategyLines = [];
     strategyPrices = [];
     userLines = [];
+    trendLines = null;
 }
 
 /**
@@ -410,9 +417,11 @@ function drawStrategyLevels(symbol) {
 }
 
 /**
- * Trace les supports et résistances de l'utilisateur pour l'actif affiché
+ * Trace les supports, résistances et lignes de tendance de l'utilisateur pour l'actif affiché
  */
 function drawUserLines(drawings) {
+    trendLines.setLines(drawings.filter((drawing) => drawing.type === 'trend'));
+
     userLines.forEach((line) => candleSeries.removePriceLine(line));
 
     userLines = drawings
@@ -436,6 +445,27 @@ export function subscribePriceClick(handler) {
         const price = candleSeries.coordinateToPrice(param.point.y);
         if (price !== null) handler({ price, time: param.time ?? null, x: param.point.x, y: param.point.y });
     });
+}
+
+/**
+ * Appelle handler à chaque mouvement du curseur avec le point survolé { time, price } dans le panneau des prix,
+ * ou null hors des bougies (à droite de la dernière, dans les panneaux du bas, hors du graphique)
+ */
+export function subscribePriceHover(handler) {
+    chart.subscribeCrosshairMove((param) => {
+        const price = param.point && param.time && param.paneIndex === PRICE_PANE_INDEX
+            ? candleSeries.coordinateToPrice(param.point.y)
+            : null;
+        handler(price === null ? null : { time: param.time, price });
+    });
+}
+
+/**
+ * Aperçu de la ligne de tendance en cours de tracé : null pour le retirer, sinon { start, end }
+ * (end : point survolé, null quand le curseur n'est pas sur une bougie)
+ */
+export function setTrendLinePreview(preview) {
+    trendLines?.setPreview(preview);
 }
 
 /**

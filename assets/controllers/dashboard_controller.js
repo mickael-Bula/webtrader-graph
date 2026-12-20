@@ -6,13 +6,16 @@ import {
     initChart,
     pointToCoordinates,
     priceToCoordinate,
+    setTrendLinePreview,
     showChartMessage,
     subscribePriceClick,
+    subscribePriceHover,
 } from '../dashboard/chart.js';
 import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_strategy.js';
 import { confirmWithDialog } from '../confirm_dialog.js';
 import {
     createHorizontalLine,
+    createTrendLine,
     findDrawingAt,
     loadDrawings,
     removeDrawing,
@@ -157,6 +160,8 @@ export default class extends Controller {
         this.abortController = new AbortController();
         this.chartReady = false;
         this.activeTool = null;
+        // Premier point de la ligne de tendance en cours de tracé : { symbol, point }, ou null
+        this.trendStart = null;
         this.storage = browserStorage();
 
         resetState();
@@ -168,14 +173,15 @@ export default class extends Controller {
         this.syncStrategyLevels();
         initChart();
         subscribePriceClick((click) => this.handleChartClick(click));
+        subscribePriceHover((point) => this.previewTrendLine(point));
         this.trackPanelSubmissions(this.abortController.signal);
         this.trackEscapeKey(this.abortController.signal);
         this.start(this.abortController.signal);
     }
 
     /**
-     * Active ou désactive un outil de tracé (horizontal : support ou résistance ; eraser : gomme).
-     * Un seul outil est actif à la fois.
+     * Active ou désactive un outil de tracé (horizontal : support ou résistance ; trend : ligne de tendance ;
+     * eraser : gomme). Un seul outil est actif à la fois.
      */
     toggleTool({ params: { tool } }) {
         this.setActiveTool(this.activeTool === tool ? null : tool);
@@ -186,6 +192,9 @@ export default class extends Controller {
      */
     setActiveTool(tool) {
         this.activeTool = tool;
+        // Changer d'outil abandonne la ligne de tendance commencée
+        this.trendStart = null;
+        setTrendLinePreview(null);
 
         for (const button of this.toolTargets) {
             const isActive = button.dataset.dashboardToolParam === tool;
@@ -198,11 +207,52 @@ export default class extends Controller {
     /**
      * Clic dans le panneau des prix : action de l'outil actif, rien sans outil
      */
-    handleChartClick({ price, x, y }) {
+    handleChartClick({ price, time, x, y }) {
         if (!this.chartReady) return;
 
         if (this.activeTool === 'horizontal') this.placeLine(price);
+        if (this.activeTool === 'trend') this.placeTrendPoint(time, price);
         if (this.activeTool === 'eraser') this.eraseLineAt({ x, y });
+    }
+
+    /**
+     * Ligne de tendance : le premier clic fixe le départ, le second l'arrivée, puis l'outil se désactive.
+     * Un clic hors des bougies, ou le même jour que le départ, est ignoré.
+     */
+    placeTrendPoint(time, price) {
+        if (time === null) return;
+
+        const symbol = state.currentSymbol;
+        const point = { time, price: this.roundPrice(symbol, price) };
+
+        // Départ, ou nouveau départ si l'actif a changé depuis le premier clic
+        if (this.trendStart === null || this.trendStart.symbol !== symbol) {
+            this.trendStart = { symbol, point };
+            setTrendLinePreview({ start: point, end: null });
+            return;
+        }
+
+        const line = createTrendLine(this.trendStart.point, point);
+        if (!line) return;
+
+        this.setActiveTool(null);
+        this.saveSymbolDrawings(symbol, [...state.drawings[symbol], line]);
+    }
+
+    /**
+     * Aperçu de la ligne de tendance commencée : du départ jusqu'au point survolé
+     */
+    previewTrendLine(point) {
+        if (this.trendStart === null || this.trendStart.symbol !== state.currentSymbol) return;
+
+        setTrendLinePreview({ start: this.trendStart.point, end: point });
+    }
+
+    /**
+     * Prix arrondi à la précision de l'actif : le prix cliqué vient d'une position à l'écran
+     */
+    roundPrice(symbol, price) {
+        return Number(price.toFixed(ASSETS_CONFIG[symbol].decimals));
     }
 
     /**
@@ -210,8 +260,7 @@ export default class extends Controller {
      */
     placeLine(price) {
         const symbol = state.currentSymbol;
-        // Arrondi à la précision de l'actif : le prix cliqué vient d'une position à l'écran
-        const line = createHorizontalLine(Number(price.toFixed(ASSETS_CONFIG[symbol].decimals)));
+        const line = createHorizontalLine(this.roundPrice(symbol, price));
         this.setActiveTool(null);
         if (!line) return;
 
