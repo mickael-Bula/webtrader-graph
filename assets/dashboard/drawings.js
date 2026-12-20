@@ -11,6 +11,9 @@ const FORMAT_VERSION = 1;
 // Distance maximale, en pixels, entre un clic et la ligne qu'il désigne
 export const HIT_TOLERANCE_PX = 6;
 
+// Date d'une séance, au format des bougies
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * Clé de stockage des tracés d'un actif
  */
@@ -28,6 +31,57 @@ export function createHorizontalLine(price) {
 }
 
 /**
+ * Crée une ligne de tendance entre deux points { time, price } (time : date de la bougie, AAAA-MM-JJ),
+ * rangés dans l'ordre chronologique. Renvoie null si un point est invalide ou si les deux tombent le même jour.
+ */
+export function createTrendLine(start, end) {
+    if (!isValidPoint(start) || !isValidPoint(end) || start.time === end.time) return null;
+
+    const points = start.time < end.time ? [start, end] : [end, start];
+
+    return { id: generateId(), type: 'trend', points: points.map(({ time, price }) => ({ time, price })) };
+}
+
+/**
+ * Date de la bougie affichée qui contient une date de séance : la dernière bougie datée de ce jour ou avant.
+ * En 1S et 1M, chaque bougie porte la date de sa première séance : un point tracé en 1J tombe ainsi sur sa semaine
+ * ou son mois. Renvoie null avant la première bougie. candles est trié par date croissante.
+ */
+export function resolveAnchorTime(candles, date) {
+    let low = 0;
+    let high = candles.length - 1;
+    let found = null;
+
+    // Recherche dichotomique : l'historique compte plusieurs milliers de séances
+    while (low <= high) {
+        const middle = (low + high) >> 1;
+        if (candles[middle].time <= date) {
+            found = candles[middle].time;
+            low = middle + 1;
+        } else {
+            high = middle - 1;
+        }
+    }
+
+    return found;
+}
+
+/**
+ * Distance, en pixels, d'un point { x, y } au segment [a, b]
+ */
+export function distanceToSegment(point, a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lengthSquared = dx * dx + dy * dy;
+    // Projection du point sur le segment, bornée à ses extrémités
+    const t = lengthSquared === 0
+        ? 0
+        : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared));
+
+    return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+}
+
+/**
  * Liste des tracés sans celui dont l'identifiant est donné (la liste d'origine n'est pas modifiée)
  */
 export function removeDrawing(drawings, id) {
@@ -35,21 +89,18 @@ export function removeDrawing(drawings, id) {
 }
 
 /**
- * Ligne horizontale la plus proche d'un clic, à moins de tolerance pixels, ou null.
- * priceToY convertit un prix en ordonnée à l'écran (null si la conversion est impossible).
+ * Tracé le plus proche d'un clic { x, y }, à moins de tolerance pixels, ou null. Les conversions vers l'écran
+ * viennent du graphique et renvoient null quand elles sont impossibles :
+ * - priceToY(price) : ordonnée d'un prix ;
+ * - pointToScreen({ time, price }) : position { x, y } d'un point de ligne de tendance.
  */
-export function findHorizontalLineAt(drawings, y, priceToY, tolerance = HIT_TOLERANCE_PX) {
+export function findDrawingAt(drawings, click, { priceToY, pointToScreen }, tolerance = HIT_TOLERANCE_PX) {
     let closest = null;
     let closestDistance = tolerance;
 
     for (const drawing of drawings) {
-        if (drawing.type !== 'horizontal') continue;
-
-        const lineY = priceToY(drawing.price);
-        if (lineY === null) continue;
-
-        const distance = Math.abs(lineY - y);
-        if (distance <= closestDistance) {
+        const distance = distanceToDrawing(drawing, click, priceToY, pointToScreen);
+        if (distance !== null && distance <= closestDistance) {
             closest = drawing;
             closestDistance = distance;
         }
@@ -58,16 +109,33 @@ export function findHorizontalLineAt(drawings, y, priceToY, tolerance = HIT_TOLE
     return closest;
 }
 
+function distanceToDrawing(drawing, click, priceToY, pointToScreen) {
+    if (drawing.type === 'horizontal') {
+        const lineY = priceToY(drawing.price);
+
+        return lineY === null ? null : Math.abs(lineY - click.y);
+    }
+
+    const [start, end] = drawing.points.map(pointToScreen);
+
+    return start === null || end === null ? null : distanceToSegment(click, start, end);
+}
+
 /**
  * Vérifie qu'un tracé lu dans le stockage est exploitable
  */
 export function isValidDrawing(drawing) {
-    return drawing !== null
-        && typeof drawing === 'object'
-        && typeof drawing.id === 'string'
-        && drawing.id !== ''
-        && drawing.type === 'horizontal'
-        && isPositiveNumber(drawing.price);
+    if (drawing === null || typeof drawing !== 'object' || typeof drawing.id !== 'string' || drawing.id === '') {
+        return false;
+    }
+
+    if (drawing.type === 'horizontal') return isPositiveNumber(drawing.price);
+
+    return drawing.type === 'trend'
+        && Array.isArray(drawing.points)
+        && drawing.points.length === 2
+        && drawing.points.every(isValidPoint)
+        && drawing.points[0].time < drawing.points[1].time;
 }
 
 /**
@@ -99,6 +167,21 @@ export function saveDrawings(storage, symbol, drawings) {
     }
 
     return true;
+}
+
+function isValidPoint(point) {
+    return point !== null && typeof point === 'object' && isValidDate(point.time) && isPositiveNumber(point.price);
+}
+
+/**
+ * Date AAAA-MM-JJ qui existe au calendrier (le 2026-02-30 est refusé)
+ */
+function isValidDate(value) {
+    if (typeof value !== 'string' || !DATE_PATTERN.test(value)) return false;
+
+    const date = new Date(`${value}T00:00:00Z`);
+
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function isPositiveNumber(value) {

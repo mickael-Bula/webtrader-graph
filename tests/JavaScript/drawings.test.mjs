@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import {
     HIT_TOLERANCE_PX,
     createHorizontalLine,
-    findHorizontalLineAt,
+    createTrendLine,
+    distanceToSegment,
+    findDrawingAt,
     isValidDrawing,
     loadDrawings,
     removeDrawing,
+    resolveAnchorTime,
     saveDrawings,
     storageKey,
 } from '../../assets/dashboard/drawings.js';
@@ -60,6 +63,128 @@ describe('isValidDrawing', () => {
         for (const drawing of invalid) {
             assert.equal(isValidDrawing(drawing), false, JSON.stringify(drawing));
         }
+    });
+
+    test('accepte une ligne de tendance à deux points dans l’ordre chronologique', () => {
+        const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-03', price: 7420.5 }, { time: '2026-12-01', price: 7650 }] };
+
+        assert.equal(isValidDrawing(trend), true);
+    });
+
+    test('écarte une ligne de tendance mal formée', () => {
+        const a = { time: '2026-11-03', price: 7420 };
+        const b = { time: '2026-12-01', price: 7650 };
+        const invalid = [
+            { id: 't', type: 'trend' },
+            { id: 't', type: 'trend', points: [a] },
+            { id: 't', type: 'trend', points: [a, b, b] },
+            { id: 't', type: 'trend', points: [b, a] },
+            { id: 't', type: 'trend', points: [a, a] },
+            { id: 't', type: 'trend', points: [a, { time: '2026-12-01', price: 0 }] },
+            { id: 't', type: 'trend', points: [a, { time: '2026-02-30', price: 7650 }] },
+            { id: 't', type: 'trend', points: [a, { time: '01/12/2026', price: 7650 }] },
+            { id: 't', type: 'trend', points: [a, null] },
+        ];
+        for (const drawing of invalid) {
+            assert.equal(isValidDrawing(drawing), false, JSON.stringify(drawing));
+        }
+    });
+});
+
+describe('createTrendLine', () => {
+    const early = { time: '2026-11-03', price: 7420.5 };
+    const late = { time: '2026-12-01', price: 7650 };
+
+    test('crée une ligne de tendance valide, points rangés dans l’ordre chronologique', () => {
+        const forward = createTrendLine(early, late);
+        const backward = createTrendLine(late, early);
+
+        assert.equal(forward.type, 'trend');
+        assert.deepEqual(forward.points, [early, late]);
+        assert.deepEqual(backward.points, [early, late]);
+        assert.ok(isValidDrawing(forward));
+    });
+
+    test('ne garde que la date et le prix des points', () => {
+        const line = createTrendLine({ ...early, x: 12 }, late);
+
+        assert.deepEqual(line.points[0], early);
+    });
+
+    test('refuse deux points le même jour ou un point invalide', () => {
+        assert.equal(createTrendLine(early, { time: early.time, price: 7600 }), null);
+        assert.equal(createTrendLine(early, { time: '2026-12-01', price: -1 }), null);
+        assert.equal(createTrendLine(early, { time: null, price: 7600 }), null);
+        assert.equal(createTrendLine(early, null), null);
+    });
+
+    test('se relit après enregistrement', () => {
+        const storage = fakeStorage();
+        const drawings = [createHorizontalLine(7500), createTrendLine(early, late)];
+        saveDrawings(storage, '^FCHI', drawings);
+
+        assert.deepEqual(loadDrawings(storage, '^FCHI'), drawings);
+    });
+});
+
+describe('resolveAnchorTime', () => {
+    // Bougies hebdomadaires de novembre 2026, datées de leur première séance (le lundi)
+    const weekly = [{ time: '2026-11-02' }, { time: '2026-11-09' }, { time: '2026-11-16' }];
+
+    test('place une date sur la bougie qui la contient', () => {
+        assert.equal(resolveAnchorTime(weekly, '2026-11-05'), '2026-11-02');
+        assert.equal(resolveAnchorTime(weekly, '2026-11-13'), '2026-11-09');
+        assert.equal(resolveAnchorTime(weekly, '2026-11-20'), '2026-11-16');
+    });
+
+    test('garde la date d’une bougie existante', () => {
+        for (const { time } of weekly) {
+            assert.equal(resolveAnchorTime(weekly, time), time);
+        }
+    });
+
+    test('place un jour sans séance (dimanche 08/11) sur la bougie précédente', () => {
+        assert.equal(resolveAnchorTime(weekly, '2026-11-08'), '2026-11-02');
+    });
+
+    test('renvoie null avant la première bougie ou sans bougie', () => {
+        assert.equal(resolveAnchorTime(weekly, '2026-11-01'), null);
+        assert.equal(resolveAnchorTime([], '2026-11-05'), null);
+    });
+
+    test('place un point tracé en 1J sur son mois en 1M', () => {
+        const monthly = [{ time: '2026-10-01' }, { time: '2026-11-02' }, { time: '2026-12-01' }];
+
+        assert.equal(resolveAnchorTime(monthly, '2026-11-27'), '2026-11-02');
+    });
+
+    test('trouve la bonne bougie dans un long historique', () => {
+        const daily = Array.from({ length: 1000 }, (_, i) => ({
+            time: new Date(Date.UTC(2020, 0, 1 + 2 * i)).toISOString().slice(0, 10),
+        }));
+
+        assert.equal(resolveAnchorTime(daily, daily[637].time), daily[637].time);
+        // Le lendemain d'une bougie (un jour sur deux) revient sur elle
+        const nextDay = new Date(Date.UTC(2020, 0, 2 + 2 * 637)).toISOString().slice(0, 10);
+        assert.equal(resolveAnchorTime(daily, nextDay), daily[637].time);
+    });
+});
+
+describe('distanceToSegment', () => {
+    const a = { x: 0, y: 0 };
+    const b = { x: 10, y: 0 };
+
+    test('mesure la distance perpendiculaire au milieu du segment', () => {
+        assert.equal(distanceToSegment({ x: 5, y: 3 }, a, b), 3);
+    });
+
+    test('mesure la distance à l’extrémité la plus proche au-delà du segment', () => {
+        assert.equal(distanceToSegment({ x: 13, y: 4 }, a, b), 5);
+        assert.equal(distanceToSegment({ x: -3, y: -4 }, a, b), 5);
+    });
+
+    test('vaut la distance au point quand le segment est réduit à un point', () => {
+        assert.equal(distanceToSegment({ x: 3, y: 4 }, a, a), 5);
     });
 });
 
@@ -136,34 +261,59 @@ describe('removeDrawing', () => {
     });
 });
 
-describe('findHorizontalLineAt', () => {
+describe('findDrawingAt', () => {
     // Échelle fictive : 1 point de prix = 1 pixel, le prix 8000 en haut (y = 0)
     const priceToY = (price) => 8000 - price;
+    // Abscisse fictive : 10 pixels par jour depuis le 01/11/2026
+    const pointToScreen = ({ time, price }) => ({ x: 10 * (Number(time.slice(8, 10)) - 1), y: priceToY(price) });
+    const toScreen = { priceToY, pointToScreen };
+    const at = (y) => ({ x: 0, y });
     const support = { id: 's', type: 'horizontal', price: 7500 }; // y = 500
     const resistance = { id: 'r', type: 'horizontal', price: 7510 }; // y = 490
+    // Du (0, 500) au (100, 400)
+    const trend = { id: 't', type: 'trend', points: [{ time: '2026-11-01', price: 7500 }, { time: '2026-11-11', price: 7600 }] };
 
-    test('trouve la ligne cliquée à la tolérance près', () => {
-        assert.equal(findHorizontalLineAt([support], 500, priceToY), support);
-        assert.equal(findHorizontalLineAt([support], 500 + HIT_TOLERANCE_PX, priceToY), support);
-        assert.equal(findHorizontalLineAt([support], 500 - HIT_TOLERANCE_PX, priceToY), support);
+    test('trouve la ligne horizontale cliquée à la tolérance près', () => {
+        assert.equal(findDrawingAt([support], at(500), toScreen), support);
+        assert.equal(findDrawingAt([support], at(500 + HIT_TOLERANCE_PX), toScreen), support);
+        assert.equal(findDrawingAt([support], at(500 - HIT_TOLERANCE_PX), toScreen), support);
     });
 
     test('ne trouve rien au-delà de la tolérance ou sans ligne', () => {
-        assert.equal(findHorizontalLineAt([support], 500 + HIT_TOLERANCE_PX + 1, priceToY), null);
-        assert.equal(findHorizontalLineAt([], 500, priceToY), null);
+        assert.equal(findDrawingAt([support], at(500 + HIT_TOLERANCE_PX + 1), toScreen), null);
+        assert.equal(findDrawingAt([], at(500), toScreen), null);
     });
 
     test('choisit la ligne la plus proche quand deux lignes sont à portée', () => {
-        assert.equal(findHorizontalLineAt([support, resistance], 493, priceToY), resistance);
-        assert.equal(findHorizontalLineAt([resistance, support], 497, priceToY), support);
+        assert.equal(findDrawingAt([support, resistance], at(493), toScreen), resistance);
+        assert.equal(findDrawingAt([resistance, support], at(497), toScreen), support);
     });
 
     test('ignore une ligne dont l’ordonnée ne peut pas être calculée', () => {
-        assert.equal(findHorizontalLineAt([support], 500, () => null), null);
+        assert.equal(findDrawingAt([support], at(500), { priceToY: () => null, pointToScreen }), null);
     });
 
     test('accepte une autre tolérance', () => {
-        assert.equal(findHorizontalLineAt([support], 510, priceToY, 10), support);
-        assert.equal(findHorizontalLineAt([support], 502, priceToY, 1), null);
+        assert.equal(findDrawingAt([support], at(510), toScreen, 10), support);
+        assert.equal(findDrawingAt([support], at(502), toScreen, 1), null);
+    });
+
+    test('trouve une ligne de tendance par la distance au segment', () => {
+        // Milieu du segment : (50, 450)
+        assert.equal(findDrawingAt([trend], { x: 50, y: 452 }, toScreen), trend);
+        assert.equal(findDrawingAt([trend], { x: 50, y: 470 }, toScreen), null);
+        // Au-delà de l'extrémité droite, même sur le prolongement de la droite
+        assert.equal(findDrawingAt([trend], { x: 120, y: 380 }, toScreen), null);
+    });
+
+    test('départage une ligne horizontale et une ligne de tendance à portée', () => {
+        // Au point (5, 497) : 3 px du support, environ 1,4 px de la tendance
+        assert.equal(findDrawingAt([support, trend], { x: 5, y: 497 }, toScreen), trend);
+    });
+
+    test('ignore une ligne de tendance dont un point ne peut pas être placé', () => {
+        const partial = { priceToY, pointToScreen: (point) => (point.time === '2026-11-01' ? null : pointToScreen(point)) };
+
+        assert.equal(findDrawingAt([trend], { x: 100, y: 400 }, partial), null);
     });
 });

@@ -4,6 +4,7 @@ import {
     drawChart,
     fitChart,
     initChart,
+    pointToCoordinates,
     priceToCoordinate,
     showChartMessage,
     subscribePriceClick,
@@ -12,7 +13,7 @@ import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_stra
 import { confirmWithDialog } from '../confirm_dialog.js';
 import {
     createHorizontalLine,
-    findHorizontalLineAt,
+    findDrawingAt,
     loadDrawings,
     removeDrawing,
     saveDrawings,
@@ -197,11 +198,11 @@ export default class extends Controller {
     /**
      * Clic dans le panneau des prix : action de l'outil actif, rien sans outil
      */
-    handleChartClick({ price, y }) {
+    handleChartClick({ price, x, y }) {
         if (!this.chartReady) return;
 
         if (this.activeTool === 'horizontal') this.placeLine(price);
-        if (this.activeTool === 'eraser') this.eraseLineAt(y);
+        if (this.activeTool === 'eraser') this.eraseLineAt({ x, y });
     }
 
     /**
@@ -220,9 +221,12 @@ export default class extends Controller {
     /**
      * Supprime la ligne cliquée, puis rend la main au curseur. Un clic à côté laisse la gomme active.
      */
-    eraseLineAt(y) {
+    eraseLineAt(click) {
         const symbol = state.currentSymbol;
-        const line = findHorizontalLineAt(state.drawings[symbol], y, priceToCoordinate);
+        const line = findDrawingAt(state.drawings[symbol], click, {
+            priceToY: priceToCoordinate,
+            pointToScreen: pointToCoordinates,
+        });
         if (!line) return;
 
         this.setActiveTool(null);

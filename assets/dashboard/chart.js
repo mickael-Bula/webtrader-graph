@@ -1,4 +1,5 @@
 import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from 'lightweight-charts';
+import { resolveAnchorTime } from './drawings.js';
 import { formatCompactNumber } from './format.js';
 import { ASSETS_CONFIG, state } from './state.js';
 
@@ -424,15 +425,16 @@ function drawUserLines(drawings) {
 }
 
 /**
- * Appelle handler avec le prix et l'ordonnée du clic dans le panneau des prix. Les clics dans les panneaux du bas,
- * hors des bougies ou sur l'échelle sont ignorés. Un glisser (déplacement du graphique) n'est pas un clic.
+ * Appelle handler avec le prix et la position du clic dans le panneau des prix, ainsi que la date de la bougie
+ * cliquée (time : null à droite de la dernière bougie). Les clics dans les panneaux du bas ou sur l'échelle sont
+ * ignorés. Un glisser (déplacement du graphique) n'est pas un clic.
  */
 export function subscribePriceClick(handler) {
     chart.subscribeClick((param) => {
         if (!param.point || param.paneIndex !== PRICE_PANE_INDEX) return;
 
         const price = candleSeries.coordinateToPrice(param.point.y);
-        if (price !== null) handler({ price, y: param.point.y });
+        if (price !== null) handler({ price, time: param.time ?? null, x: param.point.x, y: param.point.y });
     });
 }
 
@@ -441,6 +443,21 @@ export function subscribePriceClick(handler) {
  */
 export function priceToCoordinate(price) {
     return candleSeries.priceToCoordinate(price);
+}
+
+/**
+ * Position à l'écran { x, y } d'un point de ligne de tendance { time, price }, placé sur la bougie affichée qui
+ * contient sa date (voir resolveAnchorTime). Null si le point précède l'historique ou si le graphique ne peut pas
+ * calculer la position.
+ */
+export function pointToCoordinates(point) {
+    const time = resolveAnchorTime(state.marketData[state.currentSymbol]?.candles ?? [], point.time);
+    if (time === null) return null;
+
+    const x = chart.timeScale().timeToCoordinate(time);
+    const y = candleSeries.priceToCoordinate(point.price);
+
+    return x === null || y === null ? null : { x, y };
 }
 
 /**
