@@ -50,6 +50,16 @@ final readonly class SimulationRunner
     }
 
     /**
+     * Date de la dernière cotation du LVC : les simulations ne changent pas tant qu'elle reste la même.
+     *
+     * @throws \DomainException si le LVC n'existe pas
+     */
+    public function lastMarketDate(): ?\DateTimeImmutable
+    {
+        return $this->quoteRepository->findLastTradingDate($this->vehicle());
+    }
+
+    /**
      * Une simulation par année, de $firstYear à l'année de la dernière séance. Une année sans séance avant son 1er janvier
      * est ignorée.
      *

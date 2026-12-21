@@ -4,35 +4,18 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Simulation;
 
-use App\Broker\BrokerageFeeCalculator;
-use App\Entity\Instrument;
 use App\Entity\TradingPlan;
-use App\Enum\InstrumentType;
 use App\Enum\PositionSizing;
-use App\MarketData\QuoteData;
-use App\Repository\InstrumentRepository;
-use App\Repository\QuoteRepository;
 use App\Simulation\SimulationParameters;
-use App\Simulation\SimulationRunner;
-use App\Simulation\StrategySimulator;
 use App\Simulation\YearSimulation;
-use App\Strategy\GridCalculator;
-use App\Strategy\HoldingCalculator;
-use App\Strategy\PhaseResolver;
-use App\Strategy\QuantityCalculator;
-use App\Strategy\Sale\SalesStrategySelector;
-use App\Strategy\SellTargetCalculator;
-use App\Strategy\VehicleLimitCalculator;
-use Doctrine\ORM\EntityManagerInterface;
-use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
  * Quelques séances de fin 2024 à début 2026, sans achat : le CAC ne descend pas jusqu'au premier seuil.
  */
-final class SimulationRunnerTest extends KernelTestCase
+final class SimulationRunnerTest extends SimulationTestCase
 {
     /**
-     * Clôtures du CAC et du LVC ; chaque séance ouvre, monte et descend à sa clôture.
+     * Clôtures du CAC et du LVC.
      */
     private const CLOSES = [
         '2024-12-30' => [8000, 20.0],
@@ -43,16 +26,9 @@ final class SimulationRunnerTest extends KernelTestCase
         '2026-01-05' => [8000, 20.0],
     ];
 
-    private EntityManagerInterface $entityManager;
-
-    protected function setUp(): void
-    {
-        $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
-    }
-
     public function testSimuleDepuisChaqueAnneeQuiAUneSeanceDeConfiguration(): void
     {
-        $this->importQuotes();
+        $this->importQuotes(self::CLOSES);
 
         // 2024 n'a aucune séance avant son 1er janvier
         $simulations = $this->runner()->run($this->parameters(), 2024);
@@ -83,7 +59,7 @@ final class SimulationRunnerTest extends KernelTestCase
 
     public function testUneErreurDuMoteurNEmpechePasLaComparaison(): void
     {
-        $this->importQuotes();
+        $this->importQuotes(self::CLOSES);
 
         // Avec un levier de 30, la limite du premier seuil (-6 %) est négative
         $simulations = $this->runner()->run($this->parameters(leverage: 30), 2026);
@@ -97,7 +73,7 @@ final class SimulationRunnerTest extends KernelTestCase
 
     public function testReprendLesReglagesDuPlanSaufLeCapitalEtLaTailleDesLignes(): void
     {
-        $this->importQuotes();
+        $this->importQuotes(self::CLOSES);
         $plan = (new TradingPlan())
             ->setSpread(3)
             ->setLinesPerCycle(4)
@@ -135,59 +111,8 @@ final class SimulationRunnerTest extends KernelTestCase
         self::assertSame([], $this->runner()->run($this->parameters()));
     }
 
-    /**
-     * Construit avec les services du moteur : tant que rien ne l'utilise, le conteneur retire le simulateur.
-     */
-    private function runner(): SimulationRunner
-    {
-        $container = self::getContainer();
-        $simulator = new StrategySimulator(
-            $container->get(GridCalculator::class),
-            $container->get(VehicleLimitCalculator::class),
-            $container->get(QuantityCalculator::class),
-            $container->get(SellTargetCalculator::class),
-            $container->get(SalesStrategySelector::class),
-            $container->get(BrokerageFeeCalculator::class),
-            $container->get(HoldingCalculator::class),
-            $container->get(PhaseResolver::class),
-            (float) $container->getParameter('app.order_tolerance_percent'),
-        );
-
-        return new SimulationRunner($container->get(InstrumentRepository::class), $container->get(QuoteRepository::class), $simulator);
-    }
-
     private function parameters(float $leverage = 2): SimulationParameters
     {
         return new SimulationParameters(10_000, $leverage, 2, 3, 10, 25, [25, 50, 75], PositionSizing::PERCENT, 5);
-    }
-
-    /**
-     * @return array{Instrument, Instrument} CAC et LVC
-     */
-    private function instruments(): array
-    {
-        $cac = (new Instrument())->setSymbol('^FCHI')->setName('CAC')->setType(InstrumentType::INDEX);
-        $lvc = (new Instrument())->setSymbol('LVC.PA')->setName('LVC')->setType(InstrumentType::ETF)->setLeverage('2.00')->setUnderlying($cac);
-        $this->entityManager->persist($cac);
-        $this->entityManager->persist($lvc);
-        $this->entityManager->flush();
-
-        return [$cac, $lvc];
-    }
-
-    private function importQuotes(): void
-    {
-        [$cac, $lvc] = $this->instruments();
-        $cacQuotes = [];
-        $lvcQuotes = [];
-        foreach (self::CLOSES as $date => [$cacClose, $lvcClose]) {
-            $tradingDate = new \DateTimeImmutable($date);
-            $cacQuotes[] = new QuoteData($tradingDate, $cacClose, $cacClose, $cacClose, $cacClose);
-            $lvcQuotes[] = new QuoteData($tradingDate, $lvcClose, $lvcClose, $lvcClose, $lvcClose);
-        }
-
-        $quoteRepository = self::getContainer()->get(QuoteRepository::class);
-        $quoteRepository->upsert($cac, $cacQuotes);
-        $quoteRepository->upsert($lvc, $lvcQuotes);
     }
 }
