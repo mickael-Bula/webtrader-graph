@@ -78,6 +78,38 @@ final class CachedSimulationsTest extends SimulationTestCase
         self::assertTrue($this->cachedSimulations->refresh($plan, force: true)[1]);
     }
 
+    public function testLaVersionNeChangeQuAvecUneSeanceOuUnReglage(): void
+    {
+        [$cac, $lvc] = $this->importQuotes(self::CLOSES);
+        $version = $this->cachedSimulations->version(new TradingPlan());
+
+        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', (string) $version);
+        self::assertSame($version, $this->cachedSimulations->version(new TradingPlan()));
+        // La simulation impose ses lignes de 5 %
+        self::assertSame($version, $this->cachedSimulations->version((new TradingPlan())->setPositionSize('750.00')));
+        self::assertNotSame($version, $this->cachedSimulations->version((new TradingPlan())->setSpread(3)));
+
+        $this->upsertQuotes($cac, $lvc, ['2026-01-05' => [8200, 21.0]]);
+        self::assertNotSame($version, $this->cachedSimulations->version(new TradingPlan()));
+    }
+
+    public function testLaVersionNeLancePasLeCalcul(): void
+    {
+        $this->importQuotes(self::CLOSES);
+        $plan = new TradingPlan();
+
+        $this->cachedSimulations->version($plan);
+
+        self::assertTrue($this->cachedSimulations->refresh($plan)[1]);
+    }
+
+    public function testSansCotationIlNYAPasDeVersion(): void
+    {
+        $this->instruments();
+
+        self::assertNull($this->cachedSimulations->version(new TradingPlan()));
+    }
+
     public function testSansCotationIlNYARienACalculer(): void
     {
         $this->instruments();

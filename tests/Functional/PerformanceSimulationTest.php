@@ -12,6 +12,7 @@ use App\Enum\AccountType;
 use App\Enum\InstrumentType;
 use App\MarketData\QuoteData;
 use App\Repository\QuoteRepository;
+use App\Simulation\CachedSimulations;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -70,6 +71,37 @@ final class PerformanceSimulationTest extends WebTestCase
         self::assertSame(['2025-12-31', '2026-01-02', '2026-01-05'], $json['simulations'][0]['dates']);
         self::assertEquals([10_000, 10_125, 9875], $json['simulations'][0]['series']['cac']);
         self::assertEquals([10_000, 10_000, 10_000], $json['simulations'][0]['series']['strategy']);
+    }
+
+    public function testLeNavigateurGardeLaVersionCourante(): void
+    {
+        $plan = new TradingPlan();
+        $this->createPlan($plan);
+        $version = self::getContainer()->get(CachedSimulations::class)->version($plan);
+        self::assertNotNull($version);
+        $this->client->loginUser($this->user);
+
+        $this->client->request('GET', '/performance/simulation?v='.$version);
+
+        self::assertResponseIsSuccessful();
+        $cacheControl = (string) $this->client->getResponse()->headers->get('Cache-Control');
+        self::assertStringContainsString('private', $cacheControl);
+        self::assertStringContainsString('max-age=604800', $cacheControl);
+        self::assertStringContainsString('immutable', $cacheControl);
+        self::assertStringNotContainsString('no-cache', $cacheControl);
+    }
+
+    public function testLeNavigateurNeGardePasUneAutreVersion(): void
+    {
+        $this->createPlan(new TradingPlan());
+        $this->client->loginUser($this->user);
+
+        foreach (['/performance/simulation', '/performance/simulation?v=ancienne'] as $url) {
+            $this->client->request('GET', $url);
+
+            self::assertResponseIsSuccessful();
+            self::assertStringContainsString('no-store', (string) $this->client->getResponse()->headers->get('Cache-Control'), $url);
+        }
     }
 
     public function testSansPlanLaSimulationEstImpossible(): void

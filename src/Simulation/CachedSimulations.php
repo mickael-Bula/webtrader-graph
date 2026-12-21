@@ -12,8 +12,8 @@ use Symfony\Contracts\Cache\ItemInterface;
  * Simulations d'un plan, calculées une fois par jour de cotation : une page n'attend le calcul (quelques secondes) que si
  * personne ne l'a lancé depuis le dernier import.
  *
- * La clé dépend des réglages, de la date de la dernière cotation et de la version du calcul. Une cotation corrigée sans
- * nouvelle séance ne change pas la clé : recalculer alors avec refresh().
+ * La clé (version()) dépend des réglages, de la date de la dernière cotation et de la version du calcul. Une cotation
+ * corrigée sans nouvelle séance ne la change pas : recalculer alors avec refresh(), avec $force.
  */
 final readonly class CachedSimulations
 {
@@ -55,6 +55,21 @@ final readonly class CachedSimulations
     }
 
     /**
+     * Version des simulations du plan : elle change avec les réglages, la dernière cotation et le calcul. Peu coûteuse,
+     * elle ne lance aucune simulation : la page s'en sert pour que le navigateur garde les simulations d'une même version.
+     *
+     * @return string|null Null tant qu'il n'y a aucune cotation
+     *
+     * @throws \DomainException si le LVC n'existe pas
+     */
+    public function version(TradingPlan $plan): ?string
+    {
+        $lastDate = $this->runner->lastMarketDate();
+
+        return null === $lastDate ? null : $this->versionOf($this->runner->parameters($plan), $lastDate);
+    }
+
+    /**
      * @return array{list<YearSimulation>, bool}
      */
     private function fetch(TradingPlan $plan, bool $force): array
@@ -67,7 +82,7 @@ final readonly class CachedSimulations
 
         $isComputed = false;
         $simulations = $this->cacheSimulations->get(
-            $this->key($parameters, $lastDate),
+            'simulations_'.$this->versionOf($parameters, $lastDate),
             function (ItemInterface $item) use ($parameters, &$isComputed): array {
                 $item->expiresAfter(self::LIFETIME);
                 $isComputed = true;
@@ -100,8 +115,8 @@ final readonly class CachedSimulations
         return $cached;
     }
 
-    private function key(SimulationParameters $parameters, \DateTimeImmutable $lastDate): string
+    private function versionOf(SimulationParameters $parameters, \DateTimeImmutable $lastDate): string
     {
-        return 'simulations_'.hash('xxh128', serialize([self::VERSION, $parameters, $lastDate->format('Y-m-d')]));
+        return hash('xxh128', serialize([self::VERSION, $parameters, $lastDate->format('Y-m-d')]));
     }
 }
