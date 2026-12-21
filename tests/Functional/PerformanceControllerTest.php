@@ -79,6 +79,23 @@ final class PerformanceControllerTest extends WebTestCase
     }
 
     /**
+     * Les simulations sont chargées après la page, par le contrôleur simulation : la page ne fait qu'en préparer la place.
+     */
+    public function testPrepareLaSimulationSansLaCalculer(): void
+    {
+        $crawler = $this->client->request('GET', '/performance');
+
+        self::assertResponseIsSuccessful();
+        $section = $crawler->filter('#strategy-simulation');
+        self::assertSame('simulation', $section->attr('data-controller'));
+        self::assertSame('/performance/simulation', $section->attr('data-simulation-url-value'));
+        self::assertSelectorTextSame('#simulation-status', 'Calcul des simulations…');
+        self::assertSelectorTextContains('#strategy-simulation noscript', 'La simulation a besoin de JavaScript.');
+        // Après la comparaison avec le CAC 40
+        self::assertCount(1, $crawler->filter('#period-performance + #strategy-simulation'));
+    }
+
+    /**
      * Le jeu de base n'a qu'un cours du CAC, celui de la dernière séance : rien ne permet de comparer au départ.
      */
     public function testSansCoursDeLIndiceAuDepartLaComparaisonEstIndisponible(): void
