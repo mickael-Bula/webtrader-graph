@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Entity;
 
 use App\Enum\CycleStatus;
+use App\Enum\PositionSizing;
 use App\Repository\TradingPlanRepository;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
@@ -53,11 +54,24 @@ class TradingPlan
     #[Assert\Range(min: 1, max: 10)]
     private int $linesPerCycle = 3;
 
-    /** Montant alloué à une ligne (€) */
-    #[ORM\Column(type: Types::DECIMAL, precision: 14, scale: 2)]
+    /** Manière de fixer la taille d'une ligne : montant fixe ou pourcentage du portefeuille */
+    #[ORM\Column(length: 10, enumType: PositionSizing::class, options: ['default' => 'fixed'])]
+    private PositionSizing $positionSizing = PositionSizing::FIXED;
+
+    /** Montant alloué à une ligne (€), obligatoire en mode fixe ; conservé en mode pourcentage pour pouvoir y revenir */
+    #[ORM\Column(type: Types::DECIMAL, precision: 14, scale: 2, nullable: true)]
     #[Assert\Positive]
-    #[Assert\NotNull]
+    #[Assert\When(
+        expression: 'this.getPositionSizing() === enum("App\\\\Enum\\\\PositionSizing::FIXED")',
+        constraints: [new Assert\NotNull(message: "Le montant d'une ligne est obligatoire en mode fixe.")],
+    )]
     private ?string $positionSize = null;
+
+    /** Taille d'une ligne en mode pourcentage (%), rapportée à la part du portefeuille allouée au plan */
+    #[ORM\Column(type: Types::DECIMAL, precision: 5, scale: 2, options: ['default' => '5.00'])]
+    #[Assert\Positive]
+    #[Assert\LessThanOrEqual(100)]
+    private string $positionSizePercent = '5.00';
 
     /** Objectif de revente avant levier (%) : 10 % donnent une cible à +20 % sur un véhicule de levier 2 */
     #[ORM\Column(type: Types::DECIMAL, precision: 5, scale: 2, options: ['default' => '10.00'])]
@@ -186,9 +200,33 @@ class TradingPlan
         return $this->positionSize;
     }
 
-    public function setPositionSize(string $positionSize): static
+    public function setPositionSize(?string $positionSize): static
     {
         $this->positionSize = $positionSize;
+
+        return $this;
+    }
+
+    public function getPositionSizing(): PositionSizing
+    {
+        return $this->positionSizing;
+    }
+
+    public function setPositionSizing(PositionSizing $positionSizing): static
+    {
+        $this->positionSizing = $positionSizing;
+
+        return $this;
+    }
+
+    public function getPositionSizePercent(): string
+    {
+        return $this->positionSizePercent;
+    }
+
+    public function setPositionSizePercent(string $positionSizePercent): static
+    {
+        $this->positionSizePercent = $positionSizePercent;
 
         return $this;
     }
