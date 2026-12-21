@@ -63,6 +63,35 @@ final readonly class LimitRefresher
         return $changedLines;
     }
 
+    /**
+     * Recalcule la quantité des ordres en attente après un changement de taille des lignes. Les limites ne changent pas :
+     * seule la quantité est à modifier chez le courtier. Appeler flush() avant et après, comme pour refresh().
+     *
+     * @param MarketDay $marketDay Dernière séance : le portefeuille est valorisé à sa clôture
+     *
+     * @return list<Line> Lignes dont l'ordre est à modifier
+     *
+     * @throws \DomainException si un montant fixe ne permet pas d'acheter une part
+     */
+    public function requantify(TradingPlan $plan, MarketDay $marketDay): array
+    {
+        $changedLines = [];
+        $amount = null;
+        foreach ($this->lineRepository->findPendingOrders($plan) as $line) {
+            $limit = $line->getVehicleBuyLimit() ?? throw new \LogicException('Un ordre en attente doit avoir une limite.');
+            $amount ??= $this->positionSizer->amount($plan, $marketDay);
+            $quantity = $this->purchaseOrderCalculator->quantity($plan, $amount, (float) $limit);
+            if ($quantity === $line->getInitialQuantity()) {
+                continue;
+            }
+
+            $this->change($line, new PurchaseOrder($limit, $quantity), $plan, $marketDay);
+            $changedLines[] = $line;
+        }
+
+        return $changedLines;
+    }
+
     private function hasDrifted(Line $line, PurchaseOrder $order): bool
     {
         $currentLimit = (float) $line->getVehicleBuyLimit();

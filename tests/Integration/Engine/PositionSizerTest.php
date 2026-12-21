@@ -14,7 +14,6 @@ use App\Enum\CycleStatus;
 use App\Enum\ExecutionSide;
 use App\Enum\LineStatus;
 use App\Enum\PositionSizing;
-use App\Service\PlanValuator;
 
 /**
  * Portefeuille de 7 500 €, lignes fixes de 750 € ; séance du 04/12/2026, LVC clôturé à 22 € sauf mention contraire.
@@ -26,8 +25,7 @@ final class PositionSizerTest extends EngineTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        // Construit à la main : tant qu'aucun service ne l'utilise, le conteneur ne le garde pas
-        $this->positionSizer = new PositionSizer(self::getContainer()->get(PlanValuator::class));
+        $this->positionSizer = self::getContainer()->get(PositionSizer::class);
     }
 
     public function testRendLeMontantFixe(): void
@@ -86,6 +84,17 @@ final class PositionSizerTest extends EngineTestCase
         $this->entityManager->flush();
 
         self::assertSame(291.67, $this->positionSizer->amount($this->plan, $this->marketDay()));
+    }
+
+    /**
+     * Le plan, en montant fixe de 750 €, n'est pas modifié : 10 % de 7 500 €, ou 600 € fixes.
+     */
+    public function testCalculeUneAutreTailleSansModifierLePlan(): void
+    {
+        self::assertSame(750.0, $this->positionSizer->amountFor($this->plan, $this->marketDay(), PositionSizing::PERCENT, 10));
+        self::assertSame(600.0, $this->positionSizer->amountFor($this->plan, $this->marketDay(), PositionSizing::FIXED, 600));
+        self::assertSame(PositionSizing::FIXED, $this->plan->getPositionSizing());
+        self::assertSame('750.00', $this->plan->getPositionSize());
     }
 
     private function hold(int $quantity): void

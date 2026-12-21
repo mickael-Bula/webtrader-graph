@@ -39,14 +39,29 @@ final readonly class PurchaseOrderCalculator
             (float) $marketDay->vehicle->close,
             (float) $vehicle->getLeverage(),
         );
+
+        return new PurchaseOrder(number_format($limit, 4, '.', ''), $this->quantity($plan, $amount, $limit));
+    }
+
+    /**
+     * Quantité d'un ordre, à une part au moins en mode pourcentage (voir calculate()).
+     *
+     * @param float $amount Montant de la ligne (€)
+     * @param float $limit  Limite sur le véhicule (€)
+     *
+     * @throws \DomainException si un montant fixe ne permet pas d'acheter une part
+     */
+    public function quantity(TradingPlan $plan, float $amount, float $limit): int
+    {
         $quantity = $this->quantityCalculator->calculate($amount, $limit);
-        if (0 === $quantity) {
-            if (PositionSizing::FIXED === $plan->getPositionSizing()) {
-                throw new \DomainException(sprintf("Une ligne de %.2f € ne permet pas d'acheter une part de %s à %.2f €.", $amount, $vehicle->getSymbol(), $limit));
-            }
-            $quantity = 1;
+        if (0 !== $quantity) {
+            return $quantity;
         }
 
-        return new PurchaseOrder(number_format($limit, 4, '.', ''), $quantity);
+        if (PositionSizing::FIXED === $plan->getPositionSizing()) {
+            throw new \DomainException(sprintf("Une ligne de %.2f € ne permet pas d'acheter une part de %s à %.2f €.", $amount, $plan->getVehicle()?->getSymbol(), $limit));
+        }
+
+        return 1;
     }
 }

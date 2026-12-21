@@ -29,16 +29,33 @@ final readonly class PositionSizer
      */
     public function amount(TradingPlan $plan, MarketDay $marketDay): float
     {
-        if (PositionSizing::FIXED === $plan->getPositionSizing()) {
-            $positionSize = $plan->getPositionSize() ?? throw new \LogicException('Le plan doit avoir un montant de ligne en mode fixe.');
+        $sizing = $plan->getPositionSizing();
+        if (PositionSizing::PERCENT === $sizing) {
+            return $this->amountFor($plan, $marketDay, $sizing, (float) $plan->getPositionSizePercent());
+        }
 
-            return (float) $positionSize;
+        $positionSize = $plan->getPositionSize() ?? throw new \LogicException('Le plan doit avoir un montant de ligne en mode fixe.');
+
+        return $this->amountFor($plan, $marketDay, $sizing, (float) $positionSize);
+    }
+
+    /**
+     * Montant qu'aurait une ligne avec une autre taille, sans modifier le plan : sert à contrôler une nouvelle taille.
+     *
+     * @param float $size Montant (€) en mode fixe, pourcentage en mode pourcentage
+     *
+     * @throws \DomainException si la valorisation du plan est impossible
+     */
+    public function amountFor(TradingPlan $plan, MarketDay $marketDay, PositionSizing $sizing, float $size): float
+    {
+        if (PositionSizing::FIXED === $sizing) {
+            return $size;
         }
 
         $base = $this->planValuator
             ->valuate($plan, (float) $marketDay->vehicle->close, $marketDay->date)
             ->base;
 
-        return round($base * (float) $plan->getPositionSizePercent() / 100, 2);
+        return round($base * $size / 100, 2);
     }
 }
