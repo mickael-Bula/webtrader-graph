@@ -68,6 +68,10 @@ final class SettingsControllerTest extends WebTestCase
         self::assertSelectorExists('input[name="settings[positionSizing]"][value="percent"][checked]');
         self::assertInputValueSame('settings[positionSizePercent]', '5.00');
         self::assertSelectorTextContains('#settings_positionSizePercent_help', 'Déconseillé au-delà de 10 %');
+        // Rangées que le contrôleur Stimulus affiche selon le mode, et avertissement masqué tant qu'il n'a rien calculé
+        self::assertSelectorExists('form[data-controller="position-sizing"] [data-position-sizing-target="percentRow"] #settings_positionSizePercent');
+        self::assertSelectorExists('[data-position-sizing-target="amountRow"] #settings_positionSize');
+        self::assertSelectorExists('[data-position-sizing-target="warning"][hidden]');
     }
 
     public function testCreeLePortefeuilleEnPourcentage(): void

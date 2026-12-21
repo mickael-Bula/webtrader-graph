@@ -26,8 +26,22 @@
             et LVC à <span class="text-white">{{ market_day.vehicle.close|number_format(2, ',', ' ') }} €</span>.
         </p>
 
-        {{ form_start(form, {attr: {class: 'space-y-5 bg-tv-panel border border-tv-border rounded-xl p-6', novalidate: 'novalidate'}}) }}
+        {{ form_start(form, {attr: {class: 'space-y-5 bg-tv-panel border border-tv-border rounded-xl p-6', novalidate: 'novalidate', 'data-controller': 'position-sizing'}}) }}
             {{ form_errors(form) }}
+            {{ form_row(form.accountType) }}
+            {{ form_row(form.capital, {attr: {'data-position-sizing-target': 'capital', 'data-action': 'input->position-sizing#update'}}) }}
+            {# Le contrôleur Stimulus n'affiche que le champ du mode choisi et avertit au-delà de 10 % (position-sizing_controller.js) #}
+            {{ form_row(form.positionSizing, {attr: {'data-position-sizing-target': 'sizing', 'data-action': 'change->position-sizing#update'}}) }}
+            {{ form_row(form.positionSizePercent, {
+                row_attr: {'data-position-sizing-target': 'percentRow'},
+                attr: {'data-position-sizing-target': 'percent', 'data-action': 'input->position-sizing#update'},
+            }) }}
+            {{ form_row(form.positionSize, {
+                row_attr: {'data-position-sizing-target': 'amountRow'},
+                attr: {'data-position-sizing-target': 'amount', 'data-action': 'input->position-sizing#update'},
+            }) }}
+            <p data-position-sizing-target="warning" aria-live="polite" hidden
+               class="rounded-lg border border-tv-amber/30 bg-tv-amber/10 px-4 py-3 text-tv-amber"></p>
             {{ form_rest(form) }}
 
             <button type="submit" class="w-full bg-tv-blue hover:bg-tv-blue/80 rounded-lg px-3 py-2 font-semibold text-white transition-colors">
