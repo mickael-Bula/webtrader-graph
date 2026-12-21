@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Engine;
 
 use App\Engine\CycleOpener;
 use App\Engine\LimitRefresher;
+use App\Engine\PositionSizer;
 use App\Engine\PurchaseOrderCalculator;
 use App\Entity\Cycle;
 use App\Entity\Line;
@@ -15,6 +16,7 @@ use App\Enum\CycleStatus;
 use App\Enum\LineStatus;
 use App\Enum\LogAction;
 use App\Enum\LogContext;
+use App\Enum\PositionSizing;
 use App\MarketData\MarketDay;
 use App\Repository\LineRepository;
 use App\Service\TradeLogger;
@@ -36,6 +38,7 @@ final class LimitRefresherTest extends EngineTestCase
         $this->limitRefresher = new LimitRefresher(
             $container->get(LineRepository::class),
             $container->get(PurchaseOrderCalculator::class),
+            $container->get(PositionSizer::class),
             $container->get(TradeLogger::class),
             tolerancePercent: 1,
         );
@@ -84,6 +87,30 @@ final class LimitRefresherTest extends EngineTestCase
         self::assertSame(['17.6000', '16.8000', '16.0000'], $this->each($cycle->getLines(), static fn (Line $line) => $line->getVehicleBuyLimit()));
         self::assertSame([43, 45, 47], $this->each($cycle->getLines(), static fn (Line $line) => $line->getInitialQuantity()));
         self::assertSame([0, 0, 0], $this->each($cycle->getLines(), static fn (Line $line) => $line->getQuantity()));
+    }
+
+    /**
+     * Passé à 5 % de 7 500 €, soit 375 € : 21 parts à 17,60 €, 22 à 16,80 € et 23 à 16 €.
+     */
+    public function testEnPourcentageRecalculeLaQuantiteAvecLaLimite(): void
+    {
+        $this->plan->setPositionSizing(PositionSizing::PERCENT);
+
+        $lines = $this->refresh($this->marketDay(vehicleClose: 20));
+
+        self::assertSame(['17.6000', '16.8000', '16.0000'], $this->each($lines, static fn (Line $line) => $line->getVehicleBuyLimit()));
+        self::assertSame([21, 22, 23], $this->each($lines, static fn (Line $line) => $line->getInitialQuantity()));
+    }
+
+    /**
+     * Sans dérive de la limite, un ordre calculé sur 750 € garde sa quantité, même si la ligne ne vaut plus que 375 €.
+     */
+    public function testEnPourcentageUneVariationDuPortefeuilleSeuleNeModifiePasLesOrdres(): void
+    {
+        $this->plan->setPositionSizing(PositionSizing::PERCENT);
+
+        self::assertSame([], $this->refresh($this->marketDay(vehicleClose: 22.18)));
+        self::assertSame([39, 41, 43], $this->each($this->cycle->getLines(), static fn (Line $line) => $line->getInitialQuantity()));
     }
 
     public function testModifieLesOrdresDUnCycleRemonteMemeSansDerive(): void

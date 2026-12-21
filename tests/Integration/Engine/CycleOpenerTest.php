@@ -14,6 +14,7 @@ use App\Enum\ExecutionSide;
 use App\Enum\LineStatus;
 use App\Enum\LogAction;
 use App\Enum\LogContext;
+use App\Enum\PositionSizing;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use PHPUnit\Framework\Attributes\TestWith;
 
@@ -124,6 +125,30 @@ final class CycleOpenerTest extends EngineTestCase
         $this->expectExceptionMessage('LVC.PA');
 
         $this->open();
+    }
+
+    /**
+     * 5 % de 7 500 €, soit 375 € : 19 parts à 19,36 €, 20 à 18,48 € et 21 à 17,60 €. Le montant fixe est ignoré.
+     */
+    public function testEnPourcentageLaLigneSuitLePortefeuille(): void
+    {
+        $this->plan->setPositionSizing(PositionSizing::PERCENT);
+
+        $lines = $this->open()->getLines()->toArray();
+
+        self::assertSame([19, 20, 21], $this->each($lines, static fn (Line $line) => $line->getInitialQuantity()));
+    }
+
+    /**
+     * 0,01 % de 7 500 €, soit 0,75 € : trop peu pour une part, mais la séance n'est pas bloquée.
+     */
+    public function testEnPourcentageUneLigneTropPetiteAchetePourtantUnePart(): void
+    {
+        $this->plan->setPositionSizing(PositionSizing::PERCENT)->setPositionSizePercent('0.01');
+
+        $lines = $this->open()->getLines()->toArray();
+
+        self::assertSame([1, 1, 1], $this->each($lines, static fn (Line $line) => $line->getInitialQuantity()));
     }
 
     public function testLaBaseRefuseDeuxCyclesActifs(): void

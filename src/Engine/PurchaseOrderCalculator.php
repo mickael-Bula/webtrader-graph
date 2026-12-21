@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Engine;
 
 use App\Entity\TradingPlan;
+use App\Enum\PositionSizing;
 use App\MarketData\MarketDay;
 use App\Strategy\QuantityCalculator;
 use App\Strategy\VehicleLimitCalculator;
@@ -21,9 +22,14 @@ final readonly class PurchaseOrderCalculator
     }
 
     /**
-     * @throws \DomainException si le montant d'une ligne ne permet pas d'acheter une part
+     * En mode pourcentage, une ligne trop petite pour acheter une part en achète une quand même : la taille suit le
+     * portefeuille, et un repli ne doit pas bloquer la séance. En mode fixe, le montant choisi doit suffire.
+     *
+     * @param float $amount Montant de la ligne (€), donné par PositionSizer
+     *
+     * @throws \DomainException si un montant fixe ne permet pas d'acheter une part
      */
-    public function calculate(TradingPlan $plan, float $threshold, MarketDay $marketDay): PurchaseOrder
+    public function calculate(TradingPlan $plan, float $threshold, MarketDay $marketDay, float $amount): PurchaseOrder
     {
         $vehicle = $plan->getVehicle() ?? throw new \LogicException('Le plan doit avoir un véhicule.');
 
@@ -33,9 +39,12 @@ final readonly class PurchaseOrderCalculator
             (float) $marketDay->vehicle->close,
             (float) $vehicle->getLeverage(),
         );
-        $quantity = $this->quantityCalculator->calculate((float) $plan->getPositionSize(), $limit);
+        $quantity = $this->quantityCalculator->calculate($amount, $limit);
         if (0 === $quantity) {
-            throw new \DomainException(sprintf("Une ligne de %s € ne permet pas d'acheter une part de %s à %.2f €.", $plan->getPositionSize(), $vehicle->getSymbol(), $limit));
+            if (PositionSizing::FIXED === $plan->getPositionSizing()) {
+                throw new \DomainException(sprintf("Une ligne de %.2f € ne permet pas d'acheter une part de %s à %.2f €.", $amount, $vehicle->getSymbol(), $limit));
+            }
+            $quantity = 1;
         }
 
         return new PurchaseOrder(number_format($limit, 4, '.', ''), $quantity);
