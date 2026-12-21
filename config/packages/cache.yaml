@@ -15,5 +15,15 @@ framework:
         #app: cache.adapter.apcu
 
         # Namespaced pools use the above "app" backend by default
-        #pools:
-            #my.dedicated.cache: null
+        pools:
+            # Simulations de la stratégie (CachedSimulations), recalculées après chaque nouvelle séance
+            cache.simulations:
+                adapter: cache.adapter.filesystem
+
+when@test:
+    framework:
+        cache:
+            pools:
+                # En mémoire : un test ne lit jamais le résultat d'un autre
+                cache.simulations:
+                    adapter: cache.adapter.array
