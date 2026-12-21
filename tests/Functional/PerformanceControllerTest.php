@@ -19,6 +19,7 @@ use App\Service\ManualPosition;
 use App\Service\ManualSale;
 use App\Service\ManualTrade;
 use App\Service\Performance\PerformanceData;
+use App\Simulation\CachedSimulations;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -76,6 +77,26 @@ final class PerformanceControllerTest extends WebTestCase
             $this->rows($crawler, '#held-lots .held-lot', except: 2),
         );
         self::assertSelectorTextSame('#held-total', 'Total 50 1 150,00 € +168,10 €');
+    }
+
+    /**
+     * Les simulations sont chargées après la page, par le contrôleur simulation : la page ne fait qu'en préparer la place,
+     * avec l'adresse de leur version courante, que le navigateur peut garder.
+     */
+    public function testPrepareLaSimulationSansLaCalculer(): void
+    {
+        $crawler = $this->client->request('GET', '/performance');
+
+        self::assertResponseIsSuccessful();
+        $section = $crawler->filter('#strategy-simulation');
+        self::assertSame('simulation', $section->attr('data-controller'));
+        $version = self::getContainer()->get(CachedSimulations::class)->version($this->plan);
+        self::assertNotNull($version);
+        self::assertSame('/performance/simulation?v='.$version, $section->attr('data-simulation-url-value'));
+        self::assertSelectorTextSame('#simulation-status', 'Chargement des simulations…');
+        self::assertSelectorTextContains('#strategy-simulation noscript', 'La simulation a besoin de JavaScript.');
+        // Après la comparaison avec le CAC 40
+        self::assertCount(1, $crawler->filter('#period-performance + #strategy-simulation'));
     }
 
     /**

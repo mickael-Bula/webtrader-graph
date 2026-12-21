@@ -1,0 +1,52 @@
+{# Simulations de la stratégie depuis chaque 1er janvier : chargées après la page par le contrôleur simulation, leur premier
+   calcul après un import pouvant prendre quelques secondes. L'adresse porte leur version : le navigateur garde la réponse #}
+<section id="strategy-simulation" aria-labelledby="strategy-simulation-title" class="bg-tv-panel border border-tv-border rounded-xl p-4"
+         data-controller="simulation" data-simulation-url-value="{{ simulationUrl }}">
+    <h2 id="strategy-simulation-title" class="text-base font-semibold text-white">Simulation de la stratégie depuis le 1er janvier</h2>
+    <p class="mt-1 text-xs text-tv-muted">
+        Un portefeuille de 10 000 € investi selon la stratégie depuis le 1er janvier de chaque année, comparé au CAC 40 et au LVC
+        achetés et conservés.
+    </p>
+    <p id="simulation-parameters" data-simulation-target="parameters" class="mt-1 text-xs text-tv-muted"></p>
+
+    <noscript>
+        <p class="mt-3 text-xs text-tv-muted">La simulation a besoin de JavaScript.</p>
+    </noscript>
+    <p id="simulation-status" data-simulation-target="status" role="status" class="mt-3 text-xs text-tv-muted">Chargement des simulations…</p>
+
+    <div data-simulation-target="content" hidden>
+        <div id="simulation-years" data-simulation-target="years" role="group" aria-label="Année de départ" class="mt-3 flex flex-wrap items-center gap-1"></div>
+        <div id="simulation-legend" data-simulation-target="legend" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums"></div>
+        <p data-simulation-target="yearError" role="alert" class="mt-2 text-xs text-tv-red" hidden></p>
+        <div data-simulation-target="chart" class="mt-2 h-[360px] w-full"></div>
+
+        <div class="mt-4 overflow-x-auto">
+            <table id="simulation-summary" class="w-full text-left border-collapse text-xs tabular-nums whitespace-nowrap">
+                <caption class="sr-only">Synthèse des simulations, par année de départ : cliquer sur une ligne affiche sa courbe</caption>
+                <thead>
+                    <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border">
+                        <th class="py-2 pr-2 font-medium">Départ</th>
+                        <th class="py-2 px-2 font-medium text-right">Stratégie</th>
+                        <th class="py-2 px-2 font-medium text-right">Par an</th>
+                        <th class="py-2 px-2 font-medium text-right">CAC 40</th>
+                        <th class="py-2 px-2 font-medium text-right">LVC conservé</th>
+                        <th class="py-2 px-2 font-medium text-right" title="Performance de la stratégie moins celle du CAC 40">Écart CAC</th>
+                        <th class="py-2 px-2 font-medium text-right" title="Plus forte baisse depuis un plus haut">Repli max</th>
+                        <th class="py-2 px-2 font-medium text-right">Repli CAC</th>
+                        <th class="py-2 px-2 font-medium text-right">Achats / ventes</th>
+                        <th class="py-2 px-2 font-medium text-right">Frais</th>
+                        <th class="py-2 pl-2 font-medium text-right" title="Séances où un achat a été refusé faute de trésorerie">Refus</th>
+                    </tr>
+                </thead>
+                <tbody data-simulation-target="rows" class="divide-y divide-tv-border/60"></tbody>
+            </table>
+        </div>
+
+        <p class="mt-3 text-[11px] leading-relaxed text-tv-muted">
+            Le CAC 40 est un indice de cours, sans dividendes, alors que le LVC suit un indice dividendes réinvestis : la
+            comparaison avec le CAC avantage un peu la stratégie. Le LVC conservé est compté sans frais. Ni impôts ni apports ;
+            les ordres sont exécutés à leur limite, ou à l'ouverture si le cours ouvre au-delà. La performance annualisée n'est
+            donnée qu'au-delà d'un an.
+        </p>
+    </div>
+</section>

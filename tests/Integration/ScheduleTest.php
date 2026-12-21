@@ -18,19 +18,23 @@ final class ScheduleTest extends KernelTestCase
     /**
      * Du vendredi 4 au lundi 7 décembre 2026, à l'heure de Paris.
      */
-    public function testImporteLesCoursPuisAppliqueLaStrategieLesSoirsDeBourse(): void
+    public function testImporteLesCoursAppliqueLaStrategiePuisCalculeLesSimulationsLesSoirsDeBourse(): void
     {
         $runs = $this->runsBetween('2026-12-04 00:00', '2026-12-08 00:00');
 
         self::assertSame([
             '04/12 18:40' => 'app:quotes:import',
             '04/12 18:45' => 'app:strategy:run',
+            '04/12 18:50' => 'app:simulation:refresh',
             '04/12 21:40' => 'app:quotes:import',
             '04/12 21:45' => 'app:strategy:run',
+            '04/12 21:50' => 'app:simulation:refresh',
             '07/12 18:40' => 'app:quotes:import',
             '07/12 18:45' => 'app:strategy:run',
+            '07/12 18:50' => 'app:simulation:refresh',
             '07/12 21:40' => 'app:quotes:import',
             '07/12 21:45' => 'app:strategy:run',
+            '07/12 21:50' => 'app:simulation:refresh',
         ], $runs);
     }
 
@@ -42,7 +46,7 @@ final class ScheduleTest extends KernelTestCase
         $cache = new ArrayAdapter(storeSerialized: false);
 
         self::assertSame([], $this->startAt('2026-12-07 12:00', $cache));
-        self::assertSame(['10/12 18:40 app:quotes:import', '10/12 18:45 app:strategy:run'], $this->startAt('2026-12-10 20:00', $cache));
+        self::assertSame(['10/12 18:40 app:quotes:import', '10/12 18:45 app:strategy:run', '10/12 18:50 app:simulation:refresh'], $this->startAt('2026-12-10 20:00', $cache));
         self::assertSame([], $this->startAt('2026-12-10 20:01', $cache));
     }
 

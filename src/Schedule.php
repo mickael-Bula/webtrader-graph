@@ -12,7 +12,7 @@ use Symfony\Component\Scheduler\ScheduleProviderInterface;
 use Symfony\Contracts\Cache\CacheInterface;
 
 /**
- * Importe les cours et applique la stratégie chaque soir de bourse.
+ * Importe les cours, applique la stratégie et calcule les simulations chaque soir de bourse.
  *
  * La séance du jour n'est importée qu'à partir de 18 h 30. Le second passage rattrape un échec de Yahoo lors du premier ; s'il
  * n'y a rien de nouveau, il ne fait rien.
@@ -37,6 +37,8 @@ final readonly class Schedule implements ScheduleProviderInterface
             ->add(
                 RecurringMessage::cron('40 18,21 * * 1-5', new RunCommandMessage('app:quotes:import'), self::TIMEZONE),
                 RecurringMessage::cron('45 18,21 * * 1-5', new RunCommandMessage('app:strategy:run'), self::TIMEZONE),
+                // Sans nouvelle séance, les simulations sont déjà en cache : la commande ne fait rien
+                RecurringMessage::cron('50 18,21 * * 1-5', new RunCommandMessage('app:simulation:refresh'), self::TIMEZONE),
             );
     }
 }

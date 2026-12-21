@@ -161,6 +161,12 @@ Si cette dernière n'existe pas, on pourra fixer le plus haut local original au 
 
 Une autre solution pourra consister à la saisir directement dans un formulaire de l'interface, de manière à la fois plus arbitraire et plus fine.
 
+## Simulation sur le passé
+
+La page Performance applique la stratégie depuis le 1er janvier de chaque année, de 2018 à aujourd'hui, avec 10 000 €, le LVC
+et des lignes de 5 % du portefeuille, et la compare au CAC 40 et au LVC conservés. Fonctionnement, test de parité et cache :
+`docs/MOTEUR.md`, section « Simulation de la stratégie ».
+
 ## Evolutions possibles
 
 On pourra affiner le niveau d'achat initial à l'aide du RSI. On pourra, par exemple, conditionner le LAST_HIGH à un RSI > 65.
