@@ -26,6 +26,7 @@ use App\Strategy\Sale\SalesStrategySelector;
 use App\Strategy\SellTargetCalculator;
 use App\Strategy\VehicleLimitCalculator;
 use App\Tests\Integration\Engine\EngineTestCase;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Le simulateur doit donner les mêmes achats, les mêmes ventes et la même valeur du portefeuille que le moteur.
@@ -36,7 +37,10 @@ use App\Tests\Integration\Engine\EngineTestCase;
  * main, couvre la dérive des limites, trop rare dans le premier pour changer un achat.
  *
  * Toutes les séances partent d'un CAC à 6 000 et d'un LVC à 20 €. Le LVC suit deux fois la variation quotidienne du CAC.
+ *
+ * Environ une minute : à écarter pendant le développement avec `vendor/bin/phpunit --exclude-group lent`.
  */
+#[Group('lent')]
 final class StrategySimulatorParityTest extends EngineTestCase
 {
     /**
