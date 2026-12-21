@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Service;
 
+use App\Entity\CashMovement;
 use App\Entity\Cycle;
 use App\Entity\Instrument;
 use App\Entity\Line;
 use App\Entity\LogEntry;
+use App\Entity\TradingPlan;
 use App\Entity\User;
 use App\Enum\AccountType;
+use App\Enum\CashMovementType;
 use App\Enum\CycleStatus;
 use App\Enum\InstrumentType;
 use App\Enum\LogAction;
@@ -292,6 +295,107 @@ final class PortfolioSetupTest extends KernelTestCase
         $this->portfolioSetup->update($plan, $this->settings(capital: 9000));
     }
 
+    /**
+     * Le cycle a commencé : passé à 5 % de 7 500 €, soit 375 € par ligne. Les ordres gardent leurs limites, et les
+     * autres réglages saisis sont ignorés.
+     */
+    public function testModifieLaTailleDesLignesApresUnAchat(): void
+    {
+        $this->startedPlan();
+        $cycle = $this->savedCycle();
+        $cycleId = $cycle->getId();
+        $limits = $this->each($cycle, static fn (Line $line) => $line->getVehicleBuyLimit());
+        $plan = $cycle->getTradingPlan();
+        self::assertNotNull($plan);
+
+        $this->portfolioSetup->resize($plan, $this->settings(capital: 9000, positionSize: null, spread: 1, sizing: PositionSizing::PERCENT));
+
+        $cycle = $this->savedCycle();
+        self::assertSame($cycleId, $cycle->getId());
+        $plan = $cycle->getTradingPlan();
+        self::assertSame(PositionSizing::PERCENT, $plan?->getPositionSizing());
+        self::assertSame('5.00', $plan->getPositionSizePercent());
+        self::assertSame('750.00', $plan->getPositionSize());
+        self::assertSame(2, $plan->getSpread());
+        self::assertSame('7500.00', $plan->getPortfolio()?->getInitialCapital());
+        self::assertSame($limits, $this->each($cycle, static fn (Line $line) => $line->getVehicleBuyLimit()));
+        self::assertSame(
+            $this->each($cycle, static fn (Line $line) => (int) round(375 / (float) $line->getVehicleBuyLimit())),
+            $this->each($cycle, static fn (Line $line) => $line->getInitialQuantity()),
+        );
+
+        $entry = $this->entityManager->getRepository(LogEntry::class)->findOneBy(['action' => LogAction::SETUP], ['id' => 'DESC']);
+        self::assertSame('Taille des lignes modifiée : 750,00 € → 5,00 % du portefeuille', $entry?->getMessage());
+        self::assertSame(3, $this->entityManager->getRepository(LogEntry::class)->count(['action' => LogAction::TRAILING_ADJUSTMENT]));
+    }
+
+    public function testRevientAUnMontantFixe(): void
+    {
+        $plan = $this->startedPlan();
+        $this->portfolioSetup->resize($plan, $this->settings(positionSize: null, sizing: PositionSizing::PERCENT));
+        $plan = $this->savedCycle()->getTradingPlan();
+        self::assertNotNull($plan);
+
+        $this->portfolioSetup->resize($plan, $this->settings(positionSize: 900, percent: null));
+
+        $plan = $this->savedCycle()->getTradingPlan();
+        self::assertSame(PositionSizing::FIXED, $plan?->getPositionSizing());
+        self::assertSame('900.00', $plan->getPositionSize());
+        self::assertSame('5.00', $plan->getPositionSizePercent());
+    }
+
+    public function testUneTailleInchangeeNeJournaliseRien(): void
+    {
+        $plan = $this->startedPlan();
+        $count = \count($this->loggedActions());
+        $plan = $this->savedCycle()->getTradingPlan();
+        self::assertNotNull($plan);
+
+        $this->portfolioSetup->resize($plan, $this->settings(positionSize: 750));
+
+        self::assertCount($count, $this->loggedActions());
+    }
+
+    public function testRefuseUneNouvelleTailleTropPetite(): void
+    {
+        $plan = $this->startedPlan();
+
+        try {
+            $this->portfolioSetup->resize($plan, $this->settings(positionSize: 40));
+            self::fail('La taille aurait dû être refusée.');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringContainsString('45,80 €', $e->getMessage());
+        }
+
+        self::assertSame('750.00', $this->savedCycle()->getTradingPlan()?->getPositionSize());
+    }
+
+    /**
+     * 0,5 % de 7 500 € donnent 37,50 €, sous le prix d'une part (45,80 €) ; après un apport de 2 500 €, 50 €.
+     */
+    public function testUneNouvelleTailleSeRapporteALaValeurDuPortefeuille(): void
+    {
+        $plan = $this->startedPlan();
+        $settings = $this->settings(positionSize: null, sizing: PositionSizing::PERCENT, percent: 0.5);
+        self::assertSame(['positionSizePercent'], array_keys($this->portfolioSetup->checkSize($plan, $settings)));
+
+        $portfolio = $plan->getPortfolio();
+        self::assertNotNull($portfolio);
+        $this->entityManager->persist((new CashMovement())->setPortfolio($portfolio)->setType(CashMovementType::DEPOSIT)->setAmount('2500.00')->setValueDate(new \DateTimeImmutable('2026-12-03')));
+        $this->entityManager->flush();
+
+        self::assertSame([], $this->portfolioSetup->checkSize($plan, $settings));
+    }
+
+    public function testRefuseUneTailleIncomplete(): void
+    {
+        $plan = $this->startedPlan();
+
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->portfolioSetup->resize($plan, $this->settings(positionSize: null));
+    }
+
     public function testRefuseUnVehiculeSansCotation(): void
     {
         $lqq = (new Instrument())->setSymbol('LQQ.PA')->setName('LQQ')->setType(InstrumentType::ETF)->setUnderlying($this->lvc->getUnderlying());
@@ -348,6 +452,37 @@ final class PortfolioSetupTest extends KernelTestCase
             $properties[] = $violation->getPropertyPath();
         }
         self::assertSame($expected, array_values(array_unique($properties)));
+    }
+
+    /**
+     * Plan en montant fixe de 750 €, dont le premier cycle a commencé ; relu en base.
+     */
+    private function startedPlan(): TradingPlan
+    {
+        $this->portfolioSetup->create($this->user, $this->lvc, $this->settings());
+        $cycle = $this->savedCycle();
+        $cycle->setStatus(CycleStatus::RUNNING);
+        $this->entityManager->flush();
+        $plan = $cycle->getTradingPlan();
+        self::assertNotNull($plan);
+        self::assertTrue($plan->hasStarted());
+
+        return $plan;
+    }
+
+    /**
+     * Lignes du cycle, de la première à la dernière.
+     *
+     * @param callable(Line): mixed $getter
+     *
+     * @return list<mixed>
+     */
+    private function each(Cycle $cycle, callable $getter): array
+    {
+        $lines = $cycle->getLines()->toArray();
+        usort($lines, static fn (Line $a, Line $b): int => $a->getRank() <=> $b->getRank());
+
+        return array_map($getter, $lines);
     }
 
     /**

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Engine\CycleOpener;
+use App\Engine\LimitRefresher;
+use App\Engine\PositionSizer;
 use App\Entity\Instrument;
 use App\Entity\Portfolio;
 use App\Entity\TradingPlan;
@@ -29,6 +31,8 @@ final readonly class PortfolioSetup
         private QuoteRepository $quoteRepository,
         private GridCalculator $gridCalculator,
         private CycleOpener $cycleOpener,
+        private PositionSizer $positionSizer,
+        private LimitRefresher $limitRefresher,
         private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
     ) {
@@ -96,6 +100,65 @@ final readonly class PortfolioSetup
         $this->entityManager->wrapInTransaction(function () use ($plan, $settings, $marketDay): void {
             $this->removeCycles($plan, $marketDay);
             $this->start($plan, $settings, $marketDay);
+        });
+    }
+
+    /**
+     * Compare une nouvelle taille de ligne au dernier cours, le portefeuille étant valorisé à sa clôture. Suppose que les
+     * contraintes de PortfolioSettings sont respectées ; les autres réglages sont ignorés.
+     *
+     * @return array<string, string> Message d'erreur indexé par le nom de la propriété refusée
+     *
+     * @throws \DomainException          si le véhicule n'a pas encore de cotation
+     * @throws \InvalidArgumentException si la taille est absente
+     */
+    public function checkSize(TradingPlan $plan, PortfolioSettings $settings): array
+    {
+        [$sizing, $size] = $this->requestedSize($settings);
+        $marketDay = $this->lastMarketDay($this->vehicle($plan));
+
+        return $this->sizeErrors($settings, $this->positionSizer->amountFor($plan, $marketDay, $sizing, $size), $marketDay);
+    }
+
+    /**
+     * Change la taille des lignes, même après un achat. Les autres réglages ne changent pas. Les ordres en attente
+     * gardent leur limite, et leur quantité est recalculée pour la séance suivante.
+     *
+     * @throws \DomainException          si le véhicule n'a pas encore de cotation
+     * @throws \InvalidArgumentException si la taille est absente ou refusée
+     */
+    public function resize(TradingPlan $plan, PortfolioSettings $settings): void
+    {
+        $errors = $this->checkSize($plan, $settings);
+        if ([] !== $errors) {
+            throw new \InvalidArgumentException(implode(' ', $errors));
+        }
+
+        [$sizing, $size] = $this->requestedSize($settings);
+        $formerSize = $this->describeSize($plan);
+        $plan->setPositionSizing($sizing);
+        if (PositionSizing::PERCENT === $sizing) {
+            $plan->setPositionSizePercent(number_format($size, 2, '.', ''));
+        } else {
+            $plan->setPositionSize(number_format($size, 2, '.', ''));
+        }
+        $newSize = $this->describeSize($plan);
+        if ($newSize === $formerSize) {
+            return;
+        }
+
+        $marketDay = $this->lastMarketDay($this->vehicle($plan));
+        $this->entityManager->wrapInTransaction(function () use ($plan, $marketDay, $formerSize, $newSize): void {
+            $this->tradeLogger->log(LogAction::SETUP, sprintf('Taille des lignes modifiée : %s → %s', $formerSize, $newSize), $plan, LogContext::PARAM, $marketDay->date, [
+                'positionSizing' => $plan->getPositionSizing()->value,
+                'positionSize' => $plan->getPositionSize(),
+                'positionSizePercent' => $plan->getPositionSizePercent(),
+            ], LogOrigin::USER);
+
+            // Le recalcul relit le plan et ses lignes en base
+            $this->entityManager->flush();
+            $this->limitRefresher->requantify($plan, $marketDay);
+            $this->entityManager->flush();
         });
     }
 
@@ -181,14 +244,9 @@ final readonly class PortfolioSetup
     {
         $errors = [];
 
-        $vehicleClose = (float) $marketDay->vehicle->close;
         $amount = $this->lineAmount($settings);
-        if (null !== $amount && $amount < $vehicleClose) {
-            if (PositionSizing::PERCENT === $settings->positionSizing) {
-                $errors['positionSizePercent'] = sprintf("Une ligne de %s %% du portefeuille, soit %s €, doit permettre d'acheter au moins une part (%s €).", $this->format((float) $settings->positionSizePercent), $this->format($amount), $this->format($vehicleClose));
-            } else {
-                $errors['positionSize'] = sprintf("Le montant d'une ligne doit permettre d'acheter au moins une part (%s €).", $this->format($vehicleClose));
-            }
+        if (null !== $amount) {
+            $errors = $this->sizeErrors($settings, $amount, $marketDay);
         }
 
         $underlyingClose = (float) $marketDay->underlying->close;
@@ -198,6 +256,59 @@ final readonly class PortfolioSetup
         }
 
         return $errors;
+    }
+
+    /**
+     * @param float $amount Montant d'une ligne (€) avec la taille demandée
+     *
+     * @return array<string, string>
+     */
+    private function sizeErrors(PortfolioSettings $settings, float $amount, MarketDay $marketDay): array
+    {
+        $vehicleClose = (float) $marketDay->vehicle->close;
+        if ($amount >= $vehicleClose) {
+            return [];
+        }
+
+        if (PositionSizing::PERCENT === $settings->positionSizing) {
+            return ['positionSizePercent' => sprintf("Une ligne de %s %% du portefeuille, soit %s €, doit permettre d'acheter au moins une part (%s €).", $this->format((float) $settings->positionSizePercent), $this->format($amount), $this->format($vehicleClose))];
+        }
+
+        return ['positionSize' => sprintf("Le montant d'une ligne doit permettre d'acheter au moins une part (%s €).", $this->format($vehicleClose))];
+    }
+
+    /**
+     * @return array{PositionSizing, float} Mode demandé et sa taille : montant (€) ou pourcentage
+     *
+     * @throws \InvalidArgumentException si le mode ou sa taille manque
+     */
+    private function requestedSize(PortfolioSettings $settings): array
+    {
+        $size = match ($settings->positionSizing) {
+            PositionSizing::FIXED => $settings->positionSize,
+            PositionSizing::PERCENT => $settings->positionSizePercent,
+            null => null,
+        };
+        if (null === $settings->positionSizing || null === $size) {
+            throw new \InvalidArgumentException('La taille des lignes est incomplète.');
+        }
+
+        return [$settings->positionSizing, $size];
+    }
+
+    /**
+     * Taille des lignes d'un plan, pour le journal : « 750,00 € » ou « 5,00 % du portefeuille ».
+     */
+    private function describeSize(TradingPlan $plan): string
+    {
+        return PositionSizing::PERCENT === $plan->getPositionSizing()
+            ? sprintf('%s %% du portefeuille', $this->format((float) $plan->getPositionSizePercent()))
+            : sprintf('%s €', $this->format((float) $plan->getPositionSize()));
+    }
+
+    private function vehicle(TradingPlan $plan): Instrument
+    {
+        return $plan->getVehicle() ?? throw new \LogicException('Le plan doit avoir un véhicule.');
     }
 
     /**
