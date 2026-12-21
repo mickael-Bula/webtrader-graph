@@ -14,7 +14,8 @@
 
         {% if is_started %}
             <p class="mb-4 rounded-lg border border-tv-amber/30 bg-tv-amber/10 px-4 py-3 text-tv-amber">
-                Un achat a déjà eu lieu : ces réglages ne sont plus modifiables.
+                Un achat a déjà eu lieu : seule la taille des lignes reste modifiable. Les ordres en attente gardent leurs
+                limites ; leur quantité est recalculée.
             </p>
         {% endif %}
 
@@ -29,11 +30,9 @@
             {{ form_errors(form) }}
             {{ form_rest(form) }}
 
-            {% if not is_started %}
-                <button type="submit" class="w-full bg-tv-blue hover:bg-tv-blue/80 rounded-lg px-3 py-2 font-semibold text-white transition-colors">
-                    Enregistrer
-                </button>
-            {% endif %}
+            <button type="submit" class="w-full bg-tv-blue hover:bg-tv-blue/80 rounded-lg px-3 py-2 font-semibold text-white transition-colors">
+                Enregistrer
+            </button>
         {{ form_end(form) }}
     </main>
 {% endblock %}

@@ -21,14 +21,19 @@ final class SettingsType extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        // Une fois le plan démarré, seule la taille des lignes reste modifiable
+        $isLocked = $options['size_only'];
+
         $builder
             ->add('accountType', EnumType::class, [
                 'label' => 'Type de compte',
+                'disabled' => $isLocked,
                 'class' => AccountType::class,
                 'choice_label' => static fn (AccountType $type): string => $type->label(),
             ])
             ->add('capital', NumberType::class, [
                 'label' => 'Montant du portefeuille (€)',
+                'disabled' => $isLocked,
                 'help' => 'La somme que vous consacrez à la stratégie.',
                 'html5' => true,
                 'scale' => 2,
@@ -59,11 +64,13 @@ final class SettingsType extends AbstractType
             ])
             ->add('spread', ChoiceType::class, [
                 'label' => 'Palier entre deux lignes',
+                'disabled' => $isLocked,
                 'help' => 'La première ligne est placée à 3 paliers sous le plus haut.',
                 'choices' => ['1 %' => 1, '2 %' => 2, '3 %' => 3],
             ])
             ->add('referenceHigh', NumberType::class, [
                 'label' => 'Plus haut du CAC (facultatif)',
+                'disabled' => $isLocked,
                 'help' => 'Par défaut, celui de la dernière séance.',
                 'required' => false,
                 'html5' => true,
@@ -74,6 +81,10 @@ final class SettingsType extends AbstractType
 
     public function configureOptions(OptionsResolver $resolver): void
     {
-        $resolver->setDefaults(['data_class' => PortfolioSettings::class]);
+        $resolver->setDefaults([
+            'data_class' => PortfolioSettings::class,
+            'size_only' => false,
+        ]);
+        $resolver->setAllowedTypes('size_only', 'bool');
     }
 }
