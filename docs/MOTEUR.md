@@ -12,6 +12,7 @@ les ordres à saisir chez le courtier. **Il ne passe aucun ordre lui-même.**
 | Lancer l'automatisation dans un terminal | `php bin/console messenger:consume scheduler_default -v` |
 | Voir les prochains lancements automatiques | `php bin/console debug:scheduler` |
 | Tester le moteur | `bin/phpunit tests/Integration/Engine` |
+| Calculer les simulations de la page Performance | `php bin/console app:simulation:refresh` |
 
 À lancer chaque soir de bourse, ou à [automatiser](#automatisation), **après 18 h 30**, heure à partir de laquelle la séance du jour est importée.
 
@@ -364,6 +365,70 @@ Une baisse suit la limite d'un retrait (le disponible) ; le capital doit rester 
 est refusé. La correction est journalisée avec l'action `setup` et l'origine `user` : « Capital initial corrigé :
 17 000,00 € → 15 000,00 € (espèces recalées sur 5 800,00 € chez le courtier) ».
 
+## Simulation de la stratégie
+
+La page Performance montre ce qu'aurait donné la stratégie depuis le 1er janvier de chaque année, de 2018 à l'année en
+cours, jusqu'à la dernière séance importée. Chaque simulation est comparée au CAC 40 et au LVC achetés au départ, puis
+conservés.
+
+| Réglage | Valeur |
+|---|---|
+| Capital de départ | 10 000 €, imposé |
+| Véhicule | LVC (levier x2), imposé |
+| Taille d'une ligne | 5 % du portefeuille, imposée |
+| Palier, lignes par cycle, cibles de vente, seuils des phases | Ceux du plan |
+
+Chaque simulation part de la dernière séance de l'année précédente, qui ouvre le premier cycle comme le ferait la page
+Configuration.
+
+### Fonctionnement
+
+`StrategySimulator` (`src/Simulation/`) suit chaque séance dans l'ordre de `DailyStrategyEngine` et reprend ses calculs. Il
+travaille en mémoire et **n'écrit rien en base**. Il ne reprend pas le journal, ni la validité des ordres chez le courtier, ni
+l'ouverture d'un cycle manquant.
+
+Un **test de parité** vérifie que le simulateur et le moteur donnent les mêmes achats, les mêmes ventes et la même valeur du
+portefeuille, sur un scénario qui passe par un krach, des refus faute de trésorerie et des ventes de phases 2 et 4. Il dure
+environ une minute et appartient au groupe `lent` :
+
+```bash
+vendor/bin/phpunit --exclude-group lent   # pendant le développement
+vendor/bin/phpunit --group lent           # avant une fusion, et après toute modification du moteur
+```
+
+Une modification du moteur qui n'est pas reportée dans le simulateur fait échouer ce test.
+
+### Cache
+
+Les neuf simulations demandent environ 7 secondes. Elles sont gardées dans le pool `cache.simulations` (fichiers, dans
+`var/`), sous une clé qui dépend :
+
+- des réglages simulés (le palier, les cibles… mais pas la taille de ligne du plan, imposée) ;
+- de la date de la dernière cotation ;
+- de `CachedSimulations::VERSION`.
+
+`src/Schedule.php` les calcule à 18 h 50 et 21 h 50, après l'import et la stratégie. Sans nouvelle séance, la commande ne fait
+rien. Si personne ne les a calculées, la première page qui les demande attend le calcul.
+
+| Situation | À faire |
+|---|---|
+| Une cotation passée a été corrigée, sans nouvelle séance | `php bin/console app:simulation:refresh --force` |
+| Le calcul de la simulation, ou du moteur qu'elle reprend, a changé | Augmenter `CachedSimulations::VERSION` dans le même commit |
+
+Les anciennes entrées ne sont jamais relues ; elles expirent au bout de 7 jours.
+
+### Cache du navigateur
+
+La page donne au graphique l'adresse `/performance/simulation?v=<version>`, où la version est la clé du cache. Quand `v` est
+la version courante, la réponse porte `Cache-Control: private, max-age=604800, immutable` : le navigateur la garde 7 jours, et
+un rechargement ou un retour sur la page n'attend plus le JSON (« à partir du cache du disque » dans les outils du
+navigateur). Une nouvelle séance ou un réglage modifié change l'adresse. Sans `v`, ou avec une ancienne version, la
+réponse porte `no-store`.
+
+La session étant ouverte, Symfony remplacerait cet en-tête par `private, must-revalidate` ; l'en-tête
+`AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER` l'en empêche. L'environnement de test ne déclenche pas ce
+remplacement : aucun test ne couvre cette précaution.
+
 ## En cas de problème
 
 | Message | Cause probable | Solution |
@@ -373,6 +438,7 @@ est refusé. La correction est journalisée avec l'action `setup` et l'origine `
 | `Le plan n'a pas de date de départ` | Plan créé sans passer par la page Configuration | Enregistrer la configuration |
 | `Une ligne de … € ne permet pas d'acheter une part` | Montant fixe d'une ligne trop faible pour le cours du LVC | Augmenter le montant dans la configuration, ou passer en pourcentage du portefeuille |
 | `Les lignes du plan détiennent … parts, mais ses achats et ses ventes en donnent …` | Données modifiées à la main en base | Corriger les lignes ou les opérations |
+| `L'instrument LVC.PA n'existe pas` sur la page Performance | Cours du LVC jamais importés | Lancer `app:quotes:import` |
 | Rien ne se lance automatiquement | Service arrêté | `systemctl --user status webtrader` |
 | Échec d'un lancement automatique | Yahoo ou la base indisponible | `php bin/console messenger:failed:show`, puis relancer la commande à la main |
 
