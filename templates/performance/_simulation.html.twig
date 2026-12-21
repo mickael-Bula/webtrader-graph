@@ -1,7 +1,7 @@
 {# Simulations de la stratégie depuis chaque 1er janvier : chargées après la page par le contrôleur simulation, leur premier
-   calcul après un import pouvant prendre quelques secondes #}
+   calcul après un import pouvant prendre quelques secondes. L'adresse porte leur version : le navigateur garde la réponse #}
 <section id="strategy-simulation" aria-labelledby="strategy-simulation-title" class="bg-tv-panel border border-tv-border rounded-xl p-4"
-         data-controller="simulation" data-simulation-url-value="{{ path('app_performance_simulation') }}">
+         data-controller="simulation" data-simulation-url-value="{{ simulationUrl }}">
     <h2 id="strategy-simulation-title" class="text-base font-semibold text-white">Simulation de la stratégie depuis le 1er janvier</h2>
     <p class="mt-1 text-xs text-tv-muted">
         Un portefeuille de 10 000 € investi selon la stratégie depuis le 1er janvier de chaque année, comparé au CAC 40 et au LVC
@@ -12,7 +12,7 @@
     <noscript>
         <p class="mt-3 text-xs text-tv-muted">La simulation a besoin de JavaScript.</p>
     </noscript>
-    <p id="simulation-status" data-simulation-target="status" role="status" class="mt-3 text-xs text-tv-muted">Calcul des simulations…</p>
+    <p id="simulation-status" data-simulation-target="status" role="status" class="mt-3 text-xs text-tv-muted">Chargement des simulations…</p>
 
     <div data-simulation-target="content" hidden>
         <div id="simulation-years" data-simulation-target="years" role="group" aria-label="Année de départ" class="mt-3 flex flex-wrap items-center gap-1"></div>
