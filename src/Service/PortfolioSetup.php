@@ -12,6 +12,7 @@ use App\Entity\User;
 use App\Enum\LogAction;
 use App\Enum\LogContext;
 use App\Enum\LogOrigin;
+use App\Enum\PositionSizing;
 use App\MarketData\MarketDay;
 use App\Repository\QuoteRepository;
 use App\Strategy\GridCalculator;
@@ -102,7 +103,9 @@ final readonly class PortfolioSetup
     {
         $this->tradeLogger->log(LogAction::SETUP, 'Configuration enregistrée', $plan, LogContext::PARAM, $marketDay->date, [
             'capital' => $settings->capital,
-            'positionSize' => $settings->positionSize,
+            'positionSizing' => $settings->positionSizing?->value,
+            'positionSize' => PositionSizing::FIXED === $settings->positionSizing ? $settings->positionSize : null,
+            'positionSizePercent' => PositionSizing::PERCENT === $settings->positionSizing ? $settings->positionSizePercent : null,
             'spread' => $settings->spread,
             'referenceHigh' => $this->referenceHigh($settings, $marketDay),
         ], LogOrigin::USER);
@@ -140,7 +143,9 @@ final readonly class PortfolioSetup
      */
     private function apply(PortfolioSettings $settings, Portfolio $portfolio, TradingPlan $plan, Instrument $vehicle): MarketDay
     {
-        if (null === $settings->capital || null === $settings->positionSize || null === $settings->accountType) {
+        $sizing = $settings->positionSizing;
+        $amount = $this->lineAmount($settings);
+        if (null === $settings->capital || null === $settings->accountType || null === $sizing || null === $amount) {
             throw new \InvalidArgumentException('Les réglages sont incomplets.');
         }
 
@@ -156,8 +161,15 @@ final readonly class PortfolioSetup
 
         $plan
             ->setSpread($settings->spread)
-            ->setPositionSize(number_format($settings->positionSize, 2, '.', ''))
+            ->setPositionSizing($sizing)
             ->setLastProcessedDate($marketDay->date);
+        // Seule la taille du mode choisi est reprise : l'autre garde la valeur du plan, pour pouvoir y revenir
+        if (PositionSizing::PERCENT === $sizing) {
+            $percent = $settings->positionSizePercent ?? throw new \LogicException('Le pourcentage a été contrôlé avec le montant.');
+            $plan->setPositionSizePercent(number_format($percent, 2, '.', ''));
+        } else {
+            $plan->setPositionSize(number_format($amount, 2, '.', ''));
+        }
 
         return $marketDay;
     }
@@ -170,8 +182,13 @@ final readonly class PortfolioSetup
         $errors = [];
 
         $vehicleClose = (float) $marketDay->vehicle->close;
-        if (null !== $settings->positionSize && $settings->positionSize < $vehicleClose) {
-            $errors['positionSize'] = sprintf("Le montant d'une ligne doit permettre d'acheter au moins une part (%s €).", $this->format($vehicleClose));
+        $amount = $this->lineAmount($settings);
+        if (null !== $amount && $amount < $vehicleClose) {
+            if (PositionSizing::PERCENT === $settings->positionSizing) {
+                $errors['positionSizePercent'] = sprintf("Une ligne de %s %% du portefeuille, soit %s €, doit permettre d'acheter au moins une part (%s €).", $this->format((float) $settings->positionSizePercent), $this->format($amount), $this->format($vehicleClose));
+            } else {
+                $errors['positionSize'] = sprintf("Le montant d'une ligne doit permettre d'acheter au moins une part (%s €).", $this->format($vehicleClose));
+            }
         }
 
         $underlyingClose = (float) $marketDay->underlying->close;
@@ -181,6 +198,20 @@ final readonly class PortfolioSetup
         }
 
         return $errors;
+    }
+
+    /**
+     * Montant d'une ligne au départ (€) : en mode pourcentage, rien n'est encore acheté, la base est donc le capital.
+     *
+     * @return float|null null si le mode ou sa taille manque
+     */
+    private function lineAmount(PortfolioSettings $settings): ?float
+    {
+        return match ($settings->positionSizing) {
+            PositionSizing::FIXED => $settings->positionSize,
+            PositionSizing::PERCENT => null === $settings->capital || null === $settings->positionSizePercent ? null : $settings->capital * $settings->positionSizePercent / 100,
+            null => null,
+        };
     }
 
     private function lastMarketDay(Instrument $vehicle): MarketDay

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Form;
 
 use App\Enum\AccountType;
+use App\Enum\PositionSizing;
 use App\Service\PortfolioSettings;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
@@ -33,9 +34,25 @@ final class SettingsType extends AbstractType
                 'scale' => 2,
                 'attr' => ['min' => 0, 'step' => '0.01'],
             ])
+            ->add('positionSizing', EnumType::class, [
+                'label' => "Taille d'une ligne",
+                'class' => PositionSizing::class,
+                'choice_label' => static fn (PositionSizing $sizing): string => $sizing->label(),
+                'expanded' => true,
+            ])
+            // Les deux champs de taille sont facultatifs : seul celui du mode choisi est contrôlé
+            ->add('positionSizePercent', NumberType::class, [
+                'label' => 'Part du portefeuille par ligne (%)',
+                'help' => 'Conseillé : 5 %. Déconseillé au-delà de 10 %. Recalculée à chaque ouverture de cycle et à chaque modification de limite.',
+                'required' => false,
+                'html5' => true,
+                'scale' => 2,
+                'attr' => ['min' => 0, 'max' => 100, 'step' => '0.01'],
+            ])
             ->add('positionSize', NumberType::class, [
                 'label' => "Montant d'une ligne (€)",
-                'help' => 'Conseillé : 10 % du portefeuille au maximum.',
+                'help' => 'Déconseillé au-delà de 10 % du portefeuille.',
+                'required' => false,
                 'html5' => true,
                 'scale' => 2,
                 'attr' => ['min' => 0, 'step' => '0.01'],
