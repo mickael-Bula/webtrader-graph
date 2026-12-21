@@ -18,6 +18,8 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * Recalcule après la clôture les ordres d'achat en attente, à modifier chez le courtier pour la séance suivante.
  *
  * Un ordre n'est modifié que si ses seuils viennent de remonter, ou si sa limite a trop dérivé à cause du levier quotidien.
+ * Sa quantité n'est recalculée qu'à cette occasion : en mode pourcentage, une variation du portefeuille seule ne change
+ * pas un ordre, pour ne pas le faire modifier chez le courtier à chaque séance.
  */
 final readonly class LimitRefresher
 {
@@ -27,6 +29,7 @@ final readonly class LimitRefresher
     public function __construct(
         private LineRepository $lineRepository,
         private PurchaseOrderCalculator $purchaseOrderCalculator,
+        private PositionSizer $positionSizer,
         private TradeLogger $tradeLogger,
         #[Autowire(param: 'app.order_tolerance_percent')]
         private float $tolerancePercent,
@@ -43,14 +46,46 @@ final readonly class LimitRefresher
     public function refresh(TradingPlan $plan, MarketDay $marketDay, ?Cycle $raisedCycle = null): array
     {
         $changedLines = [];
+        $amount = null;
         foreach ($this->lineRepository->findPendingOrders($plan) as $line) {
-            $order = $this->purchaseOrderCalculator->calculate($plan, (float) $line->getUnderlyingBuyLimit(), $marketDay);
+            // Calculé une fois, et seulement s'il reste un ordre : en mode pourcentage, il faut valoriser le portefeuille
+            $amount ??= $this->positionSizer->amount($plan, $marketDay);
+            $order = $this->purchaseOrderCalculator->calculate($plan, (float) $line->getUnderlyingBuyLimit(), $marketDay, $amount);
             $isRaised = null !== $raisedCycle && $line->getCycle() === $raisedCycle;
             if ($order->limit === $line->getVehicleBuyLimit() || (!$isRaised && !$this->hasDrifted($line, $order))) {
                 continue;
             }
 
             $this->change($line, $order, $plan, $marketDay);
+            $changedLines[] = $line;
+        }
+
+        return $changedLines;
+    }
+
+    /**
+     * Recalcule la quantité des ordres en attente après un changement de taille des lignes. Les limites ne changent pas :
+     * seule la quantité est à modifier chez le courtier. Appeler flush() avant et après, comme pour refresh().
+     *
+     * @param MarketDay $marketDay Dernière séance : le portefeuille est valorisé à sa clôture
+     *
+     * @return list<Line> Lignes dont l'ordre est à modifier
+     *
+     * @throws \DomainException si un montant fixe ne permet pas d'acheter une part
+     */
+    public function requantify(TradingPlan $plan, MarketDay $marketDay): array
+    {
+        $changedLines = [];
+        $amount = null;
+        foreach ($this->lineRepository->findPendingOrders($plan) as $line) {
+            $limit = $line->getVehicleBuyLimit() ?? throw new \LogicException('Un ordre en attente doit avoir une limite.');
+            $amount ??= $this->positionSizer->amount($plan, $marketDay);
+            $quantity = $this->purchaseOrderCalculator->quantity($plan, $amount, (float) $limit);
+            if ($quantity === $line->getInitialQuantity()) {
+                continue;
+            }
+
+            $this->change($line, new PurchaseOrder($limit, $quantity), $plan, $marketDay);
             $changedLines[] = $line;
         }
 

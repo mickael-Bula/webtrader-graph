@@ -96,6 +96,32 @@ prochaine ouverture.
 | 6. Signaler les ordres saisis à renouveler ou expirés | `OrderExpiryWatcher` |
 | 7. Enregistrer la valeur du plan et du portefeuille | `SnapshotRecorder` (dans `src/Service/`) |
 
+## Taille des lignes
+
+La page Configuration propose deux modes (`TradingPlan::$positionSizing`) :
+
+| Mode | Montant d'une ligne | Par défaut |
+|---|---|---|
+| Pourcentage du portefeuille | Ce pourcentage de la base du plan : valeur du portefeuille (espèces et parts au dernier cours, apports et retraits compris) × part allouée au plan | 5 %, proposé pour une nouvelle configuration |
+| Montant fixe | Le montant saisi, en euros | Mode des plans créés avant le choix |
+
+`PositionSizer` calcule ce montant, puis `PurchaseOrderCalculator` en déduit la quantité, arrondie à la part la plus proche.
+Au-delà de 10 % du portefeuille, la page affiche un avertissement, mais la taille reste acceptée.
+
+**Quand le montant est recalculé.** À l'ouverture d'un cycle (`CycleOpener`) et à chaque modification de limite
+(`LimitRefresher`), une seule fois par séance. Une variation du portefeuille seule ne change pas un ordre en attente :
+sinon, chaque séance le ferait modifier chez le courtier. Un ordre garde donc la quantité de son dernier calcul.
+
+**Une part au moins.** En mode pourcentage, une ligne trop petite pour acheter une part en achète une quand même : un repli
+du portefeuille ne bloque pas la séance. En mode fixe, le montant doit permettre d'acheter une part, sinon la séance s'arrête
+(voir [En cas de problème](#en-cas-de-problème)).
+
+**Changer de taille après le premier achat.** C'est le seul réglage qui reste modifiable (`PortfolioSetup::resize()`). La
+nouvelle taille doit permettre d'acheter une part, sur la valeur actuelle du portefeuille. Les ordres en attente gardent leur
+cycle et leur limite ; leur quantité est recalculée tout de suite (`LimitRefresher::requantify()`), et chacun est signalé
+« à saisir » ou « à modifier chez le courtier ». Le changement est journalisé avec l'action `setup` : « Taille des lignes
+modifiée : 750,00 € → 5,00 % du portefeuille ». La valeur de l'autre mode est conservée, pour pouvoir y revenir.
+
 ## Frais de courtage
 
 `BrokerageFeeCalculator` calcule les frais d'un ordre à partir de son montant et de la grille `app.brokerage_fees`
@@ -315,8 +341,9 @@ des ventes et le gain latent réunis sont toujours égaux aux plus-values réali
 avec un montant, une date de valeur et un commentaire facultatif. Les espèces en tiennent compte jusqu'à leur date de
 valeur ; une date passée est acceptée, mais les instantanés déjà enregistrés ne sont pas recalculés.
 
-Un apport augmente le compte, donc la base du plan : l'exposition en pourcentage baisse, ce qui peut changer la phase. La
-taille des lignes ne change pas.
+Un apport augmente le compte, donc la base du plan : l'exposition en pourcentage baisse, ce qui peut changer la phase. En
+montant fixe, la taille des lignes ne change pas ; en pourcentage, elle suit la base au prochain calcul d'un ordre (voir
+[Taille des lignes](#taille-des-lignes)).
 
 Un retrait ne peut pas dépasser le disponible : les espèces moins ce que bloquent les ordres en attente (quantité ×
 limite) et les ordres à annuler chez le courtier (quantité × limite saisies), frais estimés compris, pour que ces ordres puissent toujours
@@ -344,7 +371,7 @@ est refusé. La correction est journalisée avec l'action `setup` et l'origine `
 | `Aucun plan actif` | Portefeuille non configuré | Remplir la page Configuration |
 | `aucune nouvelle séance` | Cours non importés, ou séance non terminée | Lancer `app:quotes:import`, après 18 h 30 |
 | `Le plan n'a pas de date de départ` | Plan créé sans passer par la page Configuration | Enregistrer la configuration |
-| `Une ligne de … € ne permet pas d'acheter une part` | Montant d'une ligne trop faible pour le cours du LVC | Augmenter le montant dans la configuration, si aucun achat n'a eu lieu |
+| `Une ligne de … € ne permet pas d'acheter une part` | Montant fixe d'une ligne trop faible pour le cours du LVC | Augmenter le montant dans la configuration, ou passer en pourcentage du portefeuille |
 | `Les lignes du plan détiennent … parts, mais ses achats et ses ventes en donnent …` | Données modifiées à la main en base | Corriger les lignes ou les opérations |
 | Rien ne se lance automatiquement | Service arrêté | `systemctl --user status webtrader` |
 | Échec d'un lancement automatique | Yahoo ou la base indisponible | `php bin/console messenger:failed:show`, puis relancer la commande à la main |

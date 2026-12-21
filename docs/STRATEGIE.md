@@ -16,7 +16,14 @@ Pour utiliser l'application, il lui est indiqué qu'il doit se rendre sur la pag
 Sur celle-ci, il pourra renseigner le plus haut local de son compte, 
 le montant alloué à son portefeuille et la taille de ses positions.
 Il peut également choisir de configurer un palier.
-Ces dernières ne pourront pas être inférieures à la valeur d'un LVC et un maximum de 1/10e de son portefeuille est suggéré.
+
+La taille d'une position est au choix :
+- un pourcentage du portefeuille (5 % proposé par défaut), recalculé à chaque nouvel ordre : les lignes grandissent avec
+  le portefeuille et rétrécissent dans un repli, ce qui ménage la trésorerie lors d'un krach ;
+- un montant fixe en euros.
+
+Elle doit permettre d'acheter au moins un LVC. Au-delà de 10 % du portefeuille, elle est déconseillée, mais reste possible.
+Contrairement aux autres réglages, elle reste modifiable après le premier achat (voir `docs/MOTEUR.md`, § Taille des lignes).
 
 ## Définition du WORKFLOW
 

@@ -11,6 +11,7 @@ use App\Entity\User;
 use App\Enum\AccountType;
 use App\Enum\CycleStatus;
 use App\Enum\InstrumentType;
+use App\Enum\PositionSizing;
 use App\MarketData\QuoteData;
 use App\Repository\PortfolioRepository;
 use App\Repository\QuoteRepository;
@@ -41,7 +42,7 @@ final class SettingsControllerTest extends WebTestCase
     {
         $this->createQuotes();
 
-        $this->submit(['capital' => '7500', 'positionSize' => '750.50', 'spread' => '3', 'referenceHigh' => '8500', 'accountType' => 'cto']);
+        $this->submit(['positionSizing' => 'fixed', 'capital' => '7500', 'positionSize' => '750.50', 'spread' => '3', 'referenceHigh' => '8500', 'accountType' => 'cto']);
 
         self::assertResponseRedirects('/configuration');
         $this->client->followRedirect();
@@ -51,16 +52,63 @@ final class SettingsControllerTest extends WebTestCase
         self::assertSame('trader@example.com', $plan->getPortfolio()?->getOwner()?->getEmail());
         self::assertSame('7500.00', $plan->getPortfolio()->getInitialCapital());
         self::assertSame(AccountType::CTO, $plan->getPortfolio()->getAccountType());
+        self::assertSame(PositionSizing::FIXED, $plan->getPositionSizing());
         self::assertSame('750.50', $plan->getPositionSize());
         self::assertSame(3, $plan->getSpread());
         self::assertSame('8500.0000', $plan->getUpperRange());
+    }
+
+    public function testProposeCinqPourcentDuPortefeuilleParDefaut(): void
+    {
+        $this->createQuotes();
+
+        $this->client->request('GET', '/configuration');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('input[name="settings[positionSizing]"][value="percent"][checked]');
+        self::assertInputValueSame('settings[positionSizePercent]', '5.00');
+        self::assertSelectorTextContains('#settings_positionSizePercent_help', 'Déconseillé au-delà de 10 %');
+        // Rangées que le contrôleur Stimulus affiche selon le mode, et avertissement masqué tant qu'il n'a rien calculé
+        self::assertSelectorExists('form[data-controller="position-sizing"] [data-position-sizing-target="percentRow"] #settings_positionSizePercent');
+        self::assertSelectorExists('[data-position-sizing-target="amountRow"] #settings_positionSize');
+        self::assertSelectorExists('[data-position-sizing-target="warning"][hidden]');
+    }
+
+    public function testCreeLePortefeuilleEnPourcentage(): void
+    {
+        $this->createQuotes();
+
+        $this->submit(['capital' => '7500', 'positionSizePercent' => '4']);
+
+        self::assertResponseRedirects('/configuration');
+        $plan = $this->savedPlan();
+        self::assertSame(PositionSizing::PERCENT, $plan->getPositionSizing());
+        self::assertSame('4.00', $plan->getPositionSizePercent());
+        self::assertNull($plan->getPositionSize());
+
+        $this->client->request('GET', '/configuration');
+        self::assertSelectorExists('input[name="settings[positionSizing]"][value="percent"][checked]');
+        self::assertInputValueSame('settings[positionSizePercent]', '4.00');
+    }
+
+    /**
+     * Au-delà de 10 %, la ligne est déconseillée mais acceptée.
+     */
+    public function testAccepteUnPourcentageDeconseille(): void
+    {
+        $this->createQuotes();
+
+        $this->submit(['capital' => '7500', 'positionSizePercent' => '15']);
+
+        self::assertResponseRedirects('/configuration');
+        self::assertSame('15.00', $this->savedPlan()->getPositionSizePercent());
     }
 
     public function testUtiliseLePlusHautDeLaDerniereSeanceParDefaut(): void
     {
         $this->createQuotes();
 
-        $this->submit(['capital' => '7500', 'positionSize' => '750']);
+        $this->submit(['positionSizing' => 'fixed', 'capital' => '7500', 'positionSize' => '750']);
 
         self::assertResponseRedirects('/configuration');
         self::assertSame('8400.0000', $this->savedPlan()->getUpperRange());
@@ -69,14 +117,14 @@ final class SettingsControllerTest extends WebTestCase
     public function testModifieLePortefeuille(): void
     {
         $this->createQuotes();
-        $this->submit(['capital' => '7500', 'positionSize' => '750']);
+        $this->submit(['positionSizing' => 'fixed', 'capital' => '7500', 'positionSize' => '750']);
 
         $this->client->request('GET', '/configuration');
         self::assertInputValueSame('settings[capital]', '7500.00');
         self::assertInputValueSame('settings[positionSize]', '750.00');
         self::assertInputValueSame('settings[referenceHigh]', '8400.00');
 
-        $this->submit(['capital' => '9000', 'positionSize' => '900', 'spread' => '1']);
+        $this->submit(['positionSizing' => 'fixed', 'capital' => '9000', 'positionSize' => '900', 'spread' => '1']);
 
         self::assertResponseRedirects('/configuration');
         $plan = $this->savedPlan();
@@ -89,10 +137,13 @@ final class SettingsControllerTest extends WebTestCase
     /**
      * @param array<string, string> $values
      */
-    #[TestWith([['capital' => '', 'positionSize' => '750'], 'Le montant du portefeuille est obligatoire.'], 'capital absent')]
-    #[TestWith([['capital' => '500', 'positionSize' => '750'], 'Le montant d\'une ligne ne peut pas dépasser celui du portefeuille.'], 'ligne trop grande')]
-    #[TestWith([['capital' => '7500', 'positionSize' => '40'], 'Le montant d\'une ligne doit permettre d\'acheter au moins une part (45,80 €).'], 'ligne trop petite')]
-    #[TestWith([['capital' => '7500', 'positionSize' => '750', 'referenceHigh' => '8900'], 'Ce plus haut place le premier seuil d\'achat à 8 366,00, au-dessus du dernier cours (8 350,00).'], 'plus haut trop élevé')]
+    #[TestWith([['positionSizing' => 'fixed', 'capital' => '', 'positionSize' => '750'], 'Le montant du portefeuille est obligatoire.'], 'capital absent')]
+    #[TestWith([['positionSizing' => 'fixed', 'capital' => '500', 'positionSize' => '750'], 'Le montant d\'une ligne ne peut pas dépasser celui du portefeuille.'], 'ligne trop grande')]
+    #[TestWith([['positionSizing' => 'fixed', 'capital' => '7500', 'positionSize' => '40'], 'Le montant d\'une ligne doit permettre d\'acheter au moins une part (45,80 €).'], 'ligne trop petite')]
+    #[TestWith([['capital' => '7500', 'positionSizePercent' => '0.5'], 'Une ligne de 0,50 % du portefeuille, soit 37,50 €, doit permettre d\'acheter au moins une part (45,80 €).'], 'pourcentage trop faible')]
+    #[TestWith([['capital' => '7500', 'positionSizePercent' => '101'], 'Une ligne ne peut pas dépasser 100 % du portefeuille.'], 'pourcentage supérieur à 100')]
+    #[TestWith([['capital' => '7500', 'positionSizePercent' => ''], 'La part du portefeuille par ligne est obligatoire.'], 'pourcentage absent')]
+    #[TestWith([['positionSizing' => 'fixed', 'capital' => '7500', 'positionSize' => '750', 'referenceHigh' => '8900'], 'Ce plus haut place le premier seuil d\'achat à 8 366,00, au-dessus du dernier cours (8 350,00).'], 'plus haut trop élevé')]
     public function testRefuseUneSaisieInvalide(array $values, string $message): void
     {
         $this->createQuotes();
@@ -104,24 +155,76 @@ final class SettingsControllerTest extends WebTestCase
         self::assertSame(0, self::getContainer()->get(PortfolioRepository::class)->count());
     }
 
-    public function testNeModifiePlusLesReglagesApresUnAchat(): void
+    public function testSeuleLaTailleDesLignesResteModifiableApresUnAchat(): void
     {
-        $this->createQuotes();
-        $this->submit(['capital' => '7500', 'positionSize' => '750']);
-        $cycle = $this->savedPlan()->getCycles()->first();
-        self::assertInstanceOf(Cycle::class, $cycle);
-        $cycle->setStatus(CycleStatus::RUNNING);
-        $this->entityManager()->flush();
+        $this->startPlan();
 
         $this->client->request('GET', '/configuration');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('#settings_capital[disabled]');
-        self::assertSelectorNotExists('main button[type="submit"]');
+        self::assertSelectorTextContains('main', 'seule la taille des lignes reste modifiable');
+        foreach (['accountType', 'capital', 'spread', 'referenceHigh'] as $field) {
+            self::assertSelectorExists("#settings_{$field}[disabled]");
+        }
+        foreach (['positionSizing_0', 'positionSizing_1', 'positionSizePercent', 'positionSize'] as $field) {
+            self::assertSelectorNotExists("#settings_{$field}[disabled]");
+        }
+        self::assertSelectorExists('main button[type="submit"]');
+    }
 
-        $this->client->request('POST', '/configuration', ['settings' => ['capital' => '9000', 'positionSize' => '900', 'spread' => '1']]);
+    /**
+     * Passé de 750 € à 5 % du portefeuille : le cycle en cours est gardé.
+     */
+    public function testModifieLaTailleDesLignesApresUnAchat(): void
+    {
+        $this->startPlan();
+        $cycle = $this->savedPlan()->getCycles()->first();
+        self::assertInstanceOf(Cycle::class, $cycle);
+        $cycleId = $cycle->getId();
 
-        self::assertSame('7500.00', $this->savedPlan()->getPortfolio()?->getInitialCapital());
+        $this->submit(['positionSizing' => 'percent', 'positionSizePercent' => '5']);
+
+        self::assertResponseRedirects('/configuration');
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('[role="status"]', 'La taille des lignes est enregistrée.');
+        $plan = $this->savedPlan();
+        self::assertSame(PositionSizing::PERCENT, $plan->getPositionSizing());
+        self::assertSame('5.00', $plan->getPositionSizePercent());
+        self::assertSame('750.00', $plan->getPositionSize());
+        self::assertSame([$cycleId], $plan->getCycles()->map(static fn (Cycle $cycle): ?int => $cycle->getId())->getValues());
+    }
+
+    /**
+     * Un formulaire falsifié ne peut pas changer les autres réglages.
+     */
+    public function testIgnoreLesAutresReglagesApresUnAchat(): void
+    {
+        $this->startPlan();
+        $crawler = $this->client->request('GET', '/configuration');
+        $values = $crawler->selectButton('Enregistrer')->form()->getPhpValues();
+        self::assertIsArray($values['settings']);
+        $values['settings']['capital'] = '9000';
+        $values['settings']['spread'] = '1';
+        $values['settings']['positionSize'] = '900';
+
+        $this->client->request('POST', '/configuration', $values);
+
+        self::assertResponseRedirects('/configuration');
+        $plan = $this->savedPlan();
+        self::assertSame('900.00', $plan->getPositionSize());
+        self::assertSame('7500.00', $plan->getPortfolio()?->getInitialCapital());
+        self::assertSame(2, $plan->getSpread());
+    }
+
+    public function testRefuseUneTailleTropPetiteApresUnAchat(): void
+    {
+        $this->startPlan();
+
+        $this->submit(['positionSize' => '40']);
+
+        self::assertResponseIsUnprocessable();
+        self::assertAnySelectorTextSame('[role="alert"]', 'Le montant d\'une ligne doit permettre d\'acheter au moins une part (45,80 €).');
+        self::assertSame('750.00', $this->savedPlan()->getPositionSize());
     }
 
     public function testDemandeDImporterLesCours(): void
@@ -145,6 +248,19 @@ final class SettingsControllerTest extends WebTestCase
             $fields["settings[$name]"] = $value;
         }
         $this->client->submitForm('Enregistrer', $fields);
+    }
+
+    /**
+     * Plan en montant fixe de 750 €, dont le premier cycle a commencé.
+     */
+    private function startPlan(): void
+    {
+        $this->createQuotes();
+        $this->submit(['positionSizing' => 'fixed', 'capital' => '7500', 'positionSize' => '750']);
+        $cycle = $this->savedPlan()->getCycles()->first();
+        self::assertInstanceOf(Cycle::class, $cycle);
+        $cycle->setStatus(CycleStatus::RUNNING);
+        $this->entityManager()->flush();
     }
 
     private function createQuotes(): void

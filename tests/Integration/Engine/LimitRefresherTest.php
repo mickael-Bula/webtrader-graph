@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Engine;
 
 use App\Engine\CycleOpener;
 use App\Engine\LimitRefresher;
+use App\Engine\PositionSizer;
 use App\Engine\PurchaseOrderCalculator;
 use App\Entity\Cycle;
 use App\Entity\Line;
@@ -15,6 +16,7 @@ use App\Enum\CycleStatus;
 use App\Enum\LineStatus;
 use App\Enum\LogAction;
 use App\Enum\LogContext;
+use App\Enum\PositionSizing;
 use App\MarketData\MarketDay;
 use App\Repository\LineRepository;
 use App\Service\TradeLogger;
@@ -36,6 +38,7 @@ final class LimitRefresherTest extends EngineTestCase
         $this->limitRefresher = new LimitRefresher(
             $container->get(LineRepository::class),
             $container->get(PurchaseOrderCalculator::class),
+            $container->get(PositionSizer::class),
             $container->get(TradeLogger::class),
             tolerancePercent: 1,
         );
@@ -84,6 +87,30 @@ final class LimitRefresherTest extends EngineTestCase
         self::assertSame(['17.6000', '16.8000', '16.0000'], $this->each($cycle->getLines(), static fn (Line $line) => $line->getVehicleBuyLimit()));
         self::assertSame([43, 45, 47], $this->each($cycle->getLines(), static fn (Line $line) => $line->getInitialQuantity()));
         self::assertSame([0, 0, 0], $this->each($cycle->getLines(), static fn (Line $line) => $line->getQuantity()));
+    }
+
+    /**
+     * Passé à 5 % de 7 500 €, soit 375 € : 21 parts à 17,60 €, 22 à 16,80 € et 23 à 16 €.
+     */
+    public function testEnPourcentageRecalculeLaQuantiteAvecLaLimite(): void
+    {
+        $this->plan->setPositionSizing(PositionSizing::PERCENT);
+
+        $lines = $this->refresh($this->marketDay(vehicleClose: 20));
+
+        self::assertSame(['17.6000', '16.8000', '16.0000'], $this->each($lines, static fn (Line $line) => $line->getVehicleBuyLimit()));
+        self::assertSame([21, 22, 23], $this->each($lines, static fn (Line $line) => $line->getInitialQuantity()));
+    }
+
+    /**
+     * Sans dérive de la limite, un ordre calculé sur 750 € garde sa quantité, même si la ligne ne vaut plus que 375 €.
+     */
+    public function testEnPourcentageUneVariationDuPortefeuilleSeuleNeModifiePasLesOrdres(): void
+    {
+        $this->plan->setPositionSizing(PositionSizing::PERCENT);
+
+        self::assertSame([], $this->refresh($this->marketDay(vehicleClose: 22.18)));
+        self::assertSame([39, 41, 43], $this->each($this->cycle->getLines(), static fn (Line $line) => $line->getInitialQuantity()));
     }
 
     public function testModifieLesOrdresDUnCycleRemonteMemeSansDerive(): void
@@ -173,6 +200,52 @@ final class LimitRefresherTest extends EngineTestCase
         self::assertFalse($this->firstLine()->differsFromPlacement());
     }
 
+    /**
+     * Passé à 5 % de 7 500 €, soit 375 € : 19 parts à 19,36 €, 20 à 18,48 € et 21 à 17,60 €. Les limites ne changent pas.
+     */
+    public function testUnChangementDeTailleRecalculeLaQuantiteSeule(): void
+    {
+        $this->plan->setPositionSizing(PositionSizing::PERCENT);
+
+        $lines = $this->requantify();
+
+        self::assertSame([1, 2, 3], $this->each($lines, static fn (Line $line) => $line->getRank()));
+        self::assertSame([19, 20, 21], $this->each($lines, static fn (Line $line) => $line->getInitialQuantity()));
+        self::assertSame(['19.3600', '18.4800', '17.6000'], $this->each($lines, static fn (Line $line) => $line->getVehicleBuyLimit()));
+        self::assertSame("Ordre d'achat recalculé, à saisir : 19 LVC.PA à 19,36 € (au lieu de 39 à 19,36 €)", $this->firstLineEntry()->getMessage());
+    }
+
+    public function testUnChangementDeTailleSignaleLesOrdresSaisis(): void
+    {
+        $this->firstLine()->markPlaced(new \DateTimeImmutable('2027-03-04'));
+        $this->plan->setPositionSize('1500.00');
+
+        $this->requantify();
+
+        self::assertSame("Ordre d'achat à modifier chez le courtier : 77 LVC.PA à 19,36 € (saisi : 39 à 19,36 €)", $this->firstLineEntry()->getMessage());
+    }
+
+    public function testUneTailleInchangeeNeModifieRien(): void
+    {
+        self::assertSame([], $this->requantify());
+    }
+
+    public function testUnChangementDeTailleNeModifiePasUnOrdreManuel(): void
+    {
+        $this->cycle->setOrigin(CycleOrigin::MANUAL);
+        $this->plan->setPositionSize('1500.00');
+
+        self::assertSame([], $this->requantify());
+    }
+
+    public function testUnMontantFixeTropPetitEstRefuse(): void
+    {
+        $this->plan->setPositionSize('5.00');
+
+        $this->expectException(\DomainException::class);
+        $this->requantify();
+    }
+
     private function firstLine(): Line
     {
         foreach ($this->cycle->getLines() as $line) {
@@ -192,6 +265,18 @@ final class LimitRefresherTest extends EngineTestCase
         $entries = array_values(array_filter($this->logEntries(), fn (LogEntry $entry): bool => $entry->getLine() === $this->firstLine() && LogAction::TRAILING_ADJUSTMENT === $entry->getAction()));
 
         return $entries[\count($entries) - 1] ?? self::fail("La ligne 1 n'a pas été recalculée.");
+    }
+
+    /**
+     * @return list<Line>
+     */
+    private function requantify(): array
+    {
+        $this->entityManager->flush();
+        $lines = $this->limitRefresher->requantify($this->plan, $this->marketDay());
+        $this->entityManager->flush();
+
+        return $lines;
     }
 
     /**

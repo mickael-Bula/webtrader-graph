@@ -45,11 +45,13 @@ final class SettingsController extends AbstractController
         $isStarted = null !== $plan && $plan->hasStarted();
         $settings = null === $plan ? new PortfolioSettings() : PortfolioSettings::fromPlan($plan);
 
-        $form = $this->createForm(SettingsType::class, $settings, ['disabled' => $isStarted]);
+        $form = $this->createForm(SettingsType::class, $settings, ['size_only' => $isStarted]);
         $form->handleRequest($request);
 
-        if ($form->isSubmitted() && $form->isValid() && !$isStarted) {
-            $errors = $this->portfolioSetup->check($settings, $vehicle);
+        if ($form->isSubmitted() && $form->isValid()) {
+            $errors = null !== $plan && $isStarted
+                ? $this->portfolioSetup->checkSize($plan, $settings)
+                : $this->portfolioSetup->check($settings, $vehicle);
             foreach ($errors as $field => $message) {
                 $form->get($field)->addError(new FormError($message));
             }
@@ -57,10 +59,12 @@ final class SettingsController extends AbstractController
             if ([] === $errors) {
                 if (null === $plan) {
                     $this->portfolioSetup->create($user, $vehicle, $settings);
+                } elseif ($isStarted) {
+                    $this->portfolioSetup->resize($plan, $settings);
                 } else {
                     $this->portfolioSetup->update($plan, $settings);
                 }
-                $this->addFlash('success', 'Votre configuration est enregistrée.');
+                $this->addFlash('success', $isStarted ? 'La taille des lignes est enregistrée.' : 'Votre configuration est enregistrée.');
 
                 return $this->redirectToRoute('app_settings');
             }

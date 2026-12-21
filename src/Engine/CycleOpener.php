@@ -24,6 +24,7 @@ final readonly class CycleOpener
     public function __construct(
         private GridCalculator $gridCalculator,
         private PurchaseOrderCalculator $purchaseOrderCalculator,
+        private PositionSizer $positionSizer,
         private PlanValuator $planValuator,
         private TradeLogger $tradeLogger,
         private EntityManagerInterface $entityManager,
@@ -37,19 +38,20 @@ final readonly class CycleOpener
      * @param float     $referenceHigh Plus haut du sous-jacent, à partir duquel les seuils sont calculés
      * @param MarketDay $marketDay     Séance dont les clôtures servent à calculer les limites
      *
-     * @throws \DomainException si le montant d'une ligne ne permet pas d'acheter une part
+     * @throws \DomainException si un montant fixe ne permet pas d'acheter une part
      */
     public function open(TradingPlan $plan, float $referenceHigh, MarketDay $marketDay): Cycle
     {
         $vehicle = $plan->getVehicle() ?? throw new \LogicException('Le plan doit avoir un véhicule.');
         $thresholds = $this->gridCalculator->calculate($referenceHigh, $plan->getSpread(), $plan->getLinesPerCycle());
         $isCore = $this->isCoreIncomplete($plan, $marketDay);
+        $amount = $this->positionSizer->amount($plan, $marketDay);
 
         $cycle = (new Cycle())
             ->setReferenceHigh($this->decimal($referenceHigh))
             ->setEntrypoint($this->decimal($thresholds[1]));
         foreach ($thresholds as $rank => $threshold) {
-            $cycle->addLine($this->createLine($plan, $marketDay, $rank, $threshold)->setIsCore($isCore));
+            $cycle->addLine($this->createLine($plan, $marketDay, $rank, $threshold, $amount)->setIsCore($isCore));
         }
 
         $plan
@@ -75,9 +77,9 @@ final readonly class CycleOpener
             ->isCoreBelow((float) $plan->getCoreTargetPercent());
     }
 
-    private function createLine(TradingPlan $plan, MarketDay $marketDay, int $rank, float $threshold): Line
+    private function createLine(TradingPlan $plan, MarketDay $marketDay, int $rank, float $threshold, float $amount): Line
     {
-        $order = $this->purchaseOrderCalculator->calculate($plan, $threshold, $marketDay);
+        $order = $this->purchaseOrderCalculator->calculate($plan, $threshold, $marketDay, $amount);
 
         // La quantité détenue reste à zéro jusqu'à l'achat
         return (new Line())
