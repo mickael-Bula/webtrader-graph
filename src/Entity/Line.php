@@ -101,7 +101,7 @@ class Line
 
     /** @var Collection<int, Execution> */
     #[ORM\OneToMany(targetEntity: Execution::class, mappedBy: 'line', cascade: ['persist'])]
-    #[ORM\OrderBy(['tradeDate' => 'ASC'])]
+    #[ORM\OrderBy(['tradeDate' => \SortDirection::Ascending])]
     private Collection $executions;
 
     public function __construct()

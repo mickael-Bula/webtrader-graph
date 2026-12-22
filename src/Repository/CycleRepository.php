@@ -67,7 +67,7 @@ class CycleRepository extends ServiceEntityRepository
             ->setParameter('cycleRunning', CycleStatus::RUNNING)
             ->setParameter('waiting', LineStatus::WAITING)
             ->setParameter('running', LineStatus::RUNNING)
-            ->orderBy('cycle.id', 'ASC')
+            ->orderBy('cycle.id', \SortDirection::Ascending)
             ->getQuery()
             ->getResult());
     }

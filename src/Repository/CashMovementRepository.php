@@ -31,8 +31,8 @@ class CashMovementRepository extends ServiceEntityRepository
         return array_values($this->createQueryBuilder('movement')
             ->where('movement.portfolio = :portfolio')
             ->setParameter('portfolio', $portfolio)
-            ->orderBy('movement.valueDate', 'DESC')
-            ->addOrderBy('movement.id', 'DESC')
+            ->orderBy('movement.valueDate', \SortDirection::Descending)
+            ->addOrderBy('movement.id', \SortDirection::Descending)
             ->getQuery()
             ->getResult());
     }
@@ -71,8 +71,8 @@ class CashMovementRepository extends ServiceEntityRepository
             ->setParameter('portfolio', $portfolio)
             ->setParameter('after', $after, Types::DATE_IMMUTABLE)
             ->setParameter('until', $until, Types::DATE_IMMUTABLE)
-            ->orderBy('movement.valueDate', 'ASC')
-            ->addOrderBy('movement.id', 'ASC')
+            ->orderBy('movement.valueDate', \SortDirection::Ascending)
+            ->addOrderBy('movement.id', \SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
 

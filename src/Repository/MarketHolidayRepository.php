@@ -79,7 +79,7 @@ class MarketHolidayRepository extends ServiceEntityRepository
             ->setParameter('exchange', $exchange)
             ->setParameter('from', $from, Types::DATE_IMMUTABLE)
             ->setParameter('to', $to, Types::DATE_IMMUTABLE)
-            ->orderBy('holiday.date', 'ASC')
+            ->orderBy('holiday.date', \SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
 

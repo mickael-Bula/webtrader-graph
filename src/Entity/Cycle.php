@@ -74,7 +74,7 @@ class Cycle
 
     /** @var Collection<int, Line> */
     #[ORM\OneToMany(targetEntity: Line::class, mappedBy: 'cycle', cascade: ['persist'])]
-    #[ORM\OrderBy(['rank' => 'ASC'])]
+    #[ORM\OrderBy(['rank' => \SortDirection::Ascending])]
     private Collection $lines;
 
     public function __construct()
