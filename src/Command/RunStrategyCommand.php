@@ -80,6 +80,17 @@ final class RunStrategyCommand extends Command
             $this->displayJournal($plan, $formerDate, $io);
         }
 
+        // État prévu, qui se résout seul : la commande réussit, mais le signale
+        $gap = $this->engine->findBlockingGap($plan);
+        if (null !== $gap) {
+            $io->warning(sprintf(
+                '%s : séances suspendues à partir du %s, cours manquant pour %s. Elles seront traitées dès que ce cours sera connu, ou après « app:quotes:gaps --ignore ».',
+                $label,
+                $gap->getTradingDate()?->format('d/m/Y'),
+                $gap->getInstrument()?->getSymbol(),
+            ));
+        }
+
         return true;
     }
 
