@@ -68,8 +68,8 @@ class LineRepository extends ServiceEntityRepository
             ->setParameter('plan', $plan)
             ->setParameter('workflow', CycleOrigin::WORKFLOW)
             ->setParameter('waiting', LineStatus::WAITING)
-            ->orderBy('line.underlyingBuyLimit', 'DESC')
-            ->addOrderBy('line.id', 'ASC')
+            ->orderBy('line.underlyingBuyLimit', \SortDirection::Descending)
+            ->addOrderBy('line.id', \SortDirection::Ascending)
             ->getQuery()
             ->getResult());
     }
@@ -89,8 +89,8 @@ class LineRepository extends ServiceEntityRepository
             ->andWhere('line.placedQuantity IS NOT NULL')
             ->setParameter('plan', $plan)
             ->setParameter('statuses', [LineStatus::WAITING, LineStatus::CANCELLED])
-            ->orderBy('line.underlyingBuyLimit', 'DESC')
-            ->addOrderBy('line.id', 'ASC')
+            ->orderBy('line.underlyingBuyLimit', \SortDirection::Descending)
+            ->addOrderBy('line.id', \SortDirection::Ascending)
             ->getQuery()
             ->getResult());
     }
@@ -116,8 +116,8 @@ class LineRepository extends ServiceEntityRepository
             ->setParameter('high', $marketDay->vehicle->high)
             ->setParameter('buy', ExecutionSide::BUY)
             ->setParameter('date', $marketDay->date, Types::DATE_IMMUTABLE)
-            ->orderBy('line.vehicleSellTarget', 'ASC')
-            ->addOrderBy('line.id', 'DESC')
+            ->orderBy('line.vehicleSellTarget', \SortDirection::Ascending)
+            ->addOrderBy('line.id', \SortDirection::Descending)
             ->getQuery()
             ->getResult());
     }
@@ -144,8 +144,8 @@ class LineRepository extends ServiceEntityRepository
             ->setParameter('plan', $plan)
             ->setParameter('running', LineStatus::RUNNING)
             ->setParameter('buy', ExecutionSide::BUY)
-            ->orderBy('purchaseDate', 'ASC')
-            ->addOrderBy('line.id', 'ASC')
+            ->orderBy('purchaseDate', \SortDirection::Ascending)
+            ->addOrderBy('line.id', \SortDirection::Ascending)
             ->getQuery()
             ->getResult());
     }
@@ -218,7 +218,7 @@ class LineRepository extends ServiceEntityRepository
             ->where('cycle.tradingPlan = :plan')
             ->andWhere('line.parentLine IS NOT NULL')
             ->setParameter('plan', $plan)
-            ->orderBy('line.id', 'ASC')
+            ->orderBy('line.id', \SortDirection::Ascending)
             ->getQuery()
             ->getResult());
     }
@@ -240,8 +240,8 @@ class LineRepository extends ServiceEntityRepository
             ->andWhere('line.status = :running')
             ->setParameter('plan', $plan)
             ->setParameter('running', LineStatus::RUNNING)
-            ->orderBy('cycle.id', 'DESC')
-            ->addOrderBy('line.id', 'DESC')
+            ->orderBy('cycle.id', \SortDirection::Descending)
+            ->addOrderBy('line.id', \SortDirection::Descending)
             ->getQuery()
             ->getResult());
     }

@@ -66,12 +66,12 @@ class QuoteRepository extends ServiceEntityRepository
             ->select('v.tradingDate AS date')
             ->addSelect('u.open AS underlyingOpen, u.high AS underlyingHigh, u.low AS underlyingLow, u.close AS underlyingClose')
             ->addSelect('v.open AS vehicleOpen, v.high AS vehicleHigh, v.low AS vehicleLow, v.close AS vehicleClose')
-            ->join(Quote::class, 'u', Join::WITH, 'u.tradingDate = v.tradingDate')
+            ->join(Quote::class, 'u', Join::ON, 'u.tradingDate = v.tradingDate')
             ->where('v.instrument = :vehicle')
             ->andWhere('u.instrument = :underlying')
             ->setParameter('vehicle', $vehicle)
             ->setParameter('underlying', $underlying)
-            ->orderBy('v.tradingDate', 'ASC');
+            ->orderBy('v.tradingDate', \SortDirection::Ascending);
 
         if (null !== $from) {
             $queryBuilder
@@ -156,7 +156,7 @@ class QuoteRepository extends ServiceEntityRepository
             ->andWhere('quote.tradingDate <= :date')
             ->setParameter('instrument', $instrument)
             ->setParameter('date', $date, Types::DATE_IMMUTABLE)
-            ->orderBy('quote.tradingDate', 'DESC')
+            ->orderBy('quote.tradingDate', \SortDirection::Descending)
             ->setMaxResults(1)
             ->getQuery()
             ->getArrayResult();
@@ -175,7 +175,7 @@ class QuoteRepository extends ServiceEntityRepository
             ->select('quote.tradingDate, quote.open, quote.high, quote.low, quote.close, quote.volume')
             ->where('quote.instrument = :instrument')
             ->setParameter('instrument', $instrument)
-            ->orderBy('quote.tradingDate', 'ASC')
+            ->orderBy('quote.tradingDate', \SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
 

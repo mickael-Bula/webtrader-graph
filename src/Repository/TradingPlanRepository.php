@@ -26,7 +26,7 @@ class TradingPlanRepository extends ServiceEntityRepository
         $rows = $this->createQueryBuilder('plan')
             ->select('plan.id')
             ->where('plan.isEnabled = true')
-            ->orderBy('plan.id', 'ASC')
+            ->orderBy('plan.id', \SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
 

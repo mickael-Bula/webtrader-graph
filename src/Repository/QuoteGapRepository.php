@@ -99,7 +99,7 @@ class QuoteGapRepository extends ServiceEntityRepository
             ->setParameter('open', GapStatus::OPEN)
             ->setParameter('from', $from, Types::DATE_IMMUTABLE)
             ->setParameter('to', $to, Types::DATE_IMMUTABLE)
-            ->orderBy('gap.tradingDate', 'ASC')
+            ->orderBy('gap.tradingDate', \SortDirection::Ascending)
             ->getQuery()
             ->getArrayResult();
 
@@ -140,7 +140,7 @@ class QuoteGapRepository extends ServiceEntityRepository
             ->setParameter('instruments', $instruments)
             ->setParameter('open', GapStatus::OPEN)
             ->setParameter('after', $after, Types::DATE_IMMUTABLE)
-            ->orderBy('gap.tradingDate', 'ASC')
+            ->orderBy('gap.tradingDate', \SortDirection::Ascending)
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();
@@ -161,8 +161,8 @@ class QuoteGapRepository extends ServiceEntityRepository
             ->join('gap.instrument', 'instrument')
             ->where('gap.status = :open')
             ->setParameter('open', GapStatus::OPEN)
-            ->orderBy('gap.tradingDate', 'ASC')
-            ->addOrderBy('instrument.symbol', 'ASC');
+            ->orderBy('gap.tradingDate', \SortDirection::Ascending)
+            ->addOrderBy('instrument.symbol', \SortDirection::Ascending);
 
         if (null !== $instrument) {
             $queryBuilder

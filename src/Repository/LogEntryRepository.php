@@ -35,7 +35,7 @@ class LogEntryRepository extends ServiceEntityRepository
             ->where('entry.tradingPlan = :plan')
             ->andWhere('entry.marketDate IS NOT NULL')
             ->setParameter('plan', $plan)
-            ->orderBy('entry.marketDate', 'DESC')
+            ->orderBy('entry.marketDate', \SortDirection::Descending)
             ->setMaxResults($sessions)
             ->getQuery()
             ->getSingleColumnResult();
@@ -48,8 +48,8 @@ class LogEntryRepository extends ServiceEntityRepository
             ->andWhere('entry.marketDate >= :since')
             ->setParameter('plan', $plan)
             ->setParameter('since', new \DateTimeImmutable((string) end($dates)), Types::DATE_IMMUTABLE)
-            ->orderBy('entry.marketDate', 'DESC')
-            ->addOrderBy('entry.id', 'DESC')
+            ->orderBy('entry.marketDate', \SortDirection::Descending)
+            ->addOrderBy('entry.id', \SortDirection::Descending)
             ->getQuery()
             ->getResult());
     }
@@ -66,8 +66,8 @@ class LogEntryRepository extends ServiceEntityRepository
             ->andWhere('entry.marketDate > :date')
             ->setParameter('plan', $plan)
             ->setParameter('date', $date, Types::DATE_IMMUTABLE)
-            ->orderBy('entry.marketDate', 'ASC')
-            ->addOrderBy('entry.id', 'ASC')
+            ->orderBy('entry.marketDate', \SortDirection::Ascending)
+            ->addOrderBy('entry.id', \SortDirection::Ascending)
             ->getQuery()
             ->getResult());
     }

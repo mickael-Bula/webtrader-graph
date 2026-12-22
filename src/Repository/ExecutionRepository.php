@@ -37,8 +37,8 @@ class ExecutionRepository extends ServiceEntityRepository
             ->join('line.cycle', 'cycle')
             ->where('cycle.tradingPlan = :plan')
             ->setParameter('plan', $plan)
-            ->orderBy('execution.tradeDate', 'ASC')
-            ->addOrderBy('execution.id', 'ASC');
+            ->orderBy('execution.tradeDate', \SortDirection::Ascending)
+            ->addOrderBy('execution.id', \SortDirection::Ascending);
         if (null !== $until) {
             $builder->andWhere('execution.tradeDate <= :until')->setParameter('until', $until, Types::DATE_IMMUTABLE);
         }
@@ -69,8 +69,8 @@ class ExecutionRepository extends ServiceEntityRepository
             ->join('line.cycle', 'cycle')
             ->where('cycle.tradingPlan = :plan')
             ->setParameter('plan', $plan)
-            ->orderBy('execution.tradeDate', 'ASC')
-            ->addOrderBy('execution.id', 'ASC')
+            ->orderBy('execution.tradeDate', \SortDirection::Ascending)
+            ->addOrderBy('execution.id', \SortDirection::Ascending)
             ->getQuery()
             ->getResult());
     }
@@ -94,8 +94,8 @@ class ExecutionRepository extends ServiceEntityRepository
             ->andWhere('execution.side = :sell')
             ->setParameter('plan', $plan)
             ->setParameter('sell', ExecutionSide::SELL)
-            ->orderBy('execution.tradeDate', 'DESC')
-            ->addOrderBy('execution.id', 'DESC')
+            ->orderBy('execution.tradeDate', \SortDirection::Descending)
+            ->addOrderBy('execution.id', \SortDirection::Descending)
             ->getQuery()
             ->getResult());
     }
@@ -131,7 +131,7 @@ class ExecutionRepository extends ServiceEntityRepository
             ->setParameter('origin', $sale->getOrigin())
             ->setParameter('price', $sale->getPrice())
             ->setParameter('exposure', $sale->getExposureBefore())
-            ->orderBy('execution.id', 'ASC')
+            ->orderBy('execution.id', \SortDirection::Ascending)
             ->getQuery()
             ->getResult());
     }

@@ -58,7 +58,7 @@ class Portfolio
 
     /** @var Collection<int, CashMovement> */
     #[ORM\OneToMany(targetEntity: CashMovement::class, mappedBy: 'portfolio', cascade: ['persist'])]
-    #[ORM\OrderBy(['valueDate' => 'ASC'])]
+    #[ORM\OrderBy(['valueDate' => \SortDirection::Ascending])]
     private Collection $cashMovements;
 
     /** @var Collection<int, TradingPlan> */
