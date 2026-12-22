@@ -7,11 +7,8 @@ doctrine:
         #server_version: '16'
 
         profiling_collect_backtrace: '%kernel.debug%'
-        use_savepoints: true
     orm:
-        auto_generate_proxy_classes: true
         enable_lazy_ghost_objects: true
-        report_fields_where_declared: true
         validate_xml_mapping: true
         naming_strategy: doctrine.orm.naming_strategy.underscore_number_aware
         identity_generation_preferences:
@@ -27,17 +24,27 @@ doctrine:
         controller_resolver:
             auto_mapping: false
 
+# Proxies générés à la volée, tant que le dev tourne en PHP 8.3. Sous PHP 8.4, la simple présence de cette clé déclenche
+# une dépréciation : elle ne doit pas apparaître dans la configuration commune, que la prod hérite.
+when@dev:
+    doctrine:
+        orm:
+            auto_generate_proxy_classes: true
+
 when@test:
     doctrine:
         dbal:
             # "TEST_TOKEN" is typically set by ParaTest
             dbname_suffix: '_test%env(default::TEST_TOKEN)%'
+        orm:
+            auto_generate_proxy_classes: true
 
 when@prod:
     doctrine:
         orm:
-            auto_generate_proxy_classes: false
-            proxy_dir: '%kernel.build_dir%/doctrine/orm/Proxies'
+            # Objets paresseux de PHP 8.4, à la place des proxies générés. La prod tourne en PHP 8.4 ; le dev (PHP 8.3)
+            # ne peut pas les activer : l'ORM lève une exception avant PHP 8.4.
+            enable_native_lazy_objects: true
             query_cache_driver:
                 type: pool
                 pool: doctrine.system_cache_pool
