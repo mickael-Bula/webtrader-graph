@@ -422,15 +422,19 @@ Les neuf simulations demandent environ 7 secondes. Elles sont gardées dans le p
 `var/`), sous une clé qui dépend :
 
 - des réglages simulés (le palier, les cibles… mais pas la taille de ligne du plan, imposée) ;
-- de la date de la dernière cotation ;
+- d'une empreinte des cours du LVC et du CAC : leur nombre et la date du dernier import (`MAX(imported_at)`) ;
 - de `CachedSimulations::VERSION`.
 
-`src/Schedule.php` les calcule à 18 h 50 et 21 h 50, après l'import et la stratégie. Sans nouvelle séance, la commande ne fait
-rien. Si personne ne les a calculées, la première page qui les demande attend le calcul.
+L'upsert ne réécrit une cotation, et sa date d'import, que si ses cours changent. L'empreinte change donc avec une nouvelle
+séance, une séance passée comblée (par Euronext, par exemple) ou corrigée, et une cotation supprimée ; pas avec l'import du
+soir qui retélécharge des cours inchangés.
+
+`src/Schedule.php` les calcule à 18 h 50 et 21 h 50, après l'import et la stratégie. Si les cours n'ont pas changé, la commande
+ne fait rien. Si personne ne les a calculées, la première page qui les demande attend le calcul.
 
 | Situation | À faire |
 |---|---|
-| Une cotation passée a été corrigée, sans nouvelle séance | `php bin/console app:simulation:refresh --force` |
+| Un cours a été corrigé à la main en SQL (`UPDATE`) | `php bin/console app:simulation:refresh --force`, ou mettre aussi `imported_at = CURRENT_TIMESTAMP` dans l'`UPDATE` |
 | Le calcul de la simulation, ou du moteur qu'elle reprend, a changé | Augmenter `CachedSimulations::VERSION` dans le même commit |
 
 Les anciennes entrées ne sont jamais relues ; elles expirent au bout de 7 jours.
@@ -440,8 +444,8 @@ Les anciennes entrées ne sont jamais relues ; elles expirent au bout de 7 jours
 La page donne au graphique l'adresse `/performance/simulation?v=<version>`, où la version est la clé du cache. Quand `v` est
 la version courante, la réponse porte `Cache-Control: private, max-age=604800, immutable` : le navigateur la garde 7 jours, et
 un rechargement ou un retour sur la page n'attend plus le JSON (« à partir du cache du disque » dans les outils du
-navigateur). Une nouvelle séance ou un réglage modifié change l'adresse. Sans `v`, ou avec une ancienne version, la
-réponse porte `no-store`.
+navigateur). Des cours modifiés (nouvelle séance, séance comblée ou corrigée) ou un réglage modifié changent l'adresse.
+Sans `v`, ou avec une ancienne version, la réponse porte `no-store`.
 
 La session étant ouverte, Symfony remplacerait cet en-tête par `private, must-revalidate` ; l'en-tête
 `AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER` l'en empêche. L'environnement de test ne déclenche pas ce
