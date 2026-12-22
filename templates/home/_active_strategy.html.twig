@@ -34,7 +34,7 @@
                 </p>
             {% elseif view == 'pending' %}
                 <p class="text-[11px] text-tv-muted">
-                    Last high <strong id="active-strategy-last-high" class="text-white tabular-nums">{{ strategy.lastHigh is not null ? money.amount(strategy.lastHigh, '') : '--' }}</strong>
+                    Plus haut <strong id="active-strategy-last-high" class="text-white tabular-nums">{{ strategy.lastHigh is not null ? money.amount(strategy.lastHigh, '') : '--' }}</strong>
                     {% if strategy.lastHighVehicle is not null %}<span class="tabular-nums">({{ money.price(strategy.lastHighVehicle) }})</span>{% endif %}
                 </p>
             {% endif %}
@@ -45,7 +45,7 @@
                 <table class="w-full text-xs tabular-nums">
                     <thead>
                         <tr class="text-[10px] text-tv-muted text-left">
-                            <th class="font-normal pb-1">{{ view == 'held' ? 'Cible' : 'Buy limit' }}</th>
+                            <th class="font-normal pb-1">{{ view == 'held' ? 'Cible' : 'Cible d\'achat' }}</th>
                             <th class="font-normal pb-1 text-right">Niveau</th>
                             <th class="font-normal pb-1 text-right whitespace-nowrap">{{ data.gap }}</th>
                         </tr>

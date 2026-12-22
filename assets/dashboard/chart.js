@@ -45,7 +45,8 @@ const PRICE_PANE_INDEX = 0;
 const LEVEL_STYLES = {
     reference: { color: '#787B86', lineStyle: LineStyle.Dotted },
     trigger: { color: '#2962FF', lineStyle: LineStyle.Dashed },
-    pru: { color: '#F59E0B', lineStyle: LineStyle.Solid },
+    // Texte noir sur l'ambre (badge et prix sur l'échelle) : le blanc choisi par la bibliothèque y est peu lisible
+    pru: { color: '#F59E0B', lineStyle: LineStyle.Solid, axisLabelTextColor: '#000000' },
 };
 
 // Couleurs des indicateurs d'oscillation (panneaux sous le graphique des prix)

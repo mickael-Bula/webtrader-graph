@@ -62,13 +62,13 @@ final class ChartLevelsTest extends TestCase
         $levels = $this->levels()['pending'];
 
         self::assertSame([
-            ['price' => 8131.0, 'title' => 'Plus haut', 'style' => 'reference'],
-            ['price' => 7785.0, 'title' => 'Achat R3', 'style' => 'trigger'],
-            ['price' => 7643.14, 'title' => 'Achat R1', 'style' => 'trigger'],
+            ['price' => 8131.0, 'title' => 'Haut', 'style' => 'reference'],
+            ['price' => 7785.0, 'title' => '+R3', 'style' => 'trigger'],
+            ['price' => 7643.14, 'title' => '+R1', 'style' => 'trigger'],
         ], $levels['^FCHI']);
         self::assertSame([
-            ['price' => 20.24, 'title' => 'Achat R3', 'style' => 'trigger'],
-            ['price' => 19.64, 'title' => 'Achat R1', 'style' => 'trigger'],
+            ['price' => 20.24, 'title' => '+R3', 'style' => 'trigger'],
+            ['price' => 19.64, 'title' => '+R1', 'style' => 'trigger'],
             ['price' => 20.5, 'title' => 'PRU', 'style' => 'pru'],
         ], $levels['LVC.PA']);
     }
@@ -78,11 +78,11 @@ final class ChartLevelsTest extends TestCase
         $levels = $this->levels()['held'];
 
         self::assertSame([
-            ['price' => 7958.0, 'title' => 'Achat R1', 'style' => 'reference'],
+            ['price' => 7958.0, 'title' => '+R1', 'style' => 'reference'],
         ], $levels['^FCHI']);
         self::assertSame([
-            ['price' => 21.25, 'title' => 'Achat R1', 'style' => 'reference'],
-            ['price' => 25.5, 'title' => 'Cible R1', 'style' => 'trigger'],
+            ['price' => 21.25, 'title' => '+R1', 'style' => 'reference'],
+            ['price' => 25.5, 'title' => '-R1', 'style' => 'trigger'],
             ['price' => 20.5, 'title' => 'PRU', 'style' => 'pru'],
         ], $levels['LVC.PA']);
     }
@@ -109,7 +109,7 @@ final class ChartLevelsTest extends TestCase
             $cycle->setStatus(CycleStatus::RUNNING);
         }
 
-        self::assertNotContains('Plus haut', array_column($this->levels()['pending']['^FCHI'], 'title'));
+        self::assertNotContains('Haut', array_column($this->levels()['pending']['^FCHI'], 'title'));
     }
 
     public function testUnVehiculeSansSousJacentPorteTousLesNiveaux(): void

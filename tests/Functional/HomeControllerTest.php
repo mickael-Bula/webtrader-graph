@@ -130,6 +130,8 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="pending"][checked]');
         self::assertSame(['Achat R3', '18,48 € CAC 7 360,00', '26,08 %'], $this->activeStrategyCells('pending'));
         self::assertSelectorTextContains('#active-strategy-last-high', '--');
+        self::assertSelectorTextContains('#active-strategy-pending', 'Plus haut');
+        self::assertSelectorTextSame('#active-strategy-pending thead th', "Cible d'achat");
         self::assertSame('Écart avant achat', trim($this->client->getCrawler()->filter('#active-strategy-pending thead th')->last()->text()));
     }
 
@@ -396,10 +398,10 @@ final class HomeControllerTest extends WebTestCase
         // Dans le panneau du bas, pour être redessinés quand ses formulaires le remplacent
         $levels = json_decode($this->client->getCrawler()->filter('turbo-frame#bottom-panel [data-dashboard-target="levels"]')->attr('data-levels') ?? '', true, flags: \JSON_THROW_ON_ERROR);
         self::assertIsArray($levels);
-        self::assertSame([['price' => 7360, 'title' => 'Achat R3', 'style' => 'trigger']], $levels['pending']['^FCHI']);
-        self::assertSame(['Achat R3', 'PRU'], array_column($levels['pending']['LVC.PA'], 'title'));
-        self::assertSame([['price' => 7520, 'title' => 'Achat R2', 'style' => 'reference']], $levels['held']['^FCHI']);
-        self::assertSame(['Achat R2', 'Cible R2', 'PRU'], array_column($levels['held']['LVC.PA'], 'title'));
+        self::assertSame([['price' => 7360, 'title' => '+R3', 'style' => 'trigger']], $levels['pending']['^FCHI']);
+        self::assertSame(['+R3', 'PRU'], array_column($levels['pending']['LVC.PA'], 'title'));
+        self::assertSame([['price' => 7520, 'title' => '+R2', 'style' => 'reference']], $levels['held']['^FCHI']);
+        self::assertSame(['+R2', '-R2', 'PRU'], array_column($levels['held']['LVC.PA'], 'title'));
         self::assertEqualsWithDelta(26.4, $levels['held']['LVC.PA'][1]['price'], 1e-9);
         // PRU fiscal : (800 + 660) / 70
         self::assertEqualsWithDelta(1460 / 70, $levels['held']['LVC.PA'][2]['price'], 1e-9);
