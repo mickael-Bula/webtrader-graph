@@ -8,8 +8,10 @@ use App\Engine\CycleOpener;
 use App\Engine\DailyStrategyEngine;
 use App\Entity\CashMovement;
 use App\Entity\Cycle;
+use App\Entity\Instrument;
 use App\Entity\LogEntry;
 use App\Entity\PortfolioSnapshot;
+use App\Entity\QuoteGap;
 use App\Entity\TradingPlanSnapshot;
 use App\Enum\CashMovementType;
 use App\Enum\CycleStatus;
@@ -17,6 +19,7 @@ use App\Enum\LogAction;
 use App\Enum\LogContext;
 use App\Enum\Phase;
 use App\MarketData\QuoteData;
+use App\Repository\QuoteGapRepository;
 use App\Repository\QuoteRepository;
 use App\Service\PlanValuator;
 
@@ -272,6 +275,95 @@ final class DailyStrategyEngineTest extends EngineTestCase
         self::assertSame($entryCount, $countEntries());
         self::assertSame(self::FIRST_DAY, $connection->fetchOne('SELECT last_processed_date FROM trading_plan'));
         self::assertEquals(8000, $connection->fetchOne('SELECT reference_high FROM cycle'));
+    }
+
+    public function testSArreteAvantUneSeanceManquanteDuVehicule(): void
+    {
+        $this->importUntil(self::LAST_DAY);
+        $this->removeSession($this->vehicle(), '2026-12-18');
+
+        // Du 7 au 17 décembre
+        self::assertSame(9, $this->engine->run($this->plan));
+
+        self::assertSame('2026-12-17', $this->plan->getLastProcessedDate()?->format('Y-m-d'));
+        self::assertSame('2026-12-18', $this->engine->findBlockingGap($this->plan)?->getTradingDate()?->format('Y-m-d'));
+    }
+
+    public function testSArreteAvantUneSeanceManquanteDuSousJacent(): void
+    {
+        $this->importUntil(self::LAST_DAY);
+        $this->removeSession($this->vehicle()->getUnderlying() ?? self::fail(), '2026-12-18');
+
+        self::assertSame(9, $this->engine->run($this->plan));
+        self::assertSame('^FCHI', $this->engine->findBlockingGap($this->plan)?->getInstrument()?->getSymbol());
+    }
+
+    public function testReprendLaOuIlSEtaitArreteUneFoisLaSeanceComblee(): void
+    {
+        $this->importUntil(self::LAST_DAY);
+        $this->removeSession($this->vehicle(), '2026-12-18');
+        $this->engine->run($this->plan);
+
+        // Le cours arrive, et l'import marque la séance comblée
+        $this->importUntil(self::LAST_DAY);
+        self::getContainer()->get(QuoteGapRepository::class)->markFilled($this->vehicle(), new \DateTimeImmutable());
+
+        self::assertSame(13, $this->engine->run($this->plan));
+        self::assertSame(self::LAST_DAY, $this->plan->getLastProcessedDate()?->format('Y-m-d'));
+        self::assertNull($this->engine->findBlockingGap($this->plan));
+        // Même achat que dans le scénario sans interruption
+        self::assertContains('18/12 Achat de 50 LVC.PA à 15,11 €, frais 1,90 €', $this->journal());
+    }
+
+    public function testUneSeanceEcarteeNeBloquePas(): void
+    {
+        $this->importUntil(self::LAST_DAY);
+        $this->removeSession($this->vehicle(), '2026-12-18', ignored: true);
+
+        // Toutes les séances, sauf le 18 décembre
+        self::assertSame(21, $this->engine->run($this->plan));
+        self::assertNull($this->engine->findBlockingGap($this->plan));
+    }
+
+    public function testUneSeanceManquanteDejaDepasseeNeBloquePas(): void
+    {
+        $this->removeSession($this->vehicle(), '2026-12-02');
+        $this->importUntil(self::LAST_DAY);
+
+        self::assertSame(22, $this->engine->run($this->plan));
+    }
+
+    public function testRefuseDeTraiterUneSeanceApresUneSeanceManquante(): void
+    {
+        $this->removeSession($this->vehicle(), '2026-12-07');
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('La séance du 08/12/2026 ne peut pas être traitée : celle du 07/12/2026 manque encore pour LVC.PA.');
+
+        $this->engine->process($this->plan, $this->marketDay(date: '2026-12-08'));
+    }
+
+    /**
+     * Retire le cours d'une séance et l'enregistre comme manquante, comme le ferait l'import.
+     */
+    private function removeSession(Instrument $instrument, string $date, bool $ignored = false): void
+    {
+        $this->entityManager->getConnection()->executeStatement(
+            'DELETE FROM quote WHERE instrument_id = ? AND trading_date = ?',
+            [$instrument->getId(), $date],
+        );
+
+        $gap = (new QuoteGap())->setInstrument($instrument)->setTradingDate(new \DateTimeImmutable($date));
+        if ($ignored) {
+            $gap->ignore('Aucune source', new \DateTimeImmutable());
+        }
+        $this->entityManager->persist($gap);
+        $this->entityManager->flush();
+    }
+
+    private function vehicle(): Instrument
+    {
+        return $this->plan->getVehicle() ?? self::fail();
     }
 
     /**

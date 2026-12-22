@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Command;
 
 use App\Engine\CycleOpener;
 use App\Entity\Portfolio;
+use App\Entity\QuoteGap;
 use App\Entity\TradingPlan;
 use App\Entity\User;
 use App\Enum\AccountType;
@@ -53,6 +54,25 @@ final class RunStrategyCommandTest extends EngineTestCase
 
         $tester->assertCommandIsSuccessful();
         self::assertSame(sprintf('Plan %d (LVC.PA) : aucune nouvelle séance', $this->plan->getId()), trim($tester->getDisplay()));
+    }
+
+    public function testSignaleLesSeancesSuspenduesParUneSeanceManquante(): void
+    {
+        $this->importDay('2026-12-07', 7900, 21.5, 21.4);
+        $this->importDay('2026-12-09', 7500, 19.3, 19.2);
+        $gap = (new QuoteGap())->setInstrument($this->plan->getVehicle() ?? self::fail())->setTradingDate(new \DateTimeImmutable('2026-12-08'));
+        $this->entityManager->persist($gap);
+        $this->entityManager->flush();
+
+        $tester = $this->runCommand();
+
+        $tester->assertCommandIsSuccessful();
+        $display = (string) preg_replace('/\s+/', ' ', $tester->getDisplay());
+        self::assertStringContainsString(sprintf('Plan %d (LVC.PA) : 1 séance traitée (07/12/2026)', $this->plan->getId()), $display);
+        self::assertStringContainsString(
+            sprintf('Plan %d (LVC.PA) : séances suspendues à partir du 08/12/2026, cours manquant pour LVC.PA.', $this->plan->getId()),
+            $display,
+        );
     }
 
     public function testIgnoreUnPlanDesactive(): void

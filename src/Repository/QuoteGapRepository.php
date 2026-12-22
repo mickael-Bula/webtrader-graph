@@ -124,6 +124,29 @@ class QuoteGapRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne la plus ancienne séance encore manquante pour l'un des instruments, postérieure à une date.
+     * Une séance écartée n'est pas retournée.
+     *
+     * @param list<Instrument> $instruments
+     */
+    public function findFirstOpenAfter(array $instruments, \DateTimeImmutable $after): ?QuoteGap
+    {
+        return $this->createQueryBuilder('gap')
+            ->addSelect('instrument')
+            ->join('gap.instrument', 'instrument')
+            ->where('gap.instrument IN (:instruments)')
+            ->andWhere('gap.status = :open')
+            ->andWhere('gap.tradingDate > :after')
+            ->setParameter('instruments', $instruments)
+            ->setParameter('open', GapStatus::OPEN)
+            ->setParameter('after', $after, Types::DATE_IMMUTABLE)
+            ->orderBy('gap.tradingDate', 'ASC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /**
      * Retourne les séances encore manquantes, de la plus ancienne à la plus récente, puis par instrument.
      * La plus ancienne vient en tête : c'est d'elle que l'import reprend.
      *
