@@ -42,4 +42,16 @@ final class QuoteDataTest extends TestCase
 
         self::assertSame($expected, $quote->isConsistent());
     }
+
+    #[TestWith([44.4513, 44.4513, 44.4513, 44.4513, 0, false], 'cours fixe sans volume (LVC le 24/10/2025)')]
+    #[TestWith([10.0, 10.00001, 9.99999, 10.0, 0, false], 'cours fixe après arrondi, sans volume')]
+    #[TestWith([10.0, 10.0, 10.0, 10.0, 150, true], 'cours fixe avec volume')]
+    #[TestWith([10.0, 10.0, 10.0, 10.0, null, true], 'cours fixe, volume inconnu')]
+    #[TestWith([8072.31, 8168.9, 8057.04, 8154.31, 0, true], 'indice le jour même : cours variés, volume nul')]
+    public function testDetecteUneSeanceSansEchange(float $open, float $high, float $low, float $close, ?int $volume, bool $expected): void
+    {
+        $quote = new QuoteData(new \DateTimeImmutable('2025-10-24'), $open, $high, $low, $close, volume: $volume);
+
+        self::assertSame($expected, $quote->isTraded());
+    }
 }

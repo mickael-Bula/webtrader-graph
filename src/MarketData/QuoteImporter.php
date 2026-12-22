@@ -76,23 +76,34 @@ final readonly class QuoteImporter
         }
 
         $accepted = [];
-        $rejectedDates = [];
+        $inconsistentDates = [];
+        $untradedDates = [];
         foreach ($history->quotes as $quote) {
-            if ($quote->isConsistent()) {
-                $accepted[] = $quote;
+            if (!$quote->isConsistent()) {
+                $inconsistentDates[] = $quote->tradingDate->format('d/m/Y');
+            } elseif (!$quote->isTraded()) {
+                $untradedDates[] = $quote->tradingDate->format('d/m/Y');
             } else {
-                $rejectedDates[] = $quote->tradingDate->format('d/m/Y');
+                $accepted[] = $quote;
             }
         }
 
         $import->setRowsUpserted($this->quoteRepository->upsert($instrument, $accepted));
 
-        if ([] === $rejectedDates) {
+        $reasons = [];
+        if ([] !== $inconsistentDates) {
+            $reasons[] = 'Cours incohérents écartés : '.implode(', ', $inconsistentDates);
+        }
+        if ([] !== $untradedDates) {
+            $reasons[] = 'Séances sans échange écartées : '.implode(', ', $untradedDates);
+        }
+
+        if ([] === $reasons) {
             $import->setStatus(ImportStatus::SUCCESS);
         } else {
             $import
                 ->setStatus(ImportStatus::PARTIAL)
-                ->setError('Cours incohérents écartés : '.implode(', ', $rejectedDates));
+                ->setError(implode(' ; ', $reasons));
         }
     }
 

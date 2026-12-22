@@ -47,6 +47,18 @@ final readonly class QuoteData
         return $low > 0 && $low <= min($open, $close) && $high >= max($open, $close);
     }
 
+    /**
+     * Indique si la séance a donné lieu à des échanges. Yahoo publie parfois, pour une séance sans échange ou dont il n'a
+     * pas les cours, un cours fixe sans volume : une valeur indicative, et non un prix auquel on pouvait acheter ou vendre.
+     * Un volume inconnu (null) ne permet pas de conclure, et le volume nul d'un indice le jour même ne suffit pas.
+     */
+    public function isTraded(): bool
+    {
+        $isFlat = $this->open === $this->high && $this->high === $this->low && $this->low === $this->close;
+
+        return !($isFlat && 0 === $this->volume);
+    }
+
     private static function round(float $price): string
     {
         return number_format($price, 4, '.', '');
