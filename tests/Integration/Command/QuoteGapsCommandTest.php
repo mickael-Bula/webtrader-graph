@@ -59,6 +59,27 @@ final class QuoteGapsCommandTest extends KernelTestCase
         self::assertStringContainsString('2 séance(s) manquante(s)', $display);
     }
 
+    public function testAfficheLaDateDeDetectionDansLeFuseauDePhp(): void
+    {
+        $this->createGap($this->lvc, '2026-12-18');
+        $this->entityManager->flush();
+        // Comme sur le serveur : PHP à l'heure de Paris, PostgreSQL qui renvoie les dates en UTC
+        $connection = $this->entityManager->getConnection();
+        $connection->executeStatement("SET TIME ZONE 'UTC'");
+        $connection->executeStatement("UPDATE quote_gap SET detected_at = '2026-12-22 17:52:00+00'");
+        $this->entityManager->clear();
+        $defaultTimezone = date_default_timezone_get();
+        date_default_timezone_set('Europe/Paris');
+
+        try {
+            $this->commandTester->execute([]);
+        } finally {
+            date_default_timezone_set($defaultTimezone);
+        }
+
+        self::assertStringContainsString('22/12/2026 18:52', $this->commandTester->getDisplay());
+    }
+
     public function testListeLesSeancesDUnSeulInstrument(): void
     {
         $this->createGap($this->lvc, '2026-12-18');
