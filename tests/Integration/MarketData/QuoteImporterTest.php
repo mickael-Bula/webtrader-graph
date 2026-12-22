@@ -315,10 +315,70 @@ final class QuoteImporterTest extends KernelTestCase
         self::assertSame([], $this->gaps());
     }
 
-    private function importer(FakeMarketDataProvider $provider, string $now = '2026-12-07 19:00'): QuoteImporter
+    public function testUneSeanceManquanteEstCombleeParEuronext(): void
+    {
+        $this->useParisCalendar('FR0010592014');
+        $this->quoteRepository->upsert($this->lvc, $this->quotes('2026-12-14', '2026-12-16', '2026-12-17', '2026-12-18'));
+        $yahoo = new FakeMarketDataProvider(new QuoteHistory($this->quotes('2026-12-21')));
+        $euronext = new FakeMarketDataProvider(new QuoteHistory([
+            new QuoteData(new \DateTimeImmutable('2026-12-15'), 44.17, 44.21, 43.10, 43.31, volume: 106220),
+            // Séance déjà fournie par Yahoo : Euronext ne la remplace pas
+            new QuoteData(new \DateTimeImmutable('2026-12-16'), 42.50, 42.80, 42.02, 42.13, volume: 273072),
+        ]));
+
+        $import = $this->importer($yahoo, '2026-12-22 19:00', $euronext)->import($this->lvc);
+
+        self::assertSame(['FR0010592014-XPAR 2026-12-11 2026-12-15'], $euronext->requests);
+        self::assertSame(ImportStatus::PARTIAL, $import->getStatus());
+        self::assertSame('Séances comblées par Euronext : 15/12/2026 ; Séances manquantes : 11/12/2026', $import->getError());
+        self::assertSame(2, $import->getRowsUpserted());
+        self::assertSame(['2026-12-11' => GapStatus::OPEN, '2026-12-15' => GapStatus::FILLED], $this->gaps());
+        self::assertSame([
+            '2026-12-14' => '45.0000 yahoo',
+            '2026-12-15' => '43.3100 euronext',
+            '2026-12-16' => '45.0000 yahoo',
+            '2026-12-17' => '45.0000 yahoo',
+            '2026-12-18' => '45.0000 yahoo',
+            '2026-12-21' => '45.0000 yahoo',
+        ], $this->closesWithSource());
+    }
+
+    public function testEuronextNeComblePasUneSeanceSansEchange(): void
+    {
+        $this->useParisCalendar('FR0010592014');
+        $this->quoteRepository->upsert($this->lvc, $this->quotes('2026-12-14', '2026-12-16', '2026-12-17', '2026-12-18'));
+        $euronext = new FakeMarketDataProvider(new QuoteHistory([
+            new QuoteData(new \DateTimeImmutable('2026-12-15'), 44.4513, 44.4513, 44.4513, 44.4513, volume: 0),
+        ]));
+
+        $import = $this->importer(new FakeMarketDataProvider(new QuoteHistory($this->quotes('2026-12-21'))), '2026-12-22 19:00', $euronext)
+            ->import($this->lvc);
+
+        self::assertSame('Séances manquantes : 11/12/2026, 15/12/2026', $import->getError());
+        self::assertSame(['2026-12-11' => GapStatus::OPEN, '2026-12-15' => GapStatus::OPEN], $this->gaps());
+    }
+
+    public function testEuronextIndisponibleNEmpechePasLImport(): void
+    {
+        $this->useParisCalendar('FR0010592014');
+        $this->quoteRepository->upsert($this->lvc, $this->quotes('2026-12-14', '2026-12-16', '2026-12-17', '2026-12-18'));
+        $euronext = new FakeMarketDataProvider(new MarketDataException('Euronext ne répond pas.'));
+
+        $import = $this->importer(new FakeMarketDataProvider(new QuoteHistory($this->quotes('2026-12-21'))), '2026-12-22 19:00', $euronext)
+            ->import($this->lvc);
+
+        self::assertSame(ImportStatus::PARTIAL, $import->getStatus());
+        self::assertSame('Euronext indisponible : Euronext ne répond pas. ; Séances manquantes : 11/12/2026, 15/12/2026', $import->getError());
+        self::assertSame(1, $import->getRowsUpserted());
+        self::assertArrayHasKey('2026-12-21', $this->closesWithSource());
+    }
+
+    private function importer(FakeMarketDataProvider $provider, string $now = '2026-12-07 19:00', ?FakeMarketDataProvider $euronext = null): QuoteImporter
     {
         return new QuoteImporter(
             $provider,
+            // Sans réponse prévue : un appel inattendu à Euronext fait échouer le test
+            $euronext ?? new FakeMarketDataProvider(),
             $this->quoteRepository,
             self::getContainer()->get(QuoteGapRepository::class),
             self::getContainer()->get(MarketHolidayRepository::class),
@@ -338,10 +398,12 @@ final class QuoteImporterTest extends KernelTestCase
 
     /**
      * Place le LVC sur Euronext Paris et enregistre les fériés de 2026.
+     *
+     * @param string|null $isin Avec un ISIN, les séances manquantes sont demandées à Euronext
      */
-    private function useParisCalendar(): void
+    private function useParisCalendar(?string $isin = null): void
     {
-        $this->lvc->setExchange(EuronextCalendar::EXCHANGE);
+        $this->lvc->setExchange(EuronextCalendar::EXCHANGE)->setIsin($isin);
         $this->entityManager->flush();
         self::getContainer()->get(MarketHolidayRepository::class)
             ->insertMissing(EuronextCalendar::EXCHANGE, (new EuronextCalendar())->holidays(2026));
@@ -367,6 +429,23 @@ final class QuoteImporterTest extends KernelTestCase
     private function quote(string $date, float $price): QuoteData
     {
         return new QuoteData(new \DateTimeImmutable($date), $price, $price, $price, $price);
+    }
+
+    /**
+     * Retourne la clôture et la provenance des cours du LVC, indexées par date.
+     *
+     * @return array<string, string>
+     */
+    private function closesWithSource(): array
+    {
+        // Les cours sont écrits en SQL : les entités déjà chargées seraient périmées
+        $this->entityManager->clear();
+        $closes = [];
+        foreach ($this->quoteRepository->findBy(['instrument' => $this->lvc->getId()], ['tradingDate' => 'ASC']) as $quote) {
+            $closes[(string) $quote->getTradingDate()?->format('Y-m-d')] = sprintf('%s %s', $quote->getClose(), $quote->getSource()->value);
+        }
+
+        return $closes;
     }
 
     /**

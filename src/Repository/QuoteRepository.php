@@ -6,6 +6,7 @@ namespace App\Repository;
 
 use App\Entity\Instrument;
 use App\Entity\Quote;
+use App\Enum\QuoteSource;
 use App\MarketData\MarketDay;
 use App\MarketData\QuoteData;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -170,13 +171,15 @@ class QuoteRepository extends ServiceEntityRepository
      * Ajoute les cotations absentes et met à jour celles qui ont changé, en une seule transaction.
      * Écrit directement en base : les entités Quote déjà chargées ne sont pas rafraîchies.
      *
+     * Une cotation dont les cours n'ont pas changé garde sa provenance.
+     *
      * @param list<QuoteData> $quotes Une seule cotation par date
      *
      * @return int Nombre de cotations ajoutées ou modifiées
      *
      * @throws \Throwable
      */
-    public function upsert(Instrument $instrument, array $quotes): int
+    public function upsert(Instrument $instrument, array $quotes, QuoteSource $source = QuoteSource::YAHOO): int
     {
         $instrumentId = $instrument->getId();
         if (null === $instrumentId) {
@@ -184,10 +187,10 @@ class QuoteRepository extends ServiceEntityRepository
         }
 
         return $this->getEntityManager()->getConnection()->transactional(
-            function (Connection $connection) use ($instrumentId, $quotes): int {
+            function (Connection $connection) use ($instrumentId, $quotes, $source): int {
                 $count = 0;
                 foreach (array_chunk($quotes, self::UPSERT_BATCH_SIZE) as $batch) {
-                    $count += $this->upsertBatch($connection, $instrumentId, $batch);
+                    $count += $this->upsertBatch($connection, $instrumentId, $batch, $source);
                 }
 
                 return $count;
@@ -200,7 +203,7 @@ class QuoteRepository extends ServiceEntityRepository
      *
      * @throws Exception
      */
-    private function upsertBatch(Connection $connection, int $instrumentId, array $quotes): int
+    private function upsertBatch(Connection $connection, int $instrumentId, array $quotes, QuoteSource $source): int
     {
         $params = [];
         $types = [];
@@ -215,6 +218,7 @@ class QuoteRepository extends ServiceEntityRepository
                 $quote->close,
                 $quote->adjClose,
                 $quote->volume,
+                $source->value,
             );
             array_push(
                 $types,
@@ -226,18 +230,19 @@ class QuoteRepository extends ServiceEntityRepository
                 ParameterType::STRING,
                 ParameterType::STRING,
                 ParameterType::INTEGER,
+                ParameterType::STRING,
             );
         }
 
         $rows = implode(
             ', ',
-            array_fill(0, \count($quotes), '(?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+            array_fill(0, \count($quotes), '(?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
         );
 
-        // La clause WHERE évite de réécrire les cotations inchangées
+        // La clause WHERE évite de réécrire les cotations inchangées : elles gardent aussi leur provenance
         return (int) $connection->executeStatement(
             <<<SQL
-                INSERT INTO quote (instrument_id, trading_date, open, high, low, close, adj_close, volume, imported_at)
+                INSERT INTO quote (instrument_id, trading_date, open, high, low, close, adj_close, volume, source, imported_at)
                 VALUES $rows
                 ON CONFLICT (instrument_id, trading_date) DO UPDATE SET
                     open = EXCLUDED.open,
@@ -246,6 +251,7 @@ class QuoteRepository extends ServiceEntityRepository
                     close = EXCLUDED.close,
                     adj_close = EXCLUDED.adj_close,
                     volume = EXCLUDED.volume,
+                    source = EXCLUDED.source,
                     imported_at = EXCLUDED.imported_at
                 WHERE (quote.open, quote.high, quote.low, quote.close, quote.adj_close, quote.volume)
                     IS DISTINCT FROM
