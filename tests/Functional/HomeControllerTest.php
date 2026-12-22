@@ -130,6 +130,8 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('#strategy-levels input[name="strategy-levels"][value="pending"][checked]');
         self::assertSame(['Achat R3', '18,48 € CAC 7 360,00', '26,08 %'], $this->activeStrategyCells('pending'));
         self::assertSelectorTextContains('#active-strategy-last-high', '--');
+        self::assertSelectorTextContains('#active-strategy-pending', 'Plus haut');
+        self::assertSelectorTextSame('#active-strategy-pending thead th', "Cible d'achat");
         self::assertSame('Écart avant achat', trim($this->client->getCrawler()->filter('#active-strategy-pending thead th')->last()->text()));
     }
 
