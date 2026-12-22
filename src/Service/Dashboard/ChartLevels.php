@@ -51,7 +51,7 @@ final readonly class ChartLevels implements \JsonSerializable
             $levels->add($this->underlyingSymbol(), $nextCycle->getReferenceHigh(), 'Plus haut', self::REFERENCE);
         }
         foreach ($this->dashboard->pendingOrders as $order) {
-            $title = $this->rankTitle('Achat', $order->getRank());
+            $title = $this->rankTitle('+', $order->getRank());
             $levels->add($this->underlyingSymbol(), $order->getUnderlyingBuyLimit(), $title, self::TRIGGER);
             $levels->add($this->vehicleSymbol(), $order->getVehicleBuyLimit(), $title, self::TRIGGER);
         }
@@ -70,9 +70,9 @@ final readonly class ChartLevels implements \JsonSerializable
         $levels = new LevelCollector();
         foreach ($this->dashboard->tradingLines as $held) {
             $rank = $held->line->getRank();
-            $levels->add($this->underlyingSymbol(), $held->line->getUnderlyingBuyLimit(), $this->rankTitle('Achat', $rank), self::REFERENCE);
-            $levels->add($this->vehicleSymbol(), $held->buyPrice, $this->rankTitle('Achat', $rank), self::REFERENCE);
-            $levels->add($this->vehicleSymbol(), $held->line->getVehicleSellTarget(), $this->rankTitle('Cible', $rank), self::TRIGGER);
+            $levels->add($this->underlyingSymbol(), $held->line->getUnderlyingBuyLimit(), $this->rankTitle('+', $rank), self::REFERENCE);
+            $levels->add($this->vehicleSymbol(), $held->buyPrice, $this->rankTitle('+', $rank), self::REFERENCE);
+            $levels->add($this->vehicleSymbol(), $held->line->getVehicleSellTarget(), $this->rankTitle('-', $rank), self::TRIGGER);
         }
         $this->addPru($levels);
 
@@ -98,9 +98,12 @@ final readonly class ChartLevels implements \JsonSerializable
         return null;
     }
 
-    private function rankTitle(string $prefix, ?int $rank): string
+    /**
+     * Libellé court (« +R1 » : achat, « -R1 » : cible), pour masquer le moins possible les dernières bougies.
+     */
+    private function rankTitle(string $sign, ?int $rank): string
     {
-        return null === $rank ? $prefix : sprintf('%s R%d', $prefix, $rank);
+        return null === $rank ? $sign : sprintf('%sR%d', $sign, $rank);
     }
 
     private function vehicleSymbol(): string
