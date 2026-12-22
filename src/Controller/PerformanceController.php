@@ -24,7 +24,7 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
  */
 final class PerformanceController extends AbstractController
 {
-    /** Durée pendant laquelle le navigateur garde les simulations d'une version (secondes) : une nouvelle séance la change */
+    /** Durée pendant laquelle le navigateur garde les simulations d'une version (secondes) : des cours modifiés la changent */
     private const SIMULATION_MAX_AGE = 7 * 86_400;
 
     /** Regroupements proposés, le premier par défaut */

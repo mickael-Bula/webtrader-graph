@@ -50,13 +50,18 @@ final readonly class SimulationRunner
     }
 
     /**
-     * Date de la dernière cotation du LVC : les simulations ne changent pas tant qu'elle reste la même.
+     * Empreinte des cours du LVC et du CAC : les simulations ne changent pas tant qu'elle reste la même. Elle change avec
+     * une nouvelle séance, mais aussi avec une séance passée comblée ou corrigée.
+     *
+     * @return string|null Null tant qu'il n'y a aucune cotation
      *
      * @throws \DomainException si le LVC n'existe pas
      */
-    public function lastMarketDate(): ?\DateTimeImmutable
+    public function quotesFingerprint(): ?string
     {
-        return $this->quoteRepository->findLastTradingDate($this->vehicle());
+        $vehicle = $this->vehicle();
+
+        return $this->quoteRepository->findFingerprint(array_filter([$vehicle, $vehicle->getUnderlying()]));
     }
 
     /**
