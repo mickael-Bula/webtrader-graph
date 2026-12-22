@@ -8,6 +8,7 @@ l'import. **L'API de Yahoo n'est pas officielle : elle peut changer sans préavi
 | Action | Commande |
 |---|---|
 | Créer les instruments CAC et LVC | `php bin/console app:instruments:init` |
+| Enregistrer les jours fériés d'Euronext, de 2015 à l'année prochaine | `php bin/console app:calendar:init` |
 | Importer les nouveaux cours de tous les instruments actifs | `php bin/console app:quotes:import` |
 | Importer un seul instrument | `php bin/console app:quotes:import LVC.PA` |
 | Réimporter depuis une date | `php bin/console app:quotes:import --from=2026-01-01` |
@@ -21,6 +22,7 @@ Remplir la base la première fois :
 
 ```bash
 php bin/console app:instruments:init
+php bin/console app:calendar:init
 php bin/console app:quotes:import
 ```
 
@@ -104,6 +106,24 @@ curl -A "Mozilla/5.0" "https://live.euronext.com/en/ajax/AwlHistoricalPrice/getF
 - Cours identiques à ceux de Yahoo les jours où les deux sont complets, volumes compris.
 - CSV séparé par `;`, dates en `jj/mm/aaaa`, séances de la plus récente à la plus ancienne, une colonne de plus dans les lignes que dans l'en-tête. Le volume du CAC (`FR0003500008-XPAR`) vaut toujours 0.
 - Stooq (vérification anti-robot) et Boursorama (point d'accès supprimé) ne sont pas utilisables.
+
+## Calendrier des jours fériés
+
+Yahoo ne distinguant pas un jour férié d'une séance manquante, les jours de fermeture d'Euronext Paris sont
+enregistrés dans la table `market_holiday`. `EuronextCalendar` les calcule, sans source externe :
+
+| Fermé | Ouvert |
+|---|---|
+| 1er janvier, Vendredi saint, lundi de Pâques, 1er mai, 25 et 26 décembre | Tous les autres fériés français (8 mai, Ascension, lundi de Pentecôte, 14 juillet, 15 août, 1er et 11 novembre) ; 24 et 31 décembre, en séance écourtée |
+
+```bash
+php bin/console app:calendar:init                        # de 2015 à l'année prochaine
+php bin/console app:calendar:init --from=2027 --to=2028  # années choisies
+```
+
+- **On peut relancer la commande sans risque :** les jours déjà enregistrés ne sont pas modifiés.
+- **Une fermeture exceptionnelle s'ajoute à la main**, avec la place `PAR` : la commande ne l'efface pas.
+- **À relancer chaque année**, pour enregistrer les fériés de l'année suivante.
 
 ## Importer les cours : `QuoteImporter`
 
