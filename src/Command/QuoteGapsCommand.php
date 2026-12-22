@@ -72,12 +72,15 @@ final class QuoteGapsCommand extends Command
             return Command::SUCCESS;
         }
 
+        // PostgreSQL renvoie les dates dans le fuseau de la session (UTC sur le serveur) : elles sont affichées, comme dans
+        // les pages (filtre date de Twig), dans le fuseau de PHP
+        $timezone = new \DateTimeZone(date_default_timezone_get());
         $rows = [];
         foreach ($gaps as $gap) {
             $rows[] = [
                 $gap->getInstrument()?->getSymbol(),
                 $gap->getTradingDate()?->format('d/m/Y'),
-                $gap->getDetectedAt()->format('d/m/Y H:i'),
+                $gap->getDetectedAt()->setTimezone($timezone)->format('d/m/Y H:i'),
             ];
         }
         $io->table(['Instrument', 'Séance', 'Détectée le'], $rows);
