@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\MarketData;
 
 use Psr\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * Cotations de Yahoo Finance. L'API n'est pas officielle : voir docs/COTATIONS.md.
+ * Cotations de Yahoo Finance, source principale. L'API n'est pas officielle : voir docs/COTATIONS.md.
  */
+#[AsAlias(MarketDataProviderInterface::class)]
 final readonly class YahooFinanceProvider implements MarketDataProviderInterface
 {
     private const URL = 'https://query1.finance.yahoo.com/v8/finance/chart/';

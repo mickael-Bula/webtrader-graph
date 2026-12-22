@@ -106,8 +106,13 @@ curl -A "Mozilla/5.0" "https://live.euronext.com/en/ajax/AwlHistoricalPrice/getF
 
 - **Historique limité à environ 2 ans** (premier cours le 23/12/2024 lors du test) : suffisant pour combler un trou récent, pas pour remplacer Yahoo.
 - Cours identiques à ceux de Yahoo les jours où les deux sont complets, volumes compris.
-- CSV séparé par `;`, dates en `jj/mm/aaaa`, séances de la plus récente à la plus ancienne, une colonne de plus dans les lignes que dans l'en-tête. Le volume du CAC (`FR0003500008-XPAR`) vaut toujours 0.
+- CSV séparé par `;` : un BOM UTF-8, trois lignes de présentation (titre, période, ISIN), l'en-tête, puis une ligne par séance, de la plus récente à la plus ancienne. Dates en `jj/mm/aaaa` quel que soit `date_form`. Une colonne de plus dans les lignes que dans l'en-tête (prix moyen pondéré, vide pour un indice). Le volume du CAC (`FR0003500008-XPAR`) vaut toujours 0.
+- La séance du jour figure dans la réponse dès la clôture.
+- **Les cours ne sont pas ajustés des splits**, contrairement à ceux de Yahoo : un cours d'Euronext antérieur à un split n'est pas à la même échelle.
 - Stooq (vérification anti-robot) et Boursorama (point d'accès supprimé) ne sont pas utilisables.
+
+`EuronextProvider` sert de source de secours (voir « Séances manquantes ») : il n'est interrogé que pour les séances
+manquantes, et seulement pour un instrument qui a un ISIN et une place connue d'Euronext (`PAR`).
 
 ## Calendrier des jours fériés
 
@@ -144,7 +149,7 @@ Chaque import laisse une trace dans la table `quote_import` :
 | Statut | Signification |
 |---|---|
 | `success` | Tous les cours reçus sont valides et à jour en base |
-| `partial` | Des cours incohérents ou des séances sans échange ont été écartés, ou des séances manquent : leurs dates sont dans la colonne `error` |
+| `partial` | Des cours incohérents ou des séances sans échange ont été écartés, des séances manquent, ou Euronext en a comblé : leurs dates sont dans la colonne `error` |
 | `failed` | Yahoo ou la base a renvoyé une erreur, notée dans la colonne `error` |
 | `running` | Import en cours, ou interrompu brutalement |
 
@@ -176,11 +181,26 @@ php bin/console app:quotes:gaps ^FCHI --ignore=2015-12-31 --note="Absente chez Y
 
 Pour remplir le registre sur tout l'historique, après la mise en place : `php bin/console app:quotes:import --from=2015-01-01`.
 
+### Comblement par Euronext
+
+S'il reste des séances manquantes et que l'instrument a un ISIN, `QuoteImporter` demande à Euronext les cours de la
+plus ancienne à la plus récente, et enregistre ceux qu'il fournit **pour ces seules séances**, avec la provenance
+`euronext` (colonne `quote.source`).
+
+- **Euronext ne remplace jamais un cours de Yahoo.** Si Yahoo publie plus tard un cours pour la séance, il le remplace
+  seulement s'il est différent : un cours identique garde la provenance `euronext`.
+- **Un cours d'Euronext incohérent ou sans échange est écarté**, avec les mêmes règles que pour Yahoo : la séance
+  reste manquante.
+- **Si Euronext ne répond pas, l'import n'échoue pas** : les cours de Yahoo sont déjà enregistrés, l'import passe en
+  `partial` (« Euronext indisponible ») et les séances seront redemandées à l'import suivant.
+- Les séances comblées sont signalées dans la colonne `error` de l'import (« Séances comblées par Euronext »).
+
 ## Enregistrer les cours : l'upsert
 
 `QuoteRepository::upsert()` ajoute un cours s'il est absent et le met à jour s'il a changé.
 
 - **On peut réimporter sans risque :** pas de doublon, et les cours inchangés ne sont pas réécrits. Le nombre renvoyé correspond donc aux vrais changements.
+- **Chaque cours garde sa provenance** (`yahoo` ou `euronext`), réécrite seulement si les cours changent.
 - **C'est tout ou rien :** si la base refuse un seul cours, rien n'est enregistré. Les cours incohérents sont donc à écarter avant l'envoi.
 - **Les cours sont envoyés par lots de 500 :** l'historique complet depuis 2015 demande 7 requêtes par instrument.
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Entity;
 
+use App\Enum\QuoteSource;
 use App\Repository\QuoteRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
@@ -59,6 +60,9 @@ class Quote
     /** Non renseigné pour les indices */
     #[ORM\Column(type: Types::BIGINT, nullable: true)]
     private ?int $volume = null;
+
+    #[ORM\Column(length: 20, enumType: QuoteSource::class, options: ['default' => 'yahoo'])]
+    private QuoteSource $source = QuoteSource::YAHOO;
 
     #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
     private \DateTimeImmutable $importedAt;
@@ -165,6 +169,18 @@ class Quote
     public function setVolume(?int $volume): static
     {
         $this->volume = $volume;
+
+        return $this;
+    }
+
+    public function getSource(): QuoteSource
+    {
+        return $this->source;
+    }
+
+    public function setSource(QuoteSource $source): static
+    {
+        $this->source = $source;
 
         return $this;
     }
