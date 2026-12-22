@@ -50,6 +50,22 @@ class MarketHolidayRepository extends ServiceEntityRepository
     }
 
     /**
+     * Retourne les années de la période, bornes incluses, sans aucun jour fermé enregistré pour la place :
+     * leurs fériés seraient pris pour des séances manquantes.
+     *
+     * @return list<int>
+     */
+    public function findYearsWithoutHolidays(string $exchange, int $fromYear, int $toYear): array
+    {
+        $years = $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            'SELECT DISTINCT CAST(EXTRACT(YEAR FROM date) AS INT) FROM market_holiday WHERE exchange = ? AND date BETWEEN ? AND ?',
+            [$exchange, sprintf('%d-01-01', $fromYear), sprintf('%d-12-31', $toYear)],
+        );
+
+        return array_values(array_diff(range($fromYear, $toYear), array_map('intval', $years)));
+    }
+
+    /**
      * Retourne les jours fermés d'une place sur une période, bornes incluses, du premier au dernier.
      *
      * @return list<\DateTimeImmutable>
