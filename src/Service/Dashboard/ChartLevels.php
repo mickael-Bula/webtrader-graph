@@ -48,7 +48,7 @@ final readonly class ChartLevels implements \JsonSerializable
         $levels = new LevelCollector();
         $nextCycle = $this->nextCycle();
         if (null !== $nextCycle) {
-            $levels->add($this->underlyingSymbol(), $nextCycle->getReferenceHigh(), 'Plus haut', self::REFERENCE);
+            $levels->add($this->underlyingSymbol(), $nextCycle->getReferenceHigh(), 'Haut', self::REFERENCE);
         }
         foreach ($this->dashboard->pendingOrders as $order) {
             $title = $this->rankTitle('+', $order->getRank());

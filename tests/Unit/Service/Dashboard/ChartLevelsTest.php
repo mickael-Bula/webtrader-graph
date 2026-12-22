@@ -62,7 +62,7 @@ final class ChartLevelsTest extends TestCase
         $levels = $this->levels()['pending'];
 
         self::assertSame([
-            ['price' => 8131.0, 'title' => 'Plus haut', 'style' => 'reference'],
+            ['price' => 8131.0, 'title' => 'Haut', 'style' => 'reference'],
             ['price' => 7785.0, 'title' => '+R3', 'style' => 'trigger'],
             ['price' => 7643.14, 'title' => '+R1', 'style' => 'trigger'],
         ], $levels['^FCHI']);
@@ -109,7 +109,7 @@ final class ChartLevelsTest extends TestCase
             $cycle->setStatus(CycleStatus::RUNNING);
         }
 
-        self::assertNotContains('Plus haut', array_column($this->levels()['pending']['^FCHI'], 'title'));
+        self::assertNotContains('Haut', array_column($this->levels()['pending']['^FCHI'], 'title'));
     }
 
     public function testUnVehiculeSansSousJacentPorteTousLesNiveaux(): void
