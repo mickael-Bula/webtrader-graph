@@ -138,6 +138,41 @@ final class QuoteImporterTest extends KernelTestCase
         self::assertSame('Cours incohérents écartés : 04/12/2026', $import->getError());
     }
 
+    public function testLesSeancesSansEchangeSontEcarteesEtSignalees(): void
+    {
+        $provider = new FakeMarketDataProvider(new QuoteHistory([
+            $this->quote('2026-12-03', 44),
+            // Cours fixe sans volume : valeur indicative publiée par Yahoo, comme le 24/10/2025
+            new QuoteData(new \DateTimeImmutable('2026-12-04'), 44.4513, 44.4513, 44.4513, 44.4513, volume: 0),
+            $this->quote('2026-12-07', 46),
+        ]));
+
+        $this->importer($provider)->import($this->lvc);
+
+        self::assertSame(['44.0000', '46.0000'], $this->closes());
+        $import = $this->savedImport();
+        self::assertSame(ImportStatus::PARTIAL, $import->getStatus());
+        self::assertSame(2, $import->getRowsUpserted());
+        self::assertSame('Séances sans échange écartées : 04/12/2026', $import->getError());
+    }
+
+    public function testLesMotifsDeRejetSontCumules(): void
+    {
+        $provider = new FakeMarketDataProvider(new QuoteHistory([
+            new QuoteData(new \DateTimeImmutable('2026-12-03'), 45, 45, 45, 50),
+            new QuoteData(new \DateTimeImmutable('2026-12-04'), 44.4513, 44.4513, 44.4513, 44.4513, volume: 0),
+            $this->quote('2026-12-07', 46),
+        ]));
+
+        $this->importer($provider)->import($this->lvc);
+
+        self::assertSame(['46.0000'], $this->closes());
+        self::assertSame(
+            'Cours incohérents écartés : 03/12/2026 ; Séances sans échange écartées : 04/12/2026',
+            $this->savedImport()->getError(),
+        );
+    }
+
     public function testUnTelechargementImpossibleEstTrace(): void
     {
         $provider = new FakeMarketDataProvider(new MarketDataException('Yahoo ne répond pas.'));

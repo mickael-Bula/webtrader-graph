@@ -67,11 +67,43 @@ Les données sont dans `chart.result[0]` :
 | Les cours sont imprécis (`42.27000045776367`) | Arrondir à 4 décimales, comme en base |
 | Après le split 200:1 du LQQ (09/07/2026), les anciens cours sont déjà ajustés par Yahoo | Réimporter tout l'historique en cas de split : les cours déjà en base ne sont plus à la même échelle |
 | Le volume du CAC vaut 0 le jour même | Ne pas s'appuyer dessus |
+| Pour une séance sans échange ou dont il n'a pas les cours, Yahoo publie parfois un cours fixe (ouverture = haut = bas = clôture) sans volume : une valeur indicative, pas un prix négociable | Écarter la séance et la signaler (`partial`). Un volume inconnu ne suffit pas à l'écarter |
 
 Un split du véhicule fausserait aussi les lignes en cours (quantité, prix d'achat, cible) : elles seraient à corriger.
 
 **Qualité de l'historique :** depuis le 2 janvier 2015, 3 055 séances par instrument, sans doublon ni cours incohérent.
-Aucun split du LVC sur cette période.
+Aucun split du LVC sur cette période. Mais trois séances du LVC ont un cours fixe sans volume (voir ci-dessous).
+
+## Données manquantes ou fausses chez Yahoo
+
+Constats faits le 22 décembre 2026, en comparant l'historique de Yahoo depuis 2015 au calendrier d'Euronext :
+
+| Cas | Réponse de Yahoo | Exemples |
+|---|---|---|
+| Jour férié, le plus souvent | Aucune ligne, pour les deux instruments | Tous les fériés depuis 2015, sauf un |
+| Jour férié, plus rarement | CAC à `null`, LVC à cours fixe sans volume | 25/12/2019 |
+| Séance absente | Ligne à `null` dans l'historique journalier, alors que les barres horaires existent | LVC les 18/12 et 21/12/2026 |
+| Séance absente | Aucune ligne, pour les deux instruments | 31/12/2015 (séance courte, marché ouvert) |
+| Séance sans échange | Cours fixe sans volume, alors que le CAC cote | LVC le 25/05/2015 (lundi de Pentecôte) |
+| Cours inventé | Cours fixe sans volume, alors que la séance a eu lieu | LVC le 24/10/2025 : 44,4513 partout, au lieu de 44,715 / 44,75 / 43,82 / 44,425 (ouverture, haut, bas, clôture) |
+
+Yahoo ne permet donc pas, seul, de distinguer un jour férié d'une séance manquante. Autres constats :
+
+- **Une séance absente peut apparaître, puis disparaître.** Le soir même, la barre du jour est construite à partir des cours en temps réel. Le lendemain, elle est lue dans l'historique journalier, qui peut être vide. Le 21/12/2026, importé le soir même, était complet ; le lendemain, il était à `null`.
+- **Les barres horaires ne remplacent pas la séance.** Elles n'incluent pas le fixing de clôture : le 18/12/2026, la dernière barre donnait 43,715, contre une clôture officielle de 43,575.
+
+### Autre source : Euronext
+
+Euronext publie l'historique officiel par ISIN, sans clé (API non documentée, elle aussi susceptible de changer) :
+
+```bash
+curl -A "Mozilla/5.0" "https://live.euronext.com/en/ajax/AwlHistoricalPrice/getFullDownloadAjax/FR0010592014-XPAR?format=csv&decimal_separator=.&date_form=Y-m-d&op=&adjusted=&base100=&startdate=2026-12-15&enddate=2026-12-22"
+```
+
+- **Historique limité à environ 2 ans** (premier cours le 23/12/2024 lors du test) : suffisant pour combler un trou récent, pas pour remplacer Yahoo.
+- Cours identiques à ceux de Yahoo les jours où les deux sont complets, volumes compris.
+- CSV séparé par `;`, dates en `jj/mm/aaaa`, séances de la plus récente à la plus ancienne, une colonne de plus dans les lignes que dans l'en-tête. Le volume du CAC (`FR0003500008-XPAR`) vaut toujours 0.
+- Stooq (vérification anti-robot) et Boursorama (point d'accès supprimé) ne sont pas utilisables.
 
 ## Importer les cours : `QuoteImporter`
 
@@ -90,7 +122,7 @@ Chaque import laisse une trace dans la table `quote_import` :
 | Statut | Signification |
 |---|---|
 | `success` | Tous les cours reçus sont valides et à jour en base |
-| `partial` | Des cours incohérents ont été écartés : leurs dates sont dans la colonne `error` |
+| `partial` | Des cours incohérents ou des séances sans échange ont été écartés : leurs dates sont dans la colonne `error` |
 | `failed` | Yahoo ou la base a renvoyé une erreur, notée dans la colonne `error` |
 | `running` | Import en cours, ou interrompu brutalement |
 
