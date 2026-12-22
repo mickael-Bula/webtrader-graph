@@ -40,6 +40,24 @@ Plan 1 (LVC.PA) : 1 séance traitée (08/12/2026)
 - **Séances manquées :** elles sont toutes traitées au lancement suivant, dans l'ordre.
 - **Plusieurs plans :** si l'un échoue, les suivants sont quand même traités. La commande renvoie alors un code d'erreur.
 
+### Séance manquante : le moteur s'arrête
+
+Le moteur ne revient jamais sur une séance passée. Si le cours d'une séance manque pour le véhicule ou son sous-jacent
+(registre `quote_gap`, voir `docs/COTATIONS.md`), il traite les séances précédentes et s'arrête avant celle-ci :
+
+```
+Plan 1 (LVC.PA) : 1 séance traitée (07/12/2026)
+ [WARNING] Plan 1 (LVC.PA) : séances suspendues à partir du 08/12/2026, cours manquant pour LVC.PA. Elles seront
+           traitées dès que ce cours sera connu, ou après « app:quotes:gaps --ignore ».
+```
+
+- **La commande réussit quand même** : c'est un état prévu, qui se résout seul.
+- **Il reprend tout seul** dès que l'import reçoit le cours, de Yahoo ou d'Euronext : les séances suspendues sont
+  alors traitées dans l'ordre, comme des séances manquées.
+- **Si aucune source ne fournira le cours**, écarter la séance (`app:quotes:gaps SYMBOLE --ignore=… --note=…`) : le
+  moteur la saute et traite les suivantes.
+- Une séance manquante **antérieure** à la dernière séance traitée ne bloque rien : elle ne pourra plus être traitée.
+
 ## Automatisation
 
 `src/Schedule.php` planifie l'import à 18 h 40 et la stratégie à 18 h 45, du lundi au vendredi, à l'heure de Paris. Un second
