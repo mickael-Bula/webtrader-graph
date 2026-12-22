@@ -12,8 +12,9 @@ use Symfony\Contracts\Cache\ItemInterface;
  * Simulations d'un plan, calculées une fois par jour de cotation : une page n'attend le calcul (quelques secondes) que si
  * personne ne l'a lancé depuis le dernier import.
  *
- * La clé (version()) dépend des réglages, de la date de la dernière cotation et de la version du calcul. Une cotation
- * corrigée sans nouvelle séance ne la change pas : recalculer alors avec refresh(), avec $force.
+ * La clé (version()) dépend des réglages, de l'empreinte des cours du LVC et du CAC, et de la version du calcul : une
+ * nouvelle séance, une séance passée comblée ou corrigée la changent. Seul un cours corrigé à la main en SQL, sans mise à
+ * jour de sa date d'import, demande de recalculer avec refresh(), avec $force.
  */
 final readonly class CachedSimulations
 {
@@ -55,8 +56,8 @@ final readonly class CachedSimulations
     }
 
     /**
-     * Version des simulations du plan : elle change avec les réglages, la dernière cotation et le calcul. Peu coûteuse,
-     * elle ne lance aucune simulation : la page s'en sert pour que le navigateur garde les simulations d'une même version.
+     * Version des simulations du plan : elle change avec les réglages, les cours et le calcul. Peu coûteuse, elle ne lance
+     * aucune simulation : la page s'en sert pour que le navigateur garde les simulations d'une même version.
      *
      * @return string|null Null tant qu'il n'y a aucune cotation
      *
@@ -64,9 +65,9 @@ final readonly class CachedSimulations
      */
     public function version(TradingPlan $plan): ?string
     {
-        $lastDate = $this->runner->lastMarketDate();
+        $fingerprint = $this->runner->quotesFingerprint();
 
-        return null === $lastDate ? null : $this->versionOf($this->runner->parameters($plan), $lastDate);
+        return null === $fingerprint ? null : $this->versionOf($this->runner->parameters($plan), $fingerprint);
     }
 
     /**
@@ -75,14 +76,14 @@ final readonly class CachedSimulations
     private function fetch(TradingPlan $plan, bool $force): array
     {
         $parameters = $this->runner->parameters($plan);
-        $lastDate = $this->runner->lastMarketDate();
-        if (null === $lastDate) {
+        $fingerprint = $this->runner->quotesFingerprint();
+        if (null === $fingerprint) {
             return [[], false];
         }
 
         $isComputed = false;
         $simulations = $this->cacheSimulations->get(
-            'simulations_'.$this->versionOf($parameters, $lastDate),
+            'simulations_'.$this->versionOf($parameters, $fingerprint),
             function (ItemInterface $item) use ($parameters, &$isComputed): array {
                 $item->expiresAfter(self::LIFETIME);
                 $isComputed = true;
@@ -115,8 +116,8 @@ final readonly class CachedSimulations
         return $cached;
     }
 
-    private function versionOf(SimulationParameters $parameters, \DateTimeImmutable $lastDate): string
+    private function versionOf(SimulationParameters $parameters, string $quotesFingerprint): string
     {
-        return hash('xxh128', serialize([self::VERSION, $parameters, $lastDate->format('Y-m-d')]));
+        return hash('xxh128', serialize([self::VERSION, $parameters, $quotesFingerprint]));
     }
 }

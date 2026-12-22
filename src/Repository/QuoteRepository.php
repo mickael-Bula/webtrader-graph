@@ -10,6 +10,7 @@ use App\Enum\QuoteSource;
 use App\MarketData\MarketDay;
 use App\MarketData\QuoteData;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\ParameterType;
@@ -116,6 +117,32 @@ class QuoteRepository extends ServiceEntityRepository
         $days = $this->findMarketDays($vehicle, $lastDate->modify('-1 month'));
 
         return [] === $days ? null : $days[array_key_last($days)];
+    }
+
+    /**
+     * Retourne une empreinte des cours des instruments, qui change dès qu'un cours est ajouté, modifié ou supprimé :
+     * l'upsert ne réécrit une cotation, et sa date d'import, que si ses cours changent. Un cours corrigé à la main en
+     * SQL ne la change que si sa date d'import est aussi mise à jour.
+     *
+     * @param list<Instrument> $instruments
+     *
+     * @return string|null Null s'il n'y a aucune cotation
+     */
+    public function findFingerprint(array $instruments): ?string
+    {
+        $ids = array_map(
+            static fn (Instrument $instrument): int => $instrument->getId() ?? throw new \LogicException("L'instrument doit être enregistré."),
+            $instruments,
+        );
+
+        $row = $this->getEntityManager()->getConnection()->fetchAssociative(
+            'SELECT COUNT(*) AS quote_count, MAX(imported_at) AS last_import FROM quote WHERE instrument_id IN (?)',
+            [$ids],
+            [ArrayParameterType::INTEGER],
+        );
+
+        // Le nombre de cotations change avec une suppression, qui ne change pas la date du dernier import
+        return false === $row || 0 === (int) $row['quote_count'] ? null : sprintf('%d|%s', $row['quote_count'], $row['last_import']);
     }
 
     /**
