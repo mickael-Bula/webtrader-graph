@@ -12,6 +12,8 @@ l'import. **L'API de Yahoo n'est pas officielle : elle peut changer sans préavi
 | Importer les nouveaux cours de tous les instruments actifs | `php bin/console app:quotes:import` |
 | Importer un seul instrument | `php bin/console app:quotes:import LVC.PA` |
 | Réimporter depuis une date | `php bin/console app:quotes:import --from=2026-01-01` |
+| Lister les séances manquantes | `php bin/console app:quotes:gaps` |
+| Écarter une séance qu'aucune source ne fournira | `php bin/console app:quotes:gaps ^FCHI --ignore=2015-12-31 --note="motif"` |
 | Interroger Yahoo à la main (cours du CAC sur 5 jours) | `curl -A "Mozilla/5.0" "https://query1.finance.yahoo.com/v8/finance/chart/%5EFCHI?interval=1d&range=5d"` |
 
 Les commandes `app:…` écrivent dans la base de développement et peuvent être relancées sans risque. Créer les instruments avant le premier import.
@@ -133,7 +135,7 @@ La période dépend de la situation :
 | Situation | Cours téléchargés |
 |---|---|
 | Premier import | Tout l'historique, depuis la date `firstQuoteDate` de l'instrument (2015 pour le CAC et le LVC) |
-| Imports suivants | Depuis 7 jours avant la dernière séance connue, pour récupérer d'éventuelles corrections de Yahoo |
+| Imports suivants | Depuis 7 jours avant la dernière séance connue, pour récupérer d'éventuelles corrections de Yahoo, ou depuis la plus ancienne séance manquante si elle est antérieure |
 | Date imposée (`--from`) | Depuis cette date |
 | Split détecté sur la période | Tout l'historique |
 
@@ -142,11 +144,37 @@ Chaque import laisse une trace dans la table `quote_import` :
 | Statut | Signification |
 |---|---|
 | `success` | Tous les cours reçus sont valides et à jour en base |
-| `partial` | Des cours incohérents ou des séances sans échange ont été écartés : leurs dates sont dans la colonne `error` |
+| `partial` | Des cours incohérents ou des séances sans échange ont été écartés, ou des séances manquent : leurs dates sont dans la colonne `error` |
 | `failed` | Yahoo ou la base a renvoyé une erreur, notée dans la colonne `error` |
 | `running` | Import en cours, ou interrompu brutalement |
 
 La commande `app:quotes:import` renvoie un code d'erreur si au moins un import a échoué.
+
+## Séances manquantes : le registre `quote_gap`
+
+Après chaque import, `QuoteImporter` compare les cours enregistrés au calendrier de la place, sur la période importée :
+chaque jour ouvré qui n'est ni férié ni coté devient une séance manquante pour l'instrument.
+
+| État | Signification |
+|---|---|
+| `open` | Cours absent : l'import suivant reprend à cette date et le signale, tant qu'il n'est pas reçu |
+| `filled` | Cours reçu depuis |
+| `ignored` | Écartée à la main, avec un motif : ni retentée ni signalée |
+
+- **La séance du jour n'est contrôlée que le lendemain**, car elle n'est pas disponible avant 18 h 30.
+- **Il faut les fériés de chaque année de la période** (`app:calendar:init`). S'ils manquent, rien n'est cherché, et
+  l'import passe en `partial` avec le message « fériés de PAR absents ».
+- **Un instrument sans place de cotation** (`exchange` vide) n'est pas contrôlé.
+- **Une séance manquante ancienne fait retélécharger tout l'historique depuis sa date, à chaque import.** Si aucune
+  source ne la fournira, l'écarter.
+
+```bash
+php bin/console app:quotes:gaps                     # séances encore manquantes, tous instruments
+php bin/console app:quotes:gaps LVC.PA              # un seul instrument
+php bin/console app:quotes:gaps ^FCHI --ignore=2015-12-31 --note="Absente chez Yahoo, hors historique d'Euronext"
+```
+
+Pour remplir le registre sur tout l'historique, après la mise en place : `php bin/console app:quotes:import --from=2015-01-01`.
 
 ## Enregistrer les cours : l'upsert
 
