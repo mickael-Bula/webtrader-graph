@@ -8,6 +8,11 @@
 
 {% macro trend(value) %}{{ value >= 0 ? 'text-tv-green' : 'text-tv-red' }}{% endmacro %}
 
+{# Sort du reste de la ligne, ou parts CORE vendues en plus : « 5 en CORE », « + 5 CORE », « conservée » ; vide si seule la ligne est vendue #}
+{% macro sale_detail(decision) %}
+    {%- if not decision.sale %}conservée{% elseif decision.keptQuantity > 0 %}{{ decision.keptQuantity }} en CORE{% elseif decision.soldCoreQuantity > 0 %}+ {{ decision.soldCoreQuantity }} CORE{% endif -%}
+{% endmacro %}
+
 {% macro line_label(held) %}
     {%- set line = held.line -%}
     {%- if line.rank is not null %}Rang {{ line.rank }}{% else %}Reliquat{% endif %} · {{ held.buyDate|date('d/m/Y') -}}

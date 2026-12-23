@@ -12,14 +12,16 @@ use App\Entity\Line;
 final readonly class HeldLine
 {
     /**
-     * @param \DateTimeImmutable $buyDate  Séance de l'achat ; pour un reliquat CORE, celle de sa ligne d'origine
-     * @param float              $buyPrice Prix d'achat d'une part ; pour un reliquat CORE, celui de sa ligne d'origine
+     * @param \DateTimeImmutable $buyDate      Séance de l'achat ; pour un reliquat CORE, celle de sa ligne d'origine
+     * @param float              $buyPrice     Prix d'achat d'une part ; pour un reliquat CORE, celui de sa ligne d'origine
+     * @param ExpectedSale|null  $expectedSale Parts à revendre à la cible ; null pour une ligne sans cible
      */
     public function __construct(
         public Line $line,
         public \DateTimeImmutable $buyDate,
         public float $buyPrice,
         public float $close,
+        public ?ExpectedSale $expectedSale = null,
     ) {
     }
 

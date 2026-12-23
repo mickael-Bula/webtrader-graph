@@ -38,13 +38,14 @@
                 <th class="py-2 px-3 font-medium text-right">Valeur</th>
                 <th class="py-2 px-3 font-medium text-right"><span id="unrealized-header" class="cursor-help underline decoration-dotted underline-offset-4" title="Par ligne : hors frais. Le total comprend les frais d'achat, par le PRU.">+/- latente</span></th>
                 <th class="py-2 px-3 font-medium text-right">Cible</th>
+                <th class="py-2 px-3 font-medium text-right"><span id="to-sell-header" class="cursor-help underline decoration-dotted underline-offset-4" title="Parts à revendre à la cible, selon la phase courante (phase {{ valuation.phase.value }}). Chaque ligne est calculée séparément : la vente de l'une peut changer la quantité des suivantes.">À revendre</span></th>
                 <th class="py-2 px-4 font-medium text-right">Action</th>
             </tr>
         </thead>
 
         {% if dashboard.heldLineCount == 0 %}
             <tbody class="text-xs">
-                <tr><td colspan="8" class="py-6 px-4 text-center text-tv-muted">Aucune position en cours</td></tr>
+                <tr><td colspan="9" class="py-6 px-4 text-center text-tv-muted">Aucune position en cours</td></tr>
             </tbody>
         {% else %}
             {% if not core.empty %}
@@ -65,6 +66,7 @@
                         <td class="py-2 px-3 text-right font-semibold {{ money.trend(core.unrealizedPnl) }}">
                             {{ money.signed(core.unrealizedPnl) }} <span class="text-[10px]">({{ money.signed(core.unrealizedPnlPercent, '%') }})</span>
                         </td>
+                        <td class="py-2 px-3 text-right text-tv-muted">—</td>
                         <td class="py-2 px-3 text-right text-tv-muted">—</td>
                         <td class="py-2 px-4 text-right">
                             <a id="core-sell" href="{{ path('app_core_sell') }}" data-turbo-frame="_top" class="text-tv-muted hover:text-tv-red hover:underline">Vendre</a>
@@ -96,6 +98,7 @@
                         {{ money.signed(valuation.unrealizedPnl) }}
                         {% if dashboard.unrealizedPnlPercent is not null %}<span class="text-[10px]">({{ money.signed(dashboard.unrealizedPnlPercent, '%') }})</span>{% endif %}
                     </td>
+                    <td class="py-2 px-3"></td>
                     <td class="py-2 px-3"></td>
                     <td class="py-2 px-4"></td>
                 </tr>

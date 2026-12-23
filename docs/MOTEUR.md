@@ -278,6 +278,19 @@ recalculés.
 La vente est refusée si la quantité est nulle ou dépasse les parts détenues, si un cours n'est pas positif, si la date
 est future ou si elle précède l'achat des parts vendues.
 
+## Quantité à revendre
+
+L'onglet des positions en cours et la card « Stratégie active » indiquent les parts à revendre à la cible (`SaleForecaster`),
+avec les règles de vente du moteur :
+
+- **Phase :** celle du dernier cours. Le moteur retient celle du moment de la vente : si la hausse jusqu'à la cible change
+  la phase et la quantité, celle-ci est ajoutée en ambre, par exemple « 30 en phase 3 ».
+- **Prix :** la cible, ou le dernier cours s'il l'a déjà dépassée.
+- **Plusieurs lignes :** chacune est calculée séparément. La vente de l'une change l'exposition, donc parfois la quantité
+  des suivantes, notamment les parts CORE vendues en complément en phase 4.
+
+Une ligne CORE, ou sans cible, n'a pas de quantité à revendre.
+
 ## Prix d'achat réel
 
 Le moteur enregistre un achat à la limite, ou à l'ouverture si elle est plus basse. `ManualTrade::correctPurchasePrice()`
