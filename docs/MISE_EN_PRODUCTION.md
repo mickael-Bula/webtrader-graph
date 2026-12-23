@@ -5,7 +5,7 @@ Points à traiter avant de rendre l'application accessible en dehors du poste de
 | Point | État |
 |---|---|
 | Fermer l'inscription | Fait |
-| Créer un compte sans l'inscription | À faire |
+| Créer un compte sans l'inscription | Fait |
 
 ## Fermer l'inscription
 
@@ -29,4 +29,9 @@ Fermer l'inscription ne supprime pas les comptes déjà créés : vérifier la t
 
 ## Créer un compte sans l'inscription
 
-À faire : une commande `app:user:create`, qui demande l'email et le mot de passe.
+```bash
+php bin/console app:user:create
+```
+
+La commande demande l'email, puis le mot de passe deux fois, en saisie masquée. Les règles sont celles du formulaire d'inscription (`src/Validator/AccountPassword.php`) : 12 caractères au moins.
+Elle refuse de tourner sans terminal, et n'accepte pas le mot de passe en argument : il resterait dans l'historique du shell.
