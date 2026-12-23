@@ -13,12 +13,14 @@ use App\Enum\CashMovementType;
 use App\Enum\CycleStatus;
 use App\Enum\ExecutionSide;
 use App\Enum\LineStatus;
+use App\Enum\Phase;
 use App\MarketData\QuoteData;
 use App\Repository\QuoteRepository;
 use App\Service\Dashboard\Dashboard;
 use App\Service\Dashboard\DashboardData;
 use App\Service\Dashboard\HeldLine;
 use App\Tests\Integration\Engine\EngineTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Dernière séance le 4 décembre : LVC à 25 €.
@@ -169,6 +171,79 @@ final class DashboardDataTest extends EngineTestCase
 
         self::assertSame('2026-12-04', $dashboard->marketDay->date->format('Y-m-d'));
         self::assertSame(8300.0, $dashboard->valuation->cash);
+    }
+
+    /**
+     * Ligne de 30 parts achetées 22 €, cible à 26,40 € : seul le nombre de parts CORE, achetées 20 €, change la phase.
+     */
+    #[DataProvider('expectedSales')]
+    public function testPrevoitLesPartsARevendreSelonLaPhase(int $coreQuantity, Phase $phase, int $sold, int $kept, int $soldCore): void
+    {
+        $this->hold($coreQuantity, 20, '2026-12-01', isCore: true);
+        $this->hold(30, 22, '2026-12-02');
+
+        $dashboard = $this->build();
+        $sale = $dashboard->tradingLines[0]->expectedSale;
+
+        self::assertSame($phase, $dashboard->valuation->phase);
+        self::assertNotNull($sale);
+        self::assertSame([$sold, $kept, $soldCore], [$sale->decision->soldQuantity, $sale->decision->keptQuantity, $sale->decision->soldCoreQuantity]);
+        self::assertSame($phase, $sale->phaseAtTarget);
+        self::assertFalse($sale->changesAtTarget());
+    }
+
+    /**
+     * @return iterable<string, array{int, Phase, int, int, int}>
+     */
+    public static function expectedSales(): iterable
+    {
+        yield 'phase 1 : la ligne est conservée' => [40, Phase::ONE, 0, 0, 0];
+        yield 'phase 2 : 660 / 26,40 = 25 parts, 5 vont au CORE' => [60, Phase::TWO, 25, 5, 0];
+        yield 'phase 3 : toute la ligne' => [150, Phase::THREE, 30, 0, 0];
+        // Exposition de 7 920 € pour une limite de 7 020 € : 900 / 26,40 = 34,1, soit 35 parts
+        yield 'phase 4 : toute la ligne et 5 parts CORE' => [270, Phase::FOUR, 30, 0, 5];
+    }
+
+    /**
+     * Exposition de 48,8 % à 25 €, et de 50,2 % à la cible de 26,40 € : la vente se ferait en phase 3.
+     */
+    public function testSignaleUneQuantiteQuiChangeALaCible(): void
+    {
+        $this->hold(131, 20, '2026-12-01', isCore: true);
+        $this->hold(30, 22, '2026-12-02');
+
+        $dashboard = $this->build();
+        $sale = $dashboard->tradingLines[0]->expectedSale;
+
+        self::assertSame(Phase::TWO, $dashboard->valuation->phase);
+        self::assertNotNull($sale);
+        self::assertSame(25, $sale->decision->soldQuantity);
+        self::assertSame(Phase::THREE, $sale->phaseAtTarget);
+        self::assertSame(30, $sale->decisionAtTarget->soldQuantity);
+        self::assertTrue($sale->changesAtTarget());
+    }
+
+    /**
+     * Cible de 24 € déjà dépassée par le cours de 25 € : 600 / 25 = 24 parts, et non 600 / 24 = 25.
+     */
+    public function testUneCibleDepasseeSeCalculeAuDernierCours(): void
+    {
+        $this->hold(60, 20, '2026-12-01', isCore: true);
+        $this->hold(30, 20, '2026-12-02');
+
+        self::assertSame(24, $this->build()->tradingLines[0]->expectedSale?->decision->soldQuantity);
+    }
+
+    public function testSansCibleAucuneVenteNEstPrevue(): void
+    {
+        $this->hold(60, 20, '2026-12-01', isCore: true);
+        $this->hold(30, 22, '2026-12-02')->setVehicleSellTarget(null);
+        $this->entityManager->flush();
+
+        $dashboard = $this->build();
+
+        self::assertNull($dashboard->core->lines[0]->expectedSale);
+        self::assertNull($dashboard->tradingLines[0]->expectedSale);
     }
 
     /**
