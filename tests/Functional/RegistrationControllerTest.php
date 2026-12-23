@@ -112,6 +112,17 @@ final class RegistrationControllerTest extends WebTestCase
         self::assertSelectorTextSame('h1', 'Inscription');
     }
 
+    public function testLaPageDeConnexionNeProposePasUneInscriptionFermee(): void
+    {
+        $_ENV['REGISTRATION_ENABLED'] = '0';
+
+        $this->client->request('GET', '/connexion');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('form[action="/connexion"]');
+        self::assertSelectorNotExists('a[href="/inscription"]');
+    }
+
     private function submit(string $email, string $password, string $confirmation): void
     {
         $this->client->request('GET', '/inscription');
