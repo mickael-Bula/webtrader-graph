@@ -16,6 +16,7 @@ final readonly class StrategyRow
      * @param float|null              $underlyingLevel Seuil correspondant sur le sous-jacent (points), à titre d'information
      * @param float|null              $buyPrice        Prix d'achat de la position ; null pour un ordre en attente
      * @param \DateTimeImmutable|null $buyDate         Séance d'achat de la position ; null pour un ordre en attente
+     * @param ExpectedSale|null       $expectedSale    Parts à revendre à la cible ; null pour un ordre en attente ou une ligne sans cible
      */
     public function __construct(
         public string $label,
@@ -24,6 +25,7 @@ final readonly class StrategyRow
         public ?float $underlyingLevel,
         public ?float $buyPrice = null,
         public ?\DateTimeImmutable $buyDate = null,
+        public ?ExpectedSale $expectedSale = null,
     ) {
     }
 

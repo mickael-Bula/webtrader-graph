@@ -48,6 +48,7 @@ final readonly class ActiveStrategy
                 $this->toFloat($held->line->getUnderlyingSellTarget()),
                 $held->buyPrice,
                 $held->buyDate,
+                $held->expectedSale,
             );
         }
 

@@ -60,6 +60,18 @@
                                 <td class="py-1 text-right font-mono text-white whitespace-nowrap">
                                     {{ row.level is not null ? money.price(row.level) : '--' }}
                                     {% if row.underlyingLevel is not null %}<span class="block text-[10px] text-tv-muted">CAC {{ money.amount(row.underlyingLevel, '') }}</span>{% endif %}
+                                    {# Parts à revendre selon la phase courante, et celles de la phase à la cible si elles diffèrent #}
+                                    {% if row.expectedSale is not null %}
+                                        {% set sale = row.expectedSale %}
+                                        {% set detail = money.sale_detail(sale.decision) %}
+                                        <span class="strategy-to-sell block text-[10px] text-tv-text" title="Parts à revendre à la cible, selon la phase courante (phase {{ dashboard.valuation.phase.value }})">
+                                            {%- if sale.decision.sale %}revendre {{ sale.decision.soldQuantity }}{% if detail %} ({{ detail }}){% endif %}{% else %}{{ detail }}{% endif -%}
+                                        </span>
+                                        {% if sale.changesAtTarget %}
+                                            {% set targetDetail = money.sale_detail(sale.decisionAtTarget) %}
+                                            <span class="strategy-to-sell-at-target block text-[10px] text-tv-amber" title="La hausse du cours jusqu'à la cible ferait passer le plan en phase {{ sale.phaseAtTarget.value }} : la vente suivrait alors cette phase.">{{ sale.decisionAtTarget.soldQuantity }}{% if targetDetail %} ({{ targetDetail }}){% endif %} en phase {{ sale.phaseAtTarget.value }}</span>
+                                        {% endif %}
+                                    {% endif %}
                                 </td>
                                 <td class="py-1 text-right font-mono font-bold whitespace-nowrap {{ row.reached ? 'text-tv-green' : 'text-white' }}">
                                     {{ row.gapPercent is not null ? money.amount(row.gapPercent, '%') : '--' }}

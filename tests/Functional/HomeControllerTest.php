@@ -117,11 +117,38 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorNotExists('#active-strategy-held[hidden]');
         self::assertSelectorExists('#active-strategy-pending[hidden]');
         self::assertSame(
-            ['Cible R2 acheté 22,00 € le 02/12/2026', '26,40 €', '5,60 %'],
+            ['Cible R2 acheté 22,00 € le 02/12/2026', '26,40 € conservée', '5,60 %'],
             $this->activeStrategyCells('held'),
         );
         self::assertSelectorTextSame('#active-strategy-entry', '7 520,00');
         self::assertSame('Écart avant revente', trim($this->client->getCrawler()->filter('#active-strategy-held thead th')->last()->text()));
+    }
+
+    /**
+     * Mêmes situations que l'onglet des positions en cours.
+     *
+     * @param list<int> $phaseThresholds
+     */
+    #[DataProvider('strategySales')]
+    public function testLaStrategieActiveIndiqueLesPartsARevendre(array $phaseThresholds, string $expected): void
+    {
+        $this->createPortfolio($phaseThresholds);
+
+        $this->client->request('GET', '/');
+
+        self::assertSame($expected, $this->activeStrategyCells('held')[1]);
+        self::assertSelectorNotExists('#active-strategy-pending .strategy-to-sell');
+    }
+
+    /**
+     * @return iterable<string, array{list<int>, string}>
+     */
+    public static function strategySales(): iterable
+    {
+        yield 'phase 2' => [[20, 50, 75], '26,40 € revendre 25 (5 en CORE)'];
+        yield 'phase 3' => [[10, 20, 75], '26,40 € revendre 30'];
+        yield 'phase 4' => [[1, 2, 3], '26,40 € revendre 30 (+ 32 CORE)'];
+        yield 'phase 2, puis 3 à la cible' => [[10, 23, 75], '26,40 € revendre 25 (5 en CORE) 30 en phase 3'];
     }
 
     public function testLaStrategieActiveBasculeSurLesOrdresEnAttenteSansPositionEnCours(): void
