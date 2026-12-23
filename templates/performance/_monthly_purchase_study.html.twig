@@ -1,0 +1,48 @@
+{# Étude ponctuelle du 23/12/2026, aux chiffres figés : ils ne sont pas recalculés avec les nouvelles cotations #}
+<div id="monthly-purchase-study" class="mt-4 pt-2 border-t border-tv-border text-xs leading-relaxed text-tv-muted">
+    <h3 class="font-semibold text-white">Étude : des achats mensuels pour investir plus vite, sans résultat significatif</h3>
+    <p class="mt-1">
+        Nous avons testé le remplacement des achats sur repli de la phase 1 par un achat mensuel de 5 % du portefeuille,
+        conservé en CORE, jusqu'à 25 % d'exposition. Cette phase dure alors 4 mois au lieu de 6 (médianes), mais le rendement
+        annuel moyen ne progresse pas : 9,8 % contre 10,0 %. Cumuler achats mensuels et replis donne 10,4 %, un écart trop
+        faible pour conclure. La stratégie reste donc inchangée.
+    </p>
+    <details class="mt-2">
+        <summary class="cursor-pointer text-tv-blue hover:underline">Résultats détaillés</summary>
+        <div class="mt-2 overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs tabular-nums whitespace-nowrap">
+                <caption class="sr-only">Stratégie actuelle comparée aux deux variantes avec achats mensuels</caption>
+                <thead>
+                    <tr class="text-[11px] uppercase tracking-wider text-tv-muted border-b border-tv-border">
+                        <th scope="col" class="py-2 pr-2 font-medium">Mesure</th>
+                        <th scope="col" class="py-2 px-2 font-medium text-right">Stratégie actuelle</th>
+                        <th scope="col" class="py-2 px-2 font-medium text-right">Mensuel seul</th>
+                        <th scope="col" class="py-2 pl-2 font-medium text-right">Mensuel + replis</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-tv-border/60">
+                    {% for label, values in {
+                        'Rendement annuel moyen': ['+10,0 %', '+9,8 %', '+10,4 %'],
+                        'Gain moyen après un an': ['+7,4 %', '+5,5 %', '+8,2 %'],
+                        'Repli maximal moyen': ['-32,8 %', '-33,5 %', '-34,2 %'],
+                        'Délai médian pour atteindre 25 %': ['6,2 mois', '4,0 mois', '3,0 mois'],
+                        'Délai le plus long': ['23,8 mois', '6,1 mois', '4,1 mois'],
+                        'Départs où la variante fait mieux': ['—', '50 sur 131', '78 sur 131'],
+                    } %}
+                        <tr>
+                            <th scope="row" class="py-2 pr-2 font-medium text-tv-text">{{ label }}</th>
+                            {% for value in values %}
+                                <td class="py-2 {{ loop.last ? 'pl-2' : 'px-2' }} text-right text-tv-text">{{ value }}</td>
+                            {% endfor %}
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </details>
+    <p class="mt-2 text-[11px]">
+        Étude du 23/12/2026, sur 131 dates de départ (une par mois, de février 2015 à décembre 2025), chacune simulée jusqu'au
+        21/12/2026 : ces moyennes ne se comparent pas au tableau ci-dessus, qui part de chaque 1er janvier. Les périodes se
+        chevauchent, et les performances passées ne préjugent pas des performances futures.
+    </p>
+</div>
