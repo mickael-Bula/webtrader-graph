@@ -6,6 +6,7 @@ Points à traiter avant de rendre l'application accessible en dehors du poste de
 |---|---|
 | Fermer l'inscription | Fait |
 | Créer un compte sans l'inscription | Fait |
+| Remplacer un mot de passe trop court | Commande disponible, à lancer sur chaque compte concerné |
 
 ## Fermer l'inscription
 
@@ -35,3 +36,15 @@ php bin/console app:user:create
 
 La commande demande l'email, puis le mot de passe deux fois, en saisie masquée. Les règles sont celles du formulaire d'inscription (`src/Validator/AccountPassword.php`) : 12 caractères au moins.
 Elle refuse de tourner sans terminal, et n'accepte pas le mot de passe en argument : il resterait dans l'historique du shell.
+
+## Remplacer un mot de passe
+
+```bash
+php bin/console app:user:password
+```
+
+La commande demande l'email du compte, puis le nouveau mot de passe deux fois, avec les mêmes règles qu'à la création.
+Elle ne demande pas l'ancien : elle sert aussi en cas d'oubli, et l'accès au serveur suffit pour la lancer.
+Les sessions ouvertes de ce compte sont déconnectées.
+
+Un mot de passe de moins de 12 caractères, créé avant cette règle, reste accepté à la connexion : le remplacer avant la mise en ligne.
