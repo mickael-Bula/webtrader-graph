@@ -23,6 +23,7 @@ use App\MarketData\QuoteData;
 use App\Repository\QuoteRepository;
 use App\Service\TradeLogger;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
@@ -217,18 +218,53 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorTextContains('#portfolio-summary', '+/- latente : +290,00 €');
 
         $core = $this->client->getCrawler()->filter('#core-summary td');
-        self::assertSame(['▸ CORE (1 ligne)', '40', '20,00 €', '25,00 €', '1 000,00 €', '+200,00 € (+25,00 %)', '—', 'Vendre'], $core->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['▸ CORE (1 ligne)', '40', '20,00 €', '25,00 €', '1 000,00 €', '+200,00 € (+25,00 %)', '—', '—', 'Vendre'], $core->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
         self::assertSelectorExists('#core-details.hidden');
         self::assertSelectorTextContains('#core-details', 'Rang 1 · 01/12/2026');
         // Les parts CORE se vendent depuis la synthèse, pas ligne par ligne
         self::assertSelectorNotExists('#core-details a.line-sell');
 
         $trading = $this->client->getCrawler()->filter('#trading-lines td');
-        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €', 'Corriger Vendre'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
+        self::assertSame(['Rang 2 · 02/12/2026', '30', '22,00 €', '25,00 €', '750,00 €', '+90,00 € (+13,64 %)', '26,40 €', '0 (conservée)', 'Corriger Vendre'], $trading->each(static fn ($cell): string => trim(preg_replace('/\s+/', ' ', $cell->text()) ?? '')));
 
         // PRU fiscal : (800 + 660) / 70 = 20,86 €
         self::assertSelectorTextContains('#plan-total', '20,86 € PRU');
         self::assertSelectorTextContains('#plan-total', '1 750,00 €');
+    }
+
+    /**
+     * 30 parts achetées 22 €, cible à 26,40 €. Exposition de 22,5 % au dernier cours, et de 23,4 % à la cible.
+     *
+     * @param list<int> $phaseThresholds
+     */
+    #[DataProvider('quantitiesToSell')]
+    public function testAfficheLaQuantiteARevendreSelonLaPhase(array $phaseThresholds, int $phase, string $expected): void
+    {
+        $this->createPortfolio($phaseThresholds);
+
+        $crawler = $this->client->request('GET', '/');
+
+        self::assertSame($expected, $crawler->filter('#trading-lines td.line-to-sell')->text());
+        self::assertSame('—', $crawler->filter('#core-details td.line-to-sell')->text());
+        self::assertStringContainsString(sprintf('(phase %d)', $phase), (string) $crawler->filter('#to-sell-header')->attr('title'));
+        // Chaque ligne du tableau a autant de cellules que l'en-tête
+        $headers = $crawler->filter('#tab-positions thead th')->count();
+        foreach (['#core-summary', '#core-details', '#trading-lines', '#plan-total'] as $block) {
+            self::assertCount($headers, $crawler->filter($block.' tr')->first()->filter('td'), $block);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{list<int>, int, string}>
+     */
+    public static function quantitiesToSell(): iterable
+    {
+        yield 'phase 1' => [[25, 50, 75], 1, '0 (conservée)'];
+        yield 'phase 2' => [[20, 50, 75], 2, '25 (5 en CORE)'];
+        yield 'phase 3' => [[10, 20, 75], 3, '30'];
+        // Exposition de 1 848 € pour une limite de 236,64 € : 62 parts, dont les 30 de la ligne
+        yield 'phase 4' => [[1, 2, 3], 4, '30 (+ 32 CORE)'];
+        yield 'phase 2, puis 3 à la cible' => [[10, 23, 75], 2, '25 (5 en CORE) 30 en phase 3'];
     }
 
     public function testSansOrdreEnAttenteToutesLesEspecesSontDisponibles(): void

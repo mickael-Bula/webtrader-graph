@@ -10,6 +10,20 @@
         {{ money.signed(held.unrealizedPnl) }} <span class="text-[10px]">({{ money.signed(held.unrealizedPnlPercent, '%') }})</span>
     </td>
     <td class="py-2 px-3 text-right text-tv-muted">{{ line.vehicleSellTarget is null ? '—' : money.amount(line.vehicleSellTarget) }}</td>
+    {# Parts à revendre selon la phase courante, et celles de la phase à la cible si elles diffèrent #}
+    <td class="line-to-sell py-2 px-3 text-right text-tv-text whitespace-nowrap">
+        {% set sale = held.expectedSale %}
+        {% if sale is null %}
+            —
+        {% else %}
+            {% set detail = money.sale_detail(sale.decision) %}
+            {{ sale.decision.soldQuantity }}{% if detail %} <span class="text-[10px] text-tv-muted">({{ detail }})</span>{% endif %}
+            {% if sale.changesAtTarget %}
+                {% set targetDetail = money.sale_detail(sale.decisionAtTarget) %}
+                <span class="line-to-sell-at-target block text-[10px] text-tv-amber" title="La hausse du cours jusqu'à la cible ferait passer le plan en phase {{ sale.phaseAtTarget.value }} : la vente suivrait alors cette phase.">{{ sale.decisionAtTarget.soldQuantity }}{% if targetDetail %} ({{ targetDetail }}){% endif %} en phase {{ sale.phaseAtTarget.value }}</span>
+            {% endif %}
+        {% endif %}
+    </td>
     <td class="py-2 px-4 text-right">
         <a href="{{ path('app_position_price', {id: line.id}) }}" data-turbo-frame="_top" title="{{ line.parentLine ? "Corriger le prix d'achat de la ligne d'origine" : "Corriger le prix d'achat" }}" class="line-price text-tv-muted hover:text-tv-blue hover:underline">Corriger</a>
         {# Les parts CORE se vendent depuis la ligne de synthèse du CORE #}
