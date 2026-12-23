@@ -34,9 +34,11 @@
                 </button>
             </form>
 
-            <p class="mt-4 text-sm text-tv-muted">
-                Pas encore de compte ? <a href="{{ path('app_register') }}" class="text-tv-blue hover:underline">S'inscrire</a>
-            </p>
+            {% if registration_enabled %}
+                <p class="mt-4 text-sm text-tv-muted">
+                    Pas encore de compte ? <a href="{{ path('app_register') }}" class="text-tv-blue hover:underline">S'inscrire</a>
+                </p>
+            {% endif %}
         </div>
     </main>
 {% endblock %}

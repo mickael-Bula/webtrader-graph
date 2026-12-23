@@ -17,10 +17,19 @@ final class RegistrationControllerTest extends WebTestCase
     private const PASSWORD = 'mot-de-passe-long';
 
     private KernelBrowser $client;
+    private string $initialRegistrationEnabled;
 
     protected function setUp(): void
     {
         $this->client = self::createClient();
+        $this->initialRegistrationEnabled = $_ENV['REGISTRATION_ENABLED'];
+    }
+
+    protected function tearDown(): void
+    {
+        $_ENV['REGISTRATION_ENABLED'] = $this->initialRegistrationEnabled;
+
+        parent::tearDown();
     }
 
     public function testCreeUnCompteEtPresenteLaStrategie(): void
@@ -74,6 +83,25 @@ final class RegistrationControllerTest extends WebTestCase
         self::assertResponseRedirects('/');
     }
 
+    #[TestWith(['GET'])]
+    #[TestWith(['POST'])]
+    public function testLInscriptionFermeeEstIntrouvable(string $method): void
+    {
+        // Lue au premier usage du contrôleur, donc après le démarrage du noyau
+        $_ENV['REGISTRATION_ENABLED'] = '0';
+
+        $this->client->request($method, '/inscription', 'POST' === $method ? [
+            'registration' => [
+                'email' => 'trader@example.com',
+                'plainPassword' => ['first' => self::PASSWORD, 'second' => self::PASSWORD],
+                '_token' => 'csrf-token',
+            ],
+        ] : [], server: ['HTTP_ORIGIN' => 'http://localhost']);
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame(0, self::getContainer()->get(UserRepository::class)->count());
+    }
+
     public function testLaPageDeConnexionMeneALInscription(): void
     {
         $this->client->request('GET', '/connexion');
@@ -82,6 +110,17 @@ final class RegistrationControllerTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
         self::assertSelectorTextSame('h1', 'Inscription');
+    }
+
+    public function testLaPageDeConnexionNeProposePasUneInscriptionFermee(): void
+    {
+        $_ENV['REGISTRATION_ENABLED'] = '0';
+
+        $this->client->request('GET', '/connexion');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('form[action="/connexion"]');
+        self::assertSelectorNotExists('a[href="/inscription"]');
     }
 
     private function submit(string $email, string $password, string $confirmation): void
