@@ -5,6 +5,9 @@
 // Préfixe des clés de stockage, suivi du symbole de l'actif
 const STORAGE_PREFIX = 'webtrader.drawings.';
 
+// Préfixe des copies gardées dans le navigateur une fois les tracés repris en base
+const ARCHIVE_PREFIX = 'webtrader.imported-drawings.';
+
 // Version du format enregistré, pour pouvoir le faire évoluer (ou le reprendre en base) sans perdre les tracés
 const FORMAT_VERSION = 1;
 
@@ -47,6 +50,13 @@ const COLOR_PATTERN = /^#[0-9A-F]{6}$/i;
  */
 export function storageKey(symbol) {
     return STORAGE_PREFIX + symbol;
+}
+
+/**
+ * Clé de la copie des tracés d'un actif, une fois repris en base
+ */
+export function archiveKey(symbol) {
+    return ARCHIVE_PREFIX + symbol;
 }
 
 /**
@@ -384,6 +394,26 @@ export function loadDrawings(storage, symbol) {
 export function saveDrawings(storage, symbol, drawings) {
     try {
         storage.setItem(storageKey(symbol), JSON.stringify({ version: FORMAT_VERSION, drawings }));
+    } catch {
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * Met de côté les tracés d'un actif une fois repris en base : leur clé est renommée, pour qu'ils ne soient plus lus
+ * (loadDrawings) sans être perdus. Le contenu est gardé tel quel, tracés invalides compris.
+ * Renvoie false s'il n'y a rien à mettre de côté, ou si le navigateur refuse l'écriture : l'original reste alors en place.
+ */
+export function archiveDrawings(storage, symbol) {
+    try {
+        const content = storage.getItem(storageKey(symbol));
+        if (content === null) return false;
+
+        // La copie d'abord : si elle échoue, l'original n'est pas retiré
+        storage.setItem(archiveKey(symbol), content);
+        storage.removeItem(storageKey(symbol));
     } catch {
         return false;
     }

@@ -7,6 +7,8 @@ import {
     DRAWING_COLORS,
     DRAWING_WIDTHS,
     HIT_TOLERANCE_PX,
+    archiveDrawings,
+    archiveKey,
     createHorizontalLine,
     createTrendLine,
     distanceToSegment,
@@ -41,6 +43,7 @@ function fakeStorage(initial = {}) {
         items,
         getItem: (key) => (items.has(key) ? items.get(key) : null),
         setItem: (key, value) => items.set(key, String(value)),
+        removeItem: (key) => items.delete(key),
     };
 }
 
@@ -807,5 +810,51 @@ describe('épaisseur des tracés', () => {
         saveDrawings(storage, 'LVC.PA', drawings);
 
         assert.deepEqual(loadDrawings(storage, 'LVC.PA'), drawings);
+    });
+});
+
+describe('archiveDrawings', () => {
+    test('met les tracés de côté : ils ne sont plus lus, mais leur contenu est gardé tel quel', () => {
+        const content = JSON.stringify({ version: 1, drawings: [{ id: 'a', type: 'horizontal', price: 7500 }, { id: 'invalide' }] });
+        const storage = fakeStorage({ [storageKey('^FCHI')]: content });
+
+        assert.equal(archiveDrawings(storage, '^FCHI'), true);
+
+        assert.deepEqual(loadDrawings(storage, '^FCHI'), []);
+        assert.deepEqual([...storage.items], [[archiveKey('^FCHI'), content]]);
+    });
+
+    test('ne touche pas aux tracés des autres actifs', () => {
+        const storage = fakeStorage();
+        const drawings = [createHorizontalLine(41)];
+        saveDrawings(storage, '^FCHI', [createHorizontalLine(7500)]);
+        saveDrawings(storage, 'LVC.PA', drawings);
+
+        archiveDrawings(storage, '^FCHI');
+
+        assert.deepEqual(loadDrawings(storage, 'LVC.PA'), drawings);
+    });
+
+    test('sans tracé enregistré, ne fait rien et garde la copie précédente', () => {
+        const storage = fakeStorage({ [archiveKey('^FCHI')]: 'copie' });
+
+        assert.equal(archiveDrawings(storage, '^FCHI'), false);
+        assert.deepEqual([...storage.items], [[archiveKey('^FCHI'), 'copie']]);
+    });
+
+    test('garde l\'original si la copie est refusée', () => {
+        const storage = fakeStorage();
+        const drawings = [createHorizontalLine(7500)];
+        saveDrawings(storage, '^FCHI', drawings);
+        storage.setItem = () => {
+            throw new Error('QuotaExceededError');
+        };
+
+        assert.equal(archiveDrawings(storage, '^FCHI'), false);
+        assert.deepEqual(loadDrawings(storage, '^FCHI'), drawings);
+    });
+
+    test('ne fait rien si le stockage est désactivé', () => {
+        assert.equal(archiveDrawings(null, '^FCHI'), false);
     });
 });
