@@ -23,6 +23,11 @@ security:
                 check_path: app_login
                 default_target_path: app_home
                 enable_csrf: true
+            # 5 échecs par email et adresse IP, 25 par adresse IP (5 x max_attempts), par quart d'heure.
+            # Derrière un proxy, l'adresse IP n'est la bonne que si SYMFONY_TRUSTED_PROXIES est réglée.
+            login_throttling:
+                max_attempts: 5
+                interval: '15 minutes'
             logout:
                 path: /deconnexion
                 target: app_login

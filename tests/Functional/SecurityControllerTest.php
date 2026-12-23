@@ -22,6 +22,8 @@ final class SecurityControllerTest extends WebTestCase
     protected function setUp(): void
     {
         $this->client = self::createClient();
+        // Les tentatives comptées sont gardées sur le disque, d'un test et d'un lancement à l'autre
+        self::getContainer()->get('cache.rate_limiter')->clear();
 
         $this->user = (new User())->setEmail(self::EMAIL);
         $this->user->setPassword(self::getContainer()->get(UserPasswordHasherInterface::class)->hashPassword($this->user, self::PASSWORD));
@@ -53,6 +55,56 @@ final class SecurityControllerTest extends WebTestCase
         // Le même message dans les deux cas, pour ne pas révéler les comptes existants
         self::assertSelectorTextSame('[role="alert"]', 'Identifiants invalides.');
         self::assertInputValueSame('_username', $email);
+    }
+
+    public function testBloqueUnCompteApresCinqEchecs(): void
+    {
+        $this->failLogin(self::EMAIL, 5);
+        self::assertSelectorTextSame('[role="alert"]', 'Identifiants invalides.');
+
+        // Même le bon mot de passe est refusé, sinon le blocage ne ralentirait pas une recherche
+        $this->submitLogin(self::EMAIL, self::PASSWORD);
+
+        self::assertResponseRedirects('/connexion');
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('[role="alert"]', 'Trop de tentatives de connexion échouées, veuillez réessayer dans 15 minutes.');
+    }
+
+    public function testLeBlocageNeConcernePasUneAutreAdresseIp(): void
+    {
+        $this->failLogin(self::EMAIL, 6);
+
+        $this->client->setServerParameter('REMOTE_ADDR', '203.0.113.7');
+        $this->submitLogin(self::EMAIL, self::PASSWORD);
+
+        self::assertResponseRedirects('/');
+    }
+
+    public function testBloqueUneAdresseIpQuiEssaieDeNombreuxComptes(): void
+    {
+        for ($i = 1; $i <= 25; ++$i) {
+            $this->failLogin(sprintf('inconnu%d@example.com', $i), 1);
+        }
+        self::assertSelectorTextSame('[role="alert"]', 'Identifiants invalides.');
+
+        $this->submitLogin(self::EMAIL, self::PASSWORD);
+
+        self::assertResponseRedirects('/connexion');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('[role="alert"]', 'Trop de tentatives de connexion échouées');
+    }
+
+    public function testUneConnexionReussieRemetLeCompteurAZero(): void
+    {
+        $this->failLogin(self::EMAIL, 4);
+        $this->submitLogin(self::EMAIL, self::PASSWORD);
+        self::assertResponseRedirects('/');
+        $this->client->getCookieJar()->clear();
+
+        $this->failLogin(self::EMAIL, 4);
+        $this->submitLogin(self::EMAIL, self::PASSWORD);
+
+        self::assertResponseRedirects('/');
     }
 
     public function testRefuseUnFormulaireEnvoyeDepuisUnAutreSite(): void
@@ -87,6 +139,15 @@ final class SecurityControllerTest extends WebTestCase
         self::assertResponseRedirects('/connexion');
         $this->client->followRedirect();
         self::assertSelectorTextSame('h1', 'Connexion');
+    }
+
+    private function failLogin(string $email, int $times): void
+    {
+        for ($i = 0; $i < $times; ++$i) {
+            $this->submitLogin($email, 'mauvais');
+            self::assertResponseRedirects('/connexion');
+            $this->client->followRedirect();
+        }
     }
 
     private function submitLogin(string $email, string $password): void
