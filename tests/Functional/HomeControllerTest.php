@@ -66,6 +66,21 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('aside #period-portfolio', 'La comparaison de performance est absente.');
     }
 
+    /**
+     * Le JavaScript lit et enregistre les tracés à cette adresse, et affiche ses échecs dans le bandeau.
+     */
+    public function testLeGraphiqueSaitOuEnregistrerLesTraces(): void
+    {
+        $this->logIn();
+
+        $dashboard = $this->client->request('GET', '/')->filter('[data-controller="dashboard"]');
+
+        self::assertSame('/api/drawings/SYMBOL', $dashboard->attr('data-dashboard-drawings-url-value'));
+        self::assertNotEmpty($dashboard->attr('data-dashboard-drawings-token-value'));
+        self::assertSelectorExists('#drawings-error.hidden[role="alert"] [data-dashboard-target="drawingsErrorText"]');
+        self::assertSelectorExists('#drawings-error button[data-action="dashboard#hideDrawingsError"]');
+    }
+
     public function testLEnTeteProposeLaCalculatriceAvecUnLevierDeDeux(): void
     {
         $this->logIn();

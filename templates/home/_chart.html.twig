@@ -1,3 +1,9 @@
+<!-- Échec de lecture ou d'enregistrement des tracés, affiché par le JavaScript -->
+<div id="drawings-error" role="alert" data-dashboard-target="drawingsError" class="hidden flex items-center gap-3 px-4 py-1.5 text-xs border-b border-tv-border text-tv-red bg-tv-red/10">
+    <p data-dashboard-target="drawingsErrorText" class="flex-1"></p>
+    <button type="button" data-action="dashboard#hideDrawingsError" aria-label="Fermer le message" title="Fermer" class="shrink-0 leading-none text-base opacity-70 hover:opacity-100">×</button>
+</div>
+
 <!-- ZONE GRAPHIQUE PRINCIPAL -->
 <div class="relative flex-1 min-h-[380px] sm:min-h-[450px] lg:min-h-[480px] bg-tv-bg flex flex-col">
 
