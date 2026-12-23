@@ -104,6 +104,19 @@ final class PerformanceSimulationTest extends WebTestCase
         }
     }
 
+    public function testLaPagePresenteLEtudeDesAchatsMensuels(): void
+    {
+        $this->createPlan(new TradingPlan());
+        $this->client->loginUser($this->user);
+
+        $this->client->request('GET', '/performance');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#strategy-simulation #monthly-purchase-study h3', 'sans résultat significatif');
+        self::assertSelectorCount(6, '#monthly-purchase-study tbody tr');
+        self::assertSelectorTextSame('#monthly-purchase-study tbody tr:first-child', 'Rendement annuel moyen +10,0 % +9,8 % +10,4 %');
+    }
+
     public function testSansPlanLaSimulationEstImpossible(): void
     {
         $this->client->loginUser($this->user);
