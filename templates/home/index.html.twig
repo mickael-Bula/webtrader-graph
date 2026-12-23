@@ -8,7 +8,9 @@
 {% endblock %}
 
 {% block body %}
-    <div data-controller="dashboard" data-dashboard-quotes-url-value="{{ path('app_quotes', {symbol: 'SYMBOL'}) }}" class="contents">
+    <div data-controller="dashboard" data-dashboard-quotes-url-value="{{ path('app_quotes', {symbol: 'SYMBOL'}) }}"
+         data-dashboard-drawings-url-value="{{ path('app_chart_drawings', {symbol: 'SYMBOL'}) }}"
+         data-dashboard-drawings-token-value="{{ csrf_token('chart-drawings') }}" class="contents">
         {{ include('home/_header.html.twig') }}
 
         <!-- ==================== 2. CORPS PRINCIPAL (GRAPHIQUE + PANNEAU DROIT) ==================== -->

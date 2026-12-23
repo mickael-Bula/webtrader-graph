@@ -20,6 +20,7 @@ import { selectStrategyView, syncActiveStrategy } from '../dashboard/active_stra
 import { buildColorMenu, isColorMenuOpen, isInsideColorMenu, setColorMenuOpen, syncColorMenu } from '../dashboard/color_menu.js';
 import { confirmWithDialog } from '../confirm_dialog.js';
 import {
+    archiveDrawings,
     createHorizontalLine,
     createTrendLine,
     dragDelta,
@@ -32,11 +33,11 @@ import {
     moveDrawing,
     pickDrawingPart,
     removeDrawing,
-    saveDrawings,
     setDrawingColor,
     setDrawingWidth,
     toggleExtension,
 } from '../dashboard/drawings.js';
+import { createDrawingsStore } from '../dashboard/drawings_store.js';
 import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI } from '../dashboard/panels.js';
 import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dashboard/state.js';
@@ -90,8 +91,8 @@ function selectAsset(symbol) {
 }
 
 /**
- * Stockage du navigateur, ou null s'il est désactivé (son accès lève alors une exception) :
- * les tracés restent affichés jusqu'au rechargement, sans être enregistrés
+ * Stockage du navigateur, où étaient conservés les tracés avant leur enregistrement en base, ou null s'il est
+ * désactivé (son accès lève alors une exception) : il n'y a alors rien à reprendre
  */
 function browserStorage() {
     try {
@@ -222,8 +223,8 @@ function bindUIEvents(signal) {
  * Démarre le dashboard à l'affichage de la page et le nettoie quand Turbo la quitte
  */
 export default class extends Controller {
-    static values = { quotesUrl: String };
-    static targets = ['levels', 'tool'];
+    static values = { quotesUrl: String, drawingsUrl: String, drawingsToken: String };
+    static targets = ['levels', 'tool', 'drawingsError', 'drawingsErrorText'];
 
     connect() {
         this.abortController = new AbortController();
@@ -234,11 +235,20 @@ export default class extends Controller {
         // Tracé en cours de déplacement à la souris (voir startDrag), ou null
         this.drag = null;
         this.storage = browserStorage();
+        this.drawingsStore = createDrawingsStore({
+            urlTemplate: this.drawingsUrlValue,
+            token: this.drawingsTokenValue,
+            onError: (message, symbol) => this.showDrawingsError(message, symbol),
+        });
+        // Actifs dont les tracés affichés viennent du navigateur et ne sont pas encore en base
+        this.symbolsToImport = new Set();
+        // Actif concerné par le message d'erreur affiché, ou null
+        this.drawingsErrorSymbol = null;
 
         resetState();
         state.levels = this.hasLevelsTarget ? JSON.parse(this.levelsTarget.dataset.levels) : {};
         for (const symbol of Object.keys(ASSETS_CONFIG)) {
-            state.drawings[symbol] = loadDrawings(this.storage, symbol);
+            state.drawings[symbol] = [];
         }
         syncIndicatorMenu();
         this.syncStrategyLevels();
@@ -517,10 +527,60 @@ export default class extends Controller {
         // Une ligne effacée (Suppr, gomme, « Tout effacer ») n'est plus sélectionnée
         if (!drawings.some((drawing) => drawing.id === state.selectedDrawingId)) state.selectedDrawingId = null;
         syncDrawingButtons();
-        if (!saveDrawings(this.storage, symbol, drawings)) {
-            console.warn('Tracés non enregistrés : le stockage du navigateur est plein ou désactivé.');
-        }
+        this.storeDrawings(symbol, drawings);
         renderActiveChart(false);
+    }
+
+    /**
+     * Enregistre en base les tracés d'un actif, sans attendre : un échec est affiché par le store. Une fois repris en
+     * base, les tracés du navigateur sont mis de côté.
+     */
+    async storeDrawings(symbol, drawings) {
+        if (!await this.drawingsStore.save(symbol, drawings)) return;
+
+        if (this.drawingsErrorSymbol === symbol) this.hideDrawingsError();
+        if (this.symbolsToImport.delete(symbol)) archiveDrawings(this.storage, symbol);
+    }
+
+    /**
+     * Lit les tracés de tous les actifs. Un échec est affiché sans bloquer le graphique.
+     */
+    async loadAllDrawings(signal) {
+        await Promise.all(Object.keys(ASSETS_CONFIG).map(async (symbol) => {
+            try {
+                const { drawings, isSaved } = await this.drawingsStore.load(symbol, signal);
+                state.drawings[symbol] = isSaved ? drawings : this.drawingsToImport(symbol);
+            } catch (error) {
+                if (signal.aborted) return;
+                // fetch lève une TypeError si le serveur ne répond pas
+                const reason = error instanceof TypeError ? 'le serveur est injoignable.' : error.message;
+                this.showDrawingsError(`Tracés indisponibles : ${reason}`, symbol);
+            }
+        }));
+    }
+
+    /**
+     * Tracés d'un actif conservés par le navigateur, à reprendre en base car elle n'a encore rien pour cet actif
+     */
+    drawingsToImport(symbol) {
+        const drawings = loadDrawings(this.storage, symbol);
+        if (drawings.length > 0) this.symbolsToImport.add(symbol);
+
+        return drawings;
+    }
+
+    /**
+     * Affiche un échec de lecture ou d'enregistrement des tracés au-dessus du graphique
+     */
+    showDrawingsError(message, symbol) {
+        this.drawingsErrorSymbol = symbol;
+        this.drawingsErrorTextTarget.textContent = `${message} (${ASSETS_CONFIG[symbol].name})`;
+        this.drawingsErrorTarget.classList.remove('hidden');
+    }
+
+    hideDrawingsError() {
+        this.drawingsErrorSymbol = null;
+        this.drawingsErrorTarget.classList.add('hidden');
     }
 
     /**
@@ -734,7 +794,7 @@ export default class extends Controller {
     async start(signal) {
         showChartMessage('Chargement des cours…');
         try {
-            await loadMarketData(this.quotesUrlValue, signal);
+            await Promise.all([loadMarketData(this.quotesUrlValue, signal), this.loadAllDrawings(signal)]);
         } catch (error) {
             if (!signal.aborted) showChartMessage(error.message);
             return;
@@ -747,6 +807,8 @@ export default class extends Controller {
         renderActiveChart(true);
         bindUIEvents(signal);
         this.chartReady = true;
+
+        for (const symbol of this.symbolsToImport) this.storeDrawings(symbol, state.drawings[symbol]);
     }
 
     disconnect() {

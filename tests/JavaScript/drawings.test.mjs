@@ -1,4 +1,4 @@
-// Tests de la conservation des tracés du graphique. Lancement : node --test tests/JavaScript/
+// Tests des tracés du graphique. Lancement : node --test tests/JavaScript/
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -7,6 +7,8 @@ import {
     DRAWING_COLORS,
     DRAWING_WIDTHS,
     HIT_TOLERANCE_PX,
+    archiveDrawings,
+    archiveKey,
     createHorizontalLine,
     createTrendLine,
     distanceToSegment,
@@ -24,7 +26,6 @@ import {
     pickDrawingPart,
     removeDrawing,
     resolveAnchorTime,
-    saveDrawings,
     setDrawingColor,
     setDrawingWidth,
     storageKey,
@@ -41,7 +42,15 @@ function fakeStorage(initial = {}) {
         items,
         getItem: (key) => (items.has(key) ? items.get(key) : null),
         setItem: (key, value) => items.set(key, String(value)),
+        removeItem: (key) => items.delete(key),
     };
+}
+
+/**
+ * Enregistre des tracés comme le faisait le navigateur avant leur conservation en base (format version 1)
+ */
+function storeDrawings(storage, symbol, drawings) {
+    storage.setItem(storageKey(symbol), JSON.stringify({ version: 1, drawings }));
 }
 
 describe('createHorizontalLine', () => {
@@ -152,7 +161,7 @@ describe('createTrendLine', () => {
     test('se relit après enregistrement', () => {
         const storage = fakeStorage();
         const drawings = [createHorizontalLine(7500), createTrendLine(early, late)];
-        saveDrawings(storage, '^FCHI', drawings);
+        storeDrawings(storage, '^FCHI', drawings);
 
         assert.deepEqual(loadDrawings(storage, '^FCHI'), drawings);
     });
@@ -236,18 +245,18 @@ describe('distanceToSegment', () => {
     });
 });
 
-describe('loadDrawings et saveDrawings', () => {
+describe('loadDrawings', () => {
     test('relit les tracés enregistrés pour le même actif', () => {
         const storage = fakeStorage();
         const drawings = [createHorizontalLine(7500), createHorizontalLine(7900)];
 
-        assert.equal(saveDrawings(storage, '^FCHI', drawings), true);
+        storeDrawings(storage, '^FCHI', drawings);
         assert.deepEqual(loadDrawings(storage, '^FCHI'), drawings);
     });
 
     test('garde une liste distincte par actif', () => {
         const storage = fakeStorage();
-        saveDrawings(storage, '^FCHI', [createHorizontalLine(7500)]);
+        storeDrawings(storage, '^FCHI', [createHorizontalLine(7500)]);
 
         assert.deepEqual(loadDrawings(storage, 'LVC.PA'), []);
         assert.equal(storage.items.has(storageKey('^FCHI')), true);
@@ -284,12 +293,6 @@ describe('loadDrawings et saveDrawings', () => {
         const storage = { getItem: () => { throw new Error('SecurityError'); } };
 
         assert.deepEqual(loadDrawings(storage, '^FCHI'), []);
-    });
-
-    test('renvoie false quand l’écriture est refusée', () => {
-        const storage = { setItem: () => { throw new Error('QuotaExceededError'); } };
-
-        assert.equal(saveDrawings(storage, '^FCHI', [createHorizontalLine(41)]), false);
     });
 });
 
@@ -609,7 +612,7 @@ describe('toggleExtension et isExtended', () => {
     test('le tracé prolongé reste valide et se relit tel quel', () => {
         const storage = fakeStorage();
         const both = toggleExtension(toggleExtension(trend, 'left'), 'right');
-        saveDrawings(storage, 'LVC.PA', [both]);
+        storeDrawings(storage, 'LVC.PA', [both]);
 
         assert.ok(isValidDrawing(both));
         assert.deepEqual(loadDrawings(storage, 'LVC.PA'), [both]);
@@ -737,7 +740,7 @@ describe('couleur des tracés', () => {
     test('un tracé coloré se relit tel quel', () => {
         const storage = fakeStorage();
         const drawings = [setDrawingColor(support, '#FF5252'), setDrawingColor(trend, '#E040FB')];
-        saveDrawings(storage, '^FCHI', drawings);
+        storeDrawings(storage, '^FCHI', drawings);
 
         assert.deepEqual(loadDrawings(storage, '^FCHI'), drawings);
     });
@@ -804,8 +807,54 @@ describe('épaisseur des tracés', () => {
     test('un tracé épaissi se relit tel quel', () => {
         const storage = fakeStorage();
         const drawings = [setDrawingWidth(support, 3), setDrawingWidth(setDrawingColor(trend, '#E040FB'), 2)];
-        saveDrawings(storage, 'LVC.PA', drawings);
+        storeDrawings(storage, 'LVC.PA', drawings);
 
         assert.deepEqual(loadDrawings(storage, 'LVC.PA'), drawings);
+    });
+});
+
+describe('archiveDrawings', () => {
+    test('met les tracés de côté : ils ne sont plus lus, mais leur contenu est gardé tel quel', () => {
+        const content = JSON.stringify({ version: 1, drawings: [{ id: 'a', type: 'horizontal', price: 7500 }, { id: 'invalide' }] });
+        const storage = fakeStorage({ [storageKey('^FCHI')]: content });
+
+        assert.equal(archiveDrawings(storage, '^FCHI'), true);
+
+        assert.deepEqual(loadDrawings(storage, '^FCHI'), []);
+        assert.deepEqual([...storage.items], [[archiveKey('^FCHI'), content]]);
+    });
+
+    test('ne touche pas aux tracés des autres actifs', () => {
+        const storage = fakeStorage();
+        const drawings = [createHorizontalLine(41)];
+        storeDrawings(storage, '^FCHI', [createHorizontalLine(7500)]);
+        storeDrawings(storage, 'LVC.PA', drawings);
+
+        archiveDrawings(storage, '^FCHI');
+
+        assert.deepEqual(loadDrawings(storage, 'LVC.PA'), drawings);
+    });
+
+    test('sans tracé enregistré, ne fait rien et garde la copie précédente', () => {
+        const storage = fakeStorage({ [archiveKey('^FCHI')]: 'copie' });
+
+        assert.equal(archiveDrawings(storage, '^FCHI'), false);
+        assert.deepEqual([...storage.items], [[archiveKey('^FCHI'), 'copie']]);
+    });
+
+    test('garde l\'original si la copie est refusée', () => {
+        const storage = fakeStorage();
+        const drawings = [createHorizontalLine(7500)];
+        storeDrawings(storage, '^FCHI', drawings);
+        storage.setItem = () => {
+            throw new Error('QuotaExceededError');
+        };
+
+        assert.equal(archiveDrawings(storage, '^FCHI'), false);
+        assert.deepEqual(loadDrawings(storage, '^FCHI'), drawings);
+    });
+
+    test('ne fait rien si le stockage est désactivé', () => {
+        assert.equal(archiveDrawings(null, '^FCHI'), false);
     });
 });
