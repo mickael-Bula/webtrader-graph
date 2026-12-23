@@ -1,14 +1,17 @@
 // Tracés de l'utilisateur sur le graphique (supports et résistances, puis lignes de tendance),
-// conservés dans le navigateur, une liste par actif. Aucun accès à la page ni au graphique :
-// le stockage est passé en paramètre (localStorage dans le navigateur, un faux dans les tests).
+// une liste par actif. Aucun accès à la page ni au graphique. Ils sont conservés en base (voir drawings_store.js) ;
+// ce module lit encore ceux que le navigateur conservait auparavant, pour les reprendre : le stockage est alors passé en
+// paramètre (localStorage dans le navigateur, un faux dans les tests).
+//
+// Toute nouvelle option d'un tracé est aussi à ajouter à DrawingValidator (PHP), qui refuse les champs inconnus.
 
-// Préfixe des clés de stockage, suivi du symbole de l'actif
+// Préfixe des anciennes clés de stockage du navigateur, suivi du symbole de l'actif
 const STORAGE_PREFIX = 'webtrader.drawings.';
 
 // Préfixe des copies gardées dans le navigateur une fois les tracés repris en base
 const ARCHIVE_PREFIX = 'webtrader.imported-drawings.';
 
-// Version du format enregistré, pour pouvoir le faire évoluer (ou le reprendre en base) sans perdre les tracés
+// Version du format que le navigateur enregistrait
 const FORMAT_VERSION = 1;
 
 // Distance maximale, en pixels, entre un clic et la ligne qu'il désigne
@@ -46,7 +49,7 @@ export const DEFAULT_DRAWING_WIDTH = 1;
 const COLOR_PATTERN = /^#[0-9A-F]{6}$/i;
 
 /**
- * Clé de stockage des tracés d'un actif
+ * Ancienne clé de stockage des tracés d'un actif, dans le navigateur
  */
 export function storageKey(symbol) {
     return STORAGE_PREFIX + symbol;
@@ -348,7 +351,7 @@ export function duplicateDrawing(drawing, priceOffset, decimals) {
 }
 
 /**
- * Vérifie qu'un tracé lu dans le stockage est exploitable
+ * Vérifie qu'un tracé lu en base ou dans le navigateur est exploitable
  */
 export function isValidDrawing(drawing) {
     if (drawing === null || typeof drawing !== 'object' || typeof drawing.id !== 'string' || drawing.id === '') {
@@ -371,7 +374,7 @@ export function isValidDrawing(drawing) {
 }
 
 /**
- * Lit les tracés d'un actif. Un stockage vide, illisible ou d'un autre format donne une liste vide ;
+ * Lit les tracés d'un actif que le navigateur conservait, pour les reprendre en base. Un stockage vide, illisible ou d'un autre format donne une liste vide ;
  * les tracés invalides sont écartés sans bloquer les autres.
  */
 export function loadDrawings(storage, symbol) {
@@ -385,20 +388,6 @@ export function loadDrawings(storage, symbol) {
     if (content?.version !== FORMAT_VERSION || !Array.isArray(content.drawings)) return [];
 
     return content.drawings.filter(isValidDrawing);
-}
-
-/**
- * Enregistre les tracés d'un actif. Renvoie false si le navigateur refuse l'écriture
- * (stockage plein ou désactivé) : les tracés restent alors affichés jusqu'au rechargement.
- */
-export function saveDrawings(storage, symbol, drawings) {
-    try {
-        storage.setItem(storageKey(symbol), JSON.stringify({ version: FORMAT_VERSION, drawings }));
-    } catch {
-        return false;
-    }
-
-    return true;
 }
 
 /**
