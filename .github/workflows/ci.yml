@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  javascript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test 'tests/JavaScript/*.test.mjs'
+
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: intl, pdo_pgsql
+          coverage: none
+
+      - name: Dépendances, assets et cache Symfony
+        run: composer install --no-interaction --no-progress
+
+      - name: Style
+        run: vendor/bin/php-cs-fixer check --diff
+
+      - name: Analyse statique
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      - name: Base de test et migrations
+        run: composer test:db
+
+      - name: Tests PHP, groupe lent compris
+        run: bin/phpunit
