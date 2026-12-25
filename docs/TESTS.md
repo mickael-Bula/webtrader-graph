@@ -22,7 +22,7 @@ Le calcul des indicateurs (RSI, MACD) est testé avec le lanceur intégré de No
 
 | Action | Commande |
 |---|---|
-| Lancer les tests JavaScript | `node --test tests/JavaScript/` |
+| Lancer les tests JavaScript | `node --test 'tests/JavaScript/*.test.mjs'` |
 | Régénérer la fixture du RSI | `node tests/JavaScript/generate-rsi-reference.mjs` |
 | Régénérer la fixture du MACD | `node tests/JavaScript/generate-macd-reference.mjs` |
 
