@@ -4,6 +4,8 @@ framework:
         paths:
             - assets/
         missing_import_mode: strict
+        # N'installe pas un paquet JavaScript publié depuis moins de 7 jours
+        minimum_release_age: 604800
 
 when@prod:
     framework:
