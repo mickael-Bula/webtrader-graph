@@ -23,6 +23,14 @@ jobs:
           node-version: 24
       - run: node --test 'tests/JavaScript/*.test.mjs'
 
+  # À part : une alerte publiée depuis peu ne doit pas masquer le résultat des tests.
+  securite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: composer audit --locked
+
   php:
     runs-on: ubuntu-latest
     timeout-minutes: 15
