@@ -104,14 +104,6 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     }
 
     /**
-     * Requis par UserInterface jusqu'à Symfony 8.
-     */
-    #[\Deprecated]
-    public function eraseCredentials(): void
-    {
-    }
-
-    /**
      * @param list<string> $roles
      */
     public function setRoles(array $roles): static

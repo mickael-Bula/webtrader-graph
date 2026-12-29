@@ -43,7 +43,7 @@ final class ChangePasswordCommandTest extends WebTestCase
     #[TestWith(['Trader@Example.com', ' nouveau mot de passe '], 'email avec des majuscules, espaces dans le mot de passe')]
     public function testRemplaceLeMotDePasse(string $email, string $password): void
     {
-        $commandTester = $this->runCommand([$email, $password, $password]);
+        $commandTester = $this->executeCommand([$email, $password, $password]);
 
         $commandTester->assertCommandIsSuccessful();
         self::assertStringContainsString('Le mot de passe de trader@example.com est remplacé.', $commandTester->getDisplay());
@@ -60,12 +60,12 @@ final class ChangePasswordCommandTest extends WebTestCase
     #[TestWith([[self::EMAIL, self::NEW_PASSWORD, 'autre-mot-de-passe'], 'Les deux mots de passe sont différents.'], 'confirmation différente')]
     public function testRefuseUneSaisieInvalide(array $inputs, string $message): void
     {
-        $this->assertFailure($this->runCommand($inputs), $message);
+        $this->assertFailure($this->executeCommand($inputs), $message);
     }
 
     public function testRefuseDeTournerSansSaisie(): void
     {
-        $this->assertFailure($this->runCommand([], false), 'Cette commande demande une saisie');
+        $this->assertFailure($this->executeCommand([], false), 'Cette commande demande une saisie');
     }
 
     public function testDeconnecteLesSessionsOuvertes(): void
@@ -74,7 +74,7 @@ final class ChangePasswordCommandTest extends WebTestCase
         $this->client->request('GET', '/strategie');
         self::assertResponseIsSuccessful();
 
-        $this->runCommand([self::EMAIL, self::NEW_PASSWORD, self::NEW_PASSWORD])->assertCommandIsSuccessful();
+        $this->executeCommand([self::EMAIL, self::NEW_PASSWORD, self::NEW_PASSWORD])->assertCommandIsSuccessful();
 
         $this->client->request('GET', '/strategie');
         self::assertResponseRedirects('/connexion');
@@ -83,7 +83,7 @@ final class ChangePasswordCommandTest extends WebTestCase
     /**
      * @param list<string> $inputs
      */
-    private function runCommand(array $inputs, bool $interactive = true): CommandTester
+    private function executeCommand(array $inputs, bool $interactive = true): CommandTester
     {
         $commandTester = new CommandTester((new Application($this->client->getKernel()))->find('app:user:password'));
         $commandTester->setInputs($inputs);

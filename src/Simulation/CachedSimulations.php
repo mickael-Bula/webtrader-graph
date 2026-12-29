@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Simulation;
 
 use App\Entity\TradingPlan;
+use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 
@@ -24,11 +25,9 @@ final readonly class CachedSimulations
     /** Les entrées périmées (anciennes dates ou anciens réglages) disparaissent d'elles-mêmes (secondes) */
     private const LIFETIME = 7 * 86_400;
 
-    /**
-     * @param CacheInterface $cacheSimulations Pool cache.simulations, que Symfony injecte d'après le nom de l'argument
-     */
     public function __construct(
         private SimulationRunner $runner,
+        #[Target('cache.simulations')]
         private CacheInterface $cacheSimulations,
     ) {
     }
