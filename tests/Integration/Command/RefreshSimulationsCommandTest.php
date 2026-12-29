@@ -20,8 +20,8 @@ final class RefreshSimulationsCommandTest extends EngineTestCase
     {
         $this->importQuotes();
 
-        $first = $this->runCommand();
-        $second = $this->runCommand();
+        $first = $this->executeCommand();
+        $second = $this->executeCommand();
 
         $first->assertCommandIsSuccessful();
         self::assertMatchesRegularExpression(sprintf('/^Plan %d : 2 simulations calculées \(2025 à 2026\), en \d+,\d s$/', $this->plan->getId()), trim($first->getDisplay()));
@@ -32,9 +32,9 @@ final class RefreshSimulationsCommandTest extends EngineTestCase
     public function testRecalculeSurDemande(): void
     {
         $this->importQuotes();
-        $this->runCommand();
+        $this->executeCommand();
 
-        $tester = $this->runCommand(['--force' => true]);
+        $tester = $this->executeCommand(['--force' => true]);
 
         $tester->assertCommandIsSuccessful();
         self::assertStringContainsString('2 simulations calculées', $tester->getDisplay());
@@ -46,7 +46,7 @@ final class RefreshSimulationsCommandTest extends EngineTestCase
         $this->vehicle()->setLeverage('30.00');
         $this->importQuotes();
 
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         // Les autres départs, et la comparaison avec le CAC, restent disponibles
         $tester->assertCommandIsSuccessful();
@@ -55,7 +55,7 @@ final class RefreshSimulationsCommandTest extends EngineTestCase
 
     public function testSansCotationIlNYARienAFaire(): void
     {
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         $tester->assertCommandIsSuccessful();
         self::assertSame(sprintf('Plan %d : aucune cotation à simuler', $this->plan->getId()), trim($tester->getDisplay()));
@@ -66,7 +66,7 @@ final class RefreshSimulationsCommandTest extends EngineTestCase
         $this->plan->setIsEnabled(false);
         $this->entityManager->flush();
 
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         $tester->assertCommandIsSuccessful();
         self::assertSame('Aucun plan actif.', trim($tester->getDisplay()));
@@ -77,7 +77,7 @@ final class RefreshSimulationsCommandTest extends EngineTestCase
         $this->vehicle()->setSymbol('AUTRE.PA');
         $this->entityManager->flush();
 
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         self::assertSame(1, $tester->getStatusCode());
         self::assertStringContainsString("L'instrument LVC.PA n'existe pas", $tester->getDisplay());
@@ -86,7 +86,7 @@ final class RefreshSimulationsCommandTest extends EngineTestCase
     /**
      * @param array<string, mixed> $options
      */
-    private function runCommand(array $options = []): CommandTester
+    private function executeCommand(array $options = []): CommandTester
     {
         $tester = new CommandTester((new Application(self::$kernel ?? self::bootKernel()))->find('app:simulation:refresh'));
         $tester->execute($options);

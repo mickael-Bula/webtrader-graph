@@ -43,7 +43,7 @@ final class ScheduleTest extends KernelTestCase
      */
     public function testRattrapeLeDernierPassageManque(): void
     {
-        $cache = new ArrayAdapter(storeSerialized: false);
+        $cache = new ArrayAdapter(deepClone: false);
 
         self::assertSame([], $this->startAt('2026-12-07 12:00', $cache));
         self::assertSame(['10/12 18:40 app:quotes:import', '10/12 18:45 app:strategy:run', '10/12 18:50 app:simulation:refresh'], $this->startAt('2026-12-10 20:00', $cache));

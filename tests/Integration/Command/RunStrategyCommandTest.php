@@ -34,7 +34,7 @@ final class RunStrategyCommandTest extends EngineTestCase
         $this->importDay('2026-12-07', 7900, 21.5, 21.4);
         $this->importDay('2026-12-08', 7500, 19.3, 19.2);
 
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         $tester->assertCommandIsSuccessful();
         $display = $tester->getDisplay();
@@ -48,9 +48,9 @@ final class RunStrategyCommandTest extends EngineTestCase
     public function testRelancerLaCommandeNeChangeRien(): void
     {
         $this->importDay('2026-12-07', 7500, 19.3, 19.2);
-        $this->runCommand();
+        $this->executeCommand();
 
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         $tester->assertCommandIsSuccessful();
         self::assertSame(sprintf('Plan %d (LVC.PA) : aucune nouvelle séance', $this->plan->getId()), trim($tester->getDisplay()));
@@ -64,7 +64,7 @@ final class RunStrategyCommandTest extends EngineTestCase
         $this->entityManager->persist($gap);
         $this->entityManager->flush();
 
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         $tester->assertCommandIsSuccessful();
         $display = (string) preg_replace('/\s+/', ' ', $tester->getDisplay());
@@ -81,7 +81,7 @@ final class RunStrategyCommandTest extends EngineTestCase
         $this->plan->setIsEnabled(false);
         $this->entityManager->flush();
 
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         $tester->assertCommandIsSuccessful();
         self::assertSame('Aucun plan actif.', trim($tester->getDisplay()));
@@ -94,7 +94,7 @@ final class RunStrategyCommandTest extends EngineTestCase
         $other = $this->addPlan();
         $this->importDay('2026-12-07', 7900, 21.5, 21.4);
 
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString(sprintf('Plan %d (LVC.PA) : Une ligne de 1.00 €', $this->plan->getId()), $tester->getDisplay());
@@ -109,13 +109,13 @@ final class RunStrategyCommandTest extends EngineTestCase
         $this->plan->setLastProcessedDate(null);
         $this->entityManager->flush();
 
-        $tester = $this->runCommand();
+        $tester = $this->executeCommand();
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString("Le plan n'a pas de date de départ", $tester->getDisplay());
     }
 
-    private function runCommand(): CommandTester
+    private function executeCommand(): CommandTester
     {
         self::assertNotNull(self::$kernel);
         $tester = new CommandTester((new Application(self::$kernel))->find('app:strategy:run'));

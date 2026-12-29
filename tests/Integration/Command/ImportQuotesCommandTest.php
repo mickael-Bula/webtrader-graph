@@ -37,7 +37,7 @@ final class ImportQuotesCommandTest extends KernelTestCase
         $this->createInstrument('LQQ.PA', isActive: false);
         $provider = new FakeMarketDataProvider($this->history('2026-12-04', '2026-12-07'), $this->history('2026-12-07'));
 
-        $tester = $this->runCommand($provider);
+        $tester = $this->executeCommand($provider);
 
         $tester->assertCommandIsSuccessful();
         self::assertEqualsCanonicalizing(['^FCHI 2015-01-01 2026-12-07', 'LVC.PA 2015-01-01 2026-12-07'], $provider->requests);
@@ -51,7 +51,7 @@ final class ImportQuotesCommandTest extends KernelTestCase
         $this->createInstrument('LVC.PA');
         $provider = new FakeMarketDataProvider($this->history('2026-12-07'));
 
-        $tester = $this->runCommand($provider, ['symbol' => 'LVC.PA', '--from' => '2026-06-01']);
+        $tester = $this->executeCommand($provider, ['symbol' => 'LVC.PA', '--from' => '2026-06-01']);
 
         $tester->assertCommandIsSuccessful();
         self::assertSame(['LVC.PA 2026-06-01 2026-12-07'], $provider->requests);
@@ -63,7 +63,7 @@ final class ImportQuotesCommandTest extends KernelTestCase
         $this->createInstrument('LVC.PA');
         $provider = new FakeMarketDataProvider(new MarketDataException('Yahoo ne répond pas.'), $this->history('2026-12-07'));
 
-        $tester = $this->runCommand($provider);
+        $tester = $this->executeCommand($provider);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('Yahoo ne répond pas.', $tester->getDisplay());
@@ -76,7 +76,7 @@ final class ImportQuotesCommandTest extends KernelTestCase
         $this->createInstrument('LVC.PA');
         $incoherent = new QuoteData(new \DateTimeImmutable('2026-12-04'), 45, 45, 45, 50);
 
-        $tester = $this->runCommand(new FakeMarketDataProvider(new QuoteHistory([$incoherent])));
+        $tester = $this->executeCommand(new FakeMarketDataProvider(new QuoteHistory([$incoherent])));
 
         $tester->assertCommandIsSuccessful();
         self::assertStringContainsString('04/12/2026', $tester->getDisplay());
@@ -90,7 +90,7 @@ final class ImportQuotesCommandTest extends KernelTestCase
         $this->createInstrument('LVC.PA');
         $provider = new FakeMarketDataProvider();
 
-        $tester = $this->runCommand($provider, ['--from' => $date]);
+        $tester = $this->executeCommand($provider, ['--from' => $date]);
 
         self::assertSame(Command::INVALID, $tester->getStatusCode());
         self::assertSame([], $provider->requests);
@@ -100,7 +100,7 @@ final class ImportQuotesCommandTest extends KernelTestCase
     {
         $this->createInstrument('LVC.PA');
 
-        $tester = $this->runCommand(new FakeMarketDataProvider(), ['--from' => '2027-01-01']);
+        $tester = $this->executeCommand(new FakeMarketDataProvider(), ['--from' => '2027-01-01']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('01/01/2027', $tester->getDisplay());
@@ -108,7 +108,7 @@ final class ImportQuotesCommandTest extends KernelTestCase
 
     public function testSignaleLAbsenceDInstrument(): void
     {
-        $tester = $this->runCommand(new FakeMarketDataProvider());
+        $tester = $this->executeCommand(new FakeMarketDataProvider());
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('app:instruments:init', $tester->getDisplay());
@@ -118,7 +118,7 @@ final class ImportQuotesCommandTest extends KernelTestCase
     {
         $this->createInstrument('LVC.PA');
 
-        $tester = $this->runCommand(new FakeMarketDataProvider(), ['symbol' => 'INCONNU']);
+        $tester = $this->executeCommand(new FakeMarketDataProvider(), ['symbol' => 'INCONNU']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('INCONNU', $tester->getDisplay());
@@ -127,7 +127,7 @@ final class ImportQuotesCommandTest extends KernelTestCase
     /**
      * @param array<string, string> $input
      */
-    private function runCommand(FakeMarketDataProvider $provider, array $input = []): CommandTester
+    private function executeCommand(FakeMarketDataProvider $provider, array $input = []): CommandTester
     {
         // Aucun appel réel à Yahoo
         self::getContainer()->set(YahooFinanceProvider::class, $provider);

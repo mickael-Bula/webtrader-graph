@@ -21,6 +21,8 @@
 
 # IDE
 /.idea/
+# Généré par Symfony pour l'aide à la saisie
+/config/schema.json
 
 ###> friendsofphp/php-cs-fixer ###
 /.php-cs-fixer.php
