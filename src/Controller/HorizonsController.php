@@ -19,8 +19,8 @@ final class HorizonsController extends AbstractController
     public function index(InstrumentRepository $instrumentRepository): Response
     {
         return $this->render('horizons/index.html.twig', [
-            // Le 15 minutes n'est fourni que pour les indices ; le premier créé, le CAC, est affiché en premier
-            'indices' => $instrumentRepository->findBy(['isActive' => true, 'type' => InstrumentType::INDEX], ['id' => 'ASC']),
+            // Le 15 minutes n'est fourni que pour les indices et les matières premières ; le premier créé, le CAC, est affiché en premier
+            'instruments' => $instrumentRepository->findBy(['isActive' => true, 'type' => [InstrumentType::INDEX, InstrumentType::COMMODITY]], ['id' => 'ASC']),
         ]);
     }
 }

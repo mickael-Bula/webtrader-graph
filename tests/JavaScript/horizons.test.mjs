@@ -9,8 +9,8 @@ function risingCandles(count) {
 }
 
 /** Bougie de 15 minutes ; l'heure de la place est donnée comme si elle était UTC, comme dans la réponse du serveur */
-function quarter(time, open, high, low, close) {
-    return { time: Date.parse(`${time}:00Z`) / 1000, open, high, low, close, volume: 0 };
+function quarter(time, open, high, low, close, session = time.slice(0, 10)) {
+    return { time: Date.parse(`${time}:00Z`) / 1000, session, open, high, low, close };
 }
 
 const QUARTERS = [
@@ -24,16 +24,16 @@ const QUARTERS = [
 describe('toHourlyCandles', () => {
     test('regroupe les bougies de la même heure, sans mélanger les séances', () => {
         assert.deepEqual(toHourlyCandles(QUARTERS), [
-            { time: Date.parse('2026-12-30T17:00Z') / 1000, open: 50, high: 53, low: 49, close: 52 },
-            { time: Date.parse('2026-12-31T09:00Z') / 1000, open: 60, high: 65, low: 57, close: 64 },
-            { time: Date.parse('2026-12-31T10:00Z') / 1000, open: 64, high: 66, low: 63, close: 65 },
+            { time: Date.parse('2026-12-30T17:00Z') / 1000, session: '2026-12-30', open: 50, high: 53, low: 49, close: 52 },
+            { time: Date.parse('2026-12-31T09:00Z') / 1000, session: '2026-12-31', open: 60, high: 65, low: 57, close: 64 },
+            { time: Date.parse('2026-12-31T10:00Z') / 1000, session: '2026-12-31', open: 64, high: 66, low: 63, close: 65 },
         ]);
     });
 });
 
 describe('withProvisionalDays', () => {
     const daily = [{ time: '2026-12-29', open: 1, high: 1, low: 1, close: 1 }, { time: '2026-12-30', open: 2, high: 2, low: 2, close: 2 }];
-    const today = { time: '2026-12-31', open: 60, high: 66, low: 57, close: 65, isProvisional: true };
+    const today = { time: '2026-12-31', session: '2026-12-31', open: 60, high: 66, low: 57, close: 65, isProvisional: true };
 
     test('ajoute la séance du jour sans toucher à celles enregistrées', () => {
         assert.deepEqual(withProvisionalDays(daily, QUARTERS), [...daily, today]);
@@ -87,22 +87,47 @@ describe('matchingTime', () => {
     const days = withProvisionalDays([{ time: '2026-06-01', open: 1, high: 1, low: 1, close: 1 }], QUARTERS);
 
     test('depuis le 15 min : la bougie 1 h et la séance qui le contiennent', () => {
-        assert.equal(matchingTime('quarter', at('2026-12-31T09:45'), 'hour', hours), at('2026-12-31T09:00'));
-        assert.equal(matchingTime('quarter', at('2026-12-31T09:45'), 'day', days), '2026-12-31');
+        assert.equal(matchingTime('quarter', QUARTERS.find(({ time }) => time === at('2026-12-31T09:45')), 'hour', hours), at('2026-12-31T09:00'));
+        assert.equal(matchingTime('quarter', QUARTERS.find(({ time }) => time === at('2026-12-31T09:45')), 'day', days), '2026-12-31');
     });
 
     test('depuis le 1 h : la dernière bougie 15 min de cette heure, et la séance', () => {
-        assert.equal(matchingTime('hour', at('2026-12-31T09:00'), 'quarter', QUARTERS), at('2026-12-31T09:45'));
-        assert.equal(matchingTime('hour', at('2026-12-30T17:00'), 'day', days), '2026-12-30');
+        assert.equal(matchingTime('hour', hours.find(({ time }) => time === at('2026-12-31T09:00')), 'quarter', QUARTERS), at('2026-12-31T09:45'));
+        assert.equal(matchingTime('hour', hours.find(({ time }) => time === at('2026-12-30T17:00')), 'day', days), '2026-12-30');
     });
 
     test('depuis le jour : la dernière bougie de la séance', () => {
-        assert.equal(matchingTime('day', '2026-12-30', 'quarter', QUARTERS), at('2026-12-30T17:15'));
-        assert.equal(matchingTime('day', '2026-12-31', 'hour', hours), at('2026-12-31T10:00'));
+        assert.equal(matchingTime('day', days.find(({ time }) => time === '2026-12-30'), 'quarter', QUARTERS), at('2026-12-30T17:15'));
+        assert.equal(matchingTime('day', days.find(({ time }) => time === '2026-12-31'), 'hour', hours), at('2026-12-31T10:00'));
     });
 
     test("rien si l'autre horizon n'a pas de cours à ce moment", () => {
-        assert.equal(matchingTime('day', '2026-06-01', 'quarter', QUARTERS), null);
+        assert.equal(matchingTime('day', days.find(({ time }) => time === '2026-06-01'), 'quarter', QUARTERS), null);
+    });
+});
+
+describe("séance de l'or, commencée la veille au soir", () => {
+    // Mi-mars, New York est déjà à l'heure d'été : la séance du lundi 16 commence le dimanche à 23 h, heure de Paris
+    const gold = [
+        quarter('2026-03-13T21:45', 10, 12, 9, 11),
+        quarter('2026-03-15T23:00', 20, 22, 19, 21, '2026-03-16'),
+        quarter('2026-03-16T00:00', 21, 25, 20, 24),
+    ];
+    const daily = [{ time: '2026-03-13', open: 10, high: 12, low: 9, close: 11 }];
+    const days = withProvisionalDays(daily, gold);
+
+    test('ne crée pas de séance le dimanche', () => {
+        assert.deepEqual(days.map(({ time, open, close }) => ({ time, open, close })), [
+            { time: '2026-03-13', open: 10, close: 11 },
+            { time: '2026-03-16', open: 20, close: 24 },
+        ]);
+    });
+
+    test('le repère relie le dimanche soir à la séance du lundi', () => {
+        const hours = toHourlyCandles(gold);
+        assert.equal(matchingTime('quarter', gold[1], 'day', days), '2026-03-16');
+        assert.equal(matchingTime('hour', hours[1], 'day', days), '2026-03-16');
+        assert.equal(matchingTime('day', days[1], 'quarter', gold), gold[2].time);
     });
 });
 

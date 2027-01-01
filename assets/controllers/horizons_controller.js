@@ -7,11 +7,11 @@ import { legendAt, matchingTime, toHorizonData, toHourlyCandles, toLevels, withP
 const PROVISIONAL_COLOR = '#F59E0B';
 
 /**
- * Page Horizons : affiche l'indice choisi sur plusieurs horizons de temps.
+ * Page Horizons : affiche l'actif choisi sur plusieurs horizons de temps.
  * Une seule requête fournit les bougies de 15 minutes, dont celles d'une heure et la séance du jour sont déduites.
  * Les supports et résistances du dashboard y sont affichés, sans pouvoir être modifiés.
  * Survoler un graphique place un repère au même prix et au même moment sur les autres.
- * Les cours d'un indice sont gardés tant que la page est ouverte : y revenir ne les télécharge pas de nouveau.
+ * Les cours d'un actif sont gardés tant que la page est ouverte : y revenir ne les télécharge pas de nouveau.
  */
 export default class extends Controller {
     static targets = ['index', 'chart', 'legend', 'message', 'drawingsError'];
@@ -24,7 +24,7 @@ export default class extends Controller {
         this.horizonData = new Map();
         // Téléchargements, en cours ou terminés, par adresse
         this.requests = new Map();
-        // Supports et résistances de l'indice affiché
+        // Supports et résistances de l'actif affiché
         this.levels = [];
         // Lecture seule : sans jeton, rien ne peut être enregistré
         this.drawingsStore = createDrawingsStore({ urlTemplate: this.drawingsUrlValue, token: '', onError: () => {} });
@@ -58,10 +58,10 @@ export default class extends Controller {
     }
 
     /**
-     * Affiche les supports et résistances de l'indice. Un échec est signalé sans bloquer les graphiques.
+     * Affiche les supports et résistances de l'actif. Un échec est signalé sans bloquer les graphiques.
      */
     async showLevels(symbol) {
-        // Ceux de l'indice précédent ne doivent pas rester en attendant la réponse
+        // Ceux de l'actif précédent ne doivent pas rester en attendant la réponse
         this.applyLevels([]);
         this.showDrawingsError(null);
         try {
@@ -130,7 +130,7 @@ export default class extends Controller {
     }
 
     /**
-     * Un autre indice a été choisi, ou la page quittée, pendant un téléchargement : sa réponse est à ignorer
+     * Un autre actif a été choisi, ou la page quittée, pendant un téléchargement : sa réponse est à ignorer
      */
     isStale(symbol) {
         return this.abortController.signal.aborted || this.symbol !== symbol;
@@ -148,7 +148,7 @@ export default class extends Controller {
         if (!this.requests.has(url)) {
             const request = this.fetchCandles(url);
             this.requests.set(url, request);
-            // Un échec n'est pas gardé : choisir de nouveau l'indice réessaie
+            // Un échec n'est pas gardé : choisir de nouveau l'actif réessaie
             request.catch(() => this.requests.delete(url));
         }
 
@@ -193,6 +193,7 @@ export default class extends Controller {
      * Reporte le survol d'un graphique sur les autres, valeurs affichées comprises (null : fin du survol)
      */
     syncCrosshair(source, position) {
+        const hovered = this.horizonData.get(source)?.candles.find(({ time }) => time === position?.time);
         for (const [horizon, chart] of this.charts) {
             const data = this.horizonData.get(horizon);
             // Graphique masqué par un message : ses cours sont en attente ou indisponibles
@@ -208,7 +209,7 @@ export default class extends Controller {
                 continue;
             }
 
-            const time = matchingTime(source, position.time, horizon, data.candles);
+            const time = hovered ? matchingTime(source, hovered, horizon, data.candles) : null;
             this.renderLegend(horizon, chart.showCrosshair({ ...position, time }) ? time : null);
         }
     }
@@ -255,7 +256,7 @@ export default class extends Controller {
         element.classList.toggle('hidden', message === null);
         if (message === null) return;
 
-        // Les cours masqués peuvent être ceux de l'indice précédent : ils ne doivent plus suivre le survol
+        // Les cours masqués peuvent être ceux de l'actif précédent : ils ne doivent plus suivre le survol
         this.horizonData.delete(horizon);
         this.charts.get(horizon)?.clearCrosshair();
         this.targetOf(this.legendTargets, horizon).replaceChildren();
