@@ -31,7 +31,10 @@ export function renderWatchlist(onSelect) {
     const container = document.getElementById('watchlist-container');
     container.innerHTML = '';
 
-    Object.keys(ASSETS_CONFIG).forEach(symbol => {
+    const symbols = Object.keys(ASSETS_CONFIG);
+    document.getElementById('watchlist-count').textContent = `${symbols.length} actifs`;
+
+    symbols.forEach(symbol => {
         const config = ASSETS_CONFIG[symbol];
         const quote = state.latestQuotes[symbol];
         const isSelected = symbol === state.currentSymbol;
