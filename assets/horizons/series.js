@@ -26,11 +26,35 @@ function groupCandles(candles, keyOf) {
     return [...groups.values()];
 }
 
+/** Séance d'un horodatage, déjà à l'heure de la place : sa date UTC est donc celle de la séance */
+const dateOf = (time) => new Date(time * 1000).toISOString().slice(0, 10);
+
+const hourOf = (time) => time - (time % HOUR);
+
+// Du plus court au plus long, avec la période à laquelle appartient une bougie de cet horizon ou d'un plus court
+const HORIZONS = ['quarter', 'hour', 'day'];
+const PERIOD_OF = {
+    quarter: (time) => time,
+    hour: hourOf,
+    day: (time) => (typeof time === 'string' ? time : dateOf(time)),
+};
+
+/**
+ * Date de la bougie d'un horizon qui correspond à celle d'un autre : la bougie qui la contient, ou la dernière de
+ * celles qu'elle contient. Null si cet horizon n'a pas de cours à ce moment.
+ */
+export function matchingTime(from, time, to, candles) {
+    const periodOf = PERIOD_OF[HORIZONS[Math.max(HORIZONS.indexOf(from), HORIZONS.indexOf(to))]];
+    const period = periodOf(time);
+
+    return candles.findLast((candle) => periodOf(candle.time) === period)?.time ?? null;
+}
+
 /**
  * Bougies d'une heure, à partir de celles de 15 minutes. La dernière de la séance, à 17 h, ne dure qu'une demi-heure.
  */
 export function toHourlyCandles(quarterCandles) {
-    return groupCandles(quarterCandles, ({ time }) => time - (time % HOUR));
+    return groupCandles(quarterCandles, ({ time }) => hourOf(time));
 }
 
 /**
@@ -39,8 +63,7 @@ export function toHourlyCandles(quarterCandles) {
  */
 export function withProvisionalDays(dailyCandles, quarterCandles) {
     const lastDate = dailyCandles.at(-1)?.time ?? '';
-    // Les horodatages sont déjà à l'heure de la place : la date UTC est celle de la séance
-    const days = groupCandles(quarterCandles, ({ time }) => new Date(time * 1000).toISOString().slice(0, 10));
+    const days = groupCandles(quarterCandles, ({ time }) => dateOf(time));
 
     return [
         ...dailyCandles,

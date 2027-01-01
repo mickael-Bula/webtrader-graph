@@ -1,7 +1,7 @@
 // Tests des données de la page Horizons. Lancement : node --test tests/JavaScript/
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { legendAt, toHorizonData, toHourlyCandles, toLevels, visibleRange, withProvisionalDays } from '../../assets/horizons/series.js';
+import { legendAt, matchingTime, toHorizonData, toHourlyCandles, toLevels, visibleRange, withProvisionalDays } from '../../assets/horizons/series.js';
 
 /** Bougies dont la clôture augmente de 1 par séance, à partir de 101 */
 function risingCandles(count) {
@@ -78,6 +78,31 @@ describe('legendAt', () => {
 
     test('ne donne rien sans bougie', () => {
         assert.equal(legendAt(toHorizonData([])), null);
+    });
+});
+
+describe('matchingTime', () => {
+    const at = (time) => Date.parse(`${time}:00Z`) / 1000;
+    const hours = toHourlyCandles(QUARTERS);
+    const days = withProvisionalDays([{ time: '2026-06-01', open: 1, high: 1, low: 1, close: 1 }], QUARTERS);
+
+    test('depuis le 15 min : la bougie 1 h et la séance qui le contiennent', () => {
+        assert.equal(matchingTime('quarter', at('2026-12-31T09:45'), 'hour', hours), at('2026-12-31T09:00'));
+        assert.equal(matchingTime('quarter', at('2026-12-31T09:45'), 'day', days), '2026-12-31');
+    });
+
+    test('depuis le 1 h : la dernière bougie 15 min de cette heure, et la séance', () => {
+        assert.equal(matchingTime('hour', at('2026-12-31T09:00'), 'quarter', QUARTERS), at('2026-12-31T09:45'));
+        assert.equal(matchingTime('hour', at('2026-12-30T17:00'), 'day', days), '2026-12-30');
+    });
+
+    test('depuis le jour : la dernière bougie de la séance', () => {
+        assert.equal(matchingTime('day', '2026-12-30', 'quarter', QUARTERS), at('2026-12-30T17:15'));
+        assert.equal(matchingTime('day', '2026-12-31', 'hour', hours), at('2026-12-31T10:00'));
+    });
+
+    test("rien si l'autre horizon n'a pas de cours à ce moment", () => {
+        assert.equal(matchingTime('day', '2026-06-01', 'quarter', QUARTERS), null);
     });
 });
 

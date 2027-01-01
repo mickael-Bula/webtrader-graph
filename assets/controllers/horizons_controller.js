@@ -2,7 +2,7 @@
 import { Controller } from '@hotwired/stimulus';
 import { createDrawingsStore } from '../dashboard/drawings_store.js';
 import { createHorizonChart, RSI_COLOR, SMA20_COLOR, SMA50_COLOR } from '../horizons/horizon_chart.js';
-import { legendAt, toHorizonData, toHourlyCandles, toLevels, withProvisionalDays } from '../horizons/series.js';
+import { legendAt, matchingTime, toHorizonData, toHourlyCandles, toLevels, withProvisionalDays } from '../horizons/series.js';
 
 const PROVISIONAL_COLOR = '#F59E0B';
 
@@ -10,6 +10,7 @@ const PROVISIONAL_COLOR = '#F59E0B';
  * Page Horizons : affiche l'indice choisi sur plusieurs horizons de temps.
  * Une seule requête fournit les bougies de 15 minutes, dont celles d'une heure et la séance du jour sont déduites.
  * Les supports et résistances du dashboard y sont affichés, sans pouvoir être modifiés.
+ * Survoler un graphique place un repère au même prix et au même moment sur les autres.
  * Les cours d'un indice sont gardés tant que la page est ouverte : y revenir ne les télécharge pas de nouveau.
  */
 export default class extends Controller {
@@ -179,13 +180,37 @@ export default class extends Controller {
     chartOf(horizon) {
         if (!this.charts.has(horizon)) {
             const container = this.targetOf(this.chartTargets, horizon);
-            const chart = createHorizonChart(container, (time) => this.renderLegend(horizon, time), horizon !== 'day');
+            const chart = createHorizonChart(container, (position) => this.syncCrosshair(horizon, position), horizon !== 'day');
             // Les tracés ont pu arriver avant les cours
             chart.setLevels(this.levels);
             this.charts.set(horizon, chart);
         }
 
         return this.charts.get(horizon);
+    }
+
+    /**
+     * Reporte le survol d'un graphique sur les autres, valeurs affichées comprises (null : fin du survol)
+     */
+    syncCrosshair(source, position) {
+        for (const [horizon, chart] of this.charts) {
+            const data = this.horizonData.get(horizon);
+            // Graphique masqué par un message : ses cours sont en attente ou indisponibles
+            if (!data) continue;
+
+            if (horizon === source) {
+                this.renderLegend(horizon, position?.time);
+                continue;
+            }
+            if (position === null) {
+                chart.clearCrosshair();
+                this.renderLegend(horizon);
+                continue;
+            }
+
+            const time = matchingTime(source, position.time, horizon, data.candles);
+            this.renderLegend(horizon, chart.showCrosshair({ ...position, time }) ? time : null);
+        }
     }
 
     renderLegend(horizon, time = null) {
@@ -228,7 +253,12 @@ export default class extends Controller {
         const element = this.targetOf(this.messageTargets, horizon);
         element.textContent = message ?? '';
         element.classList.toggle('hidden', message === null);
-        if (message !== null) this.targetOf(this.legendTargets, horizon).replaceChildren();
+        if (message === null) return;
+
+        // Les cours masqués peuvent être ceux de l'indice précédent : ils ne doivent plus suivre le survol
+        this.horizonData.delete(horizon);
+        this.charts.get(horizon)?.clearCrosshair();
+        this.targetOf(this.legendTargets, horizon).replaceChildren();
     }
 
     targetOf(targets, horizon) {

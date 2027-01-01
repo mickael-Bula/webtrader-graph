@@ -26,7 +26,8 @@ const LINE_OPTIONS = { crosshairMarkerVisible: false, priceLineVisible: false, l
  * dépend d'aucun état global : la page peut en afficher plusieurs.
  *
  * @param {HTMLElement} container Élément qui donne sa taille au graphique
- * @param {function(string|number|null): void} onHover Reçoit la date de la bougie survolée, ou null
+ * @param {function({time: string|number, price: number|null, pane: number}|null): void} onHover Reçoit la date de la
+ *        bougie survolée, la valeur sous le pointeur et son panneau (0 : prix, 1 : RSI), ou null
  * @param {boolean} isIntraday Affiche aussi les heures sur l'échelle de temps
  */
 export function createHorizonChart(container, onHover, isIntraday) {
@@ -74,8 +75,14 @@ export function createHorizonChart(container, onHover, isIntraday) {
     chart.panes().forEach((pane, index) => pane.setStretchFactor(index === 0 ? PRICE_PANE_STRETCH : 1));
 
     let levelLines = [];
+    const seriesOf = (pane) => (pane === 0 ? candleSeries : rsiSeries);
 
-    chart.subscribeCrosshairMove((param) => onHover(param.time ?? null));
+    chart.subscribeCrosshairMove(({ time, point, paneIndex: pane = 0, sourceEvent }) => {
+        // Position inchangée, signalée de nouveau après une mise à jour des données : ce n'est pas un survol
+        if (point && !sourceEvent) return;
+
+        onHover(time === undefined || !point ? null : { time, price: seriesOf(pane).coordinateToPrice(point.y), pane });
+    });
 
     return {
         /** Remplace les données et, sauf si isFitted vaut faux, cadre le graphique sur les dernières bougies */
@@ -101,6 +108,28 @@ export function createHorizonChart(container, onHover, isIntraday) {
                 axisLabelVisible: true,
                 title: '',
             }));
+        },
+
+        /**
+         * Place le réticule sur une bougie, à la valeur donnée, sans déclencher onHover. Hors de l'écran, il est retiré :
+         * le graphique ne défile pas.
+         *
+         * @returns {boolean} Vrai si le réticule est affiché
+         */
+        showCrosshair({ time, price, pane }) {
+            const x = time === null ? null : chart.timeScale().timeToCoordinate(time);
+            if (x === null || price === null || x < 0 || x > chart.timeScale().width()) {
+                chart.clearCrosshairPosition();
+
+                return false;
+            }
+            chart.setCrosshairPosition(price, time, seriesOf(pane));
+
+            return true;
+        },
+
+        clearCrosshair() {
+            chart.clearCrosshairPosition();
         },
 
         remove() {
