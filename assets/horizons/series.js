@@ -1,3 +1,4 @@
+import { drawingColor, drawingWidth } from '../dashboard/drawings.js';
 import { calculateIndicators } from '../dashboard/indicators.js';
 
 /** Nombre de bougies visibles à l'ouverture : au-delà, elles sont illisibles sur un tiers d'écran */
@@ -77,6 +78,16 @@ export function legendAt(data, time = null) {
         rsi: valueOf(data.rsi),
         isProvisional: candle.isProvisional ?? false,
     };
+}
+
+/**
+ * Supports et résistances à afficher, parmi les tracés du dashboard. Les lignes de tendance, ancrées à des séances,
+ * n'ont pas de position précise sur les horizons plus courts : elles ne sont pas reprises.
+ */
+export function toLevels(drawings) {
+    return drawings
+        .filter((drawing) => drawing.type === 'horizontal')
+        .map((drawing) => ({ price: drawing.price, color: drawingColor(drawing), width: drawingWidth(drawing) }));
 }
 
 /**

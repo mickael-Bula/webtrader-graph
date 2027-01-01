@@ -11,7 +11,8 @@
     {{ include('layout/_header.html.twig') }}
 
     <main data-controller="horizons" data-horizons-quotes-url-value="{{ path('app_quotes', {symbol: 'SYMBOL'}) }}"
-          data-horizons-intraday-url-value="{{ path('app_quotes_intraday', {symbol: 'SYMBOL'}) }}" class="flex-1 flex flex-col gap-3 p-3">
+          data-horizons-intraday-url-value="{{ path('app_quotes_intraday', {symbol: 'SYMBOL'}) }}"
+          data-horizons-drawings-url-value="{{ path('app_chart_drawings', {symbol: 'SYMBOL'}) }}" class="flex-1 flex flex-col gap-3 p-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-base font-semibold text-white">Un indice, trois horizons</h1>
 
@@ -27,6 +28,8 @@
         </div>
 
         {% if indices %}
+            <p data-horizons-target="drawingsError" role="alert" class="hidden text-xs text-tv-red"></p>
+
             <div class="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-3">
                 {% for key, label in {quarter: '15 min', hour: '1 h', day: '1 jour'} %}
                     <section aria-labelledby="horizon-{{ key }}" class="min-w-0 min-h-[420px] flex flex-col bg-tv-panel border border-tv-border rounded-lg overflow-hidden">

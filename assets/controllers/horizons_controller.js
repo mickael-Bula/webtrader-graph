@@ -1,18 +1,20 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
+import { createDrawingsStore } from '../dashboard/drawings_store.js';
 import { createHorizonChart, RSI_COLOR, SMA20_COLOR, SMA50_COLOR } from '../horizons/horizon_chart.js';
-import { legendAt, toHorizonData, toHourlyCandles, withProvisionalDays } from '../horizons/series.js';
+import { legendAt, toHorizonData, toHourlyCandles, toLevels, withProvisionalDays } from '../horizons/series.js';
 
 const PROVISIONAL_COLOR = '#F59E0B';
 
 /**
  * Page Horizons : affiche l'indice choisi sur plusieurs horizons de temps.
  * Une seule requête fournit les bougies de 15 minutes, dont celles d'une heure et la séance du jour sont déduites.
+ * Les supports et résistances du dashboard y sont affichés, sans pouvoir être modifiés.
  * Les cours d'un indice sont gardés tant que la page est ouverte : y revenir ne les télécharge pas de nouveau.
  */
 export default class extends Controller {
-    static targets = ['index', 'chart', 'legend', 'message'];
-    static values = { quotesUrl: String, intradayUrl: String };
+    static targets = ['index', 'chart', 'legend', 'message', 'drawingsError'];
+    static values = { quotesUrl: String, intradayUrl: String, drawingsUrl: String };
 
     connect() {
         this.abortController = new AbortController();
@@ -21,6 +23,10 @@ export default class extends Controller {
         this.horizonData = new Map();
         // Téléchargements, en cours ou terminés, par adresse
         this.requests = new Map();
+        // Supports et résistances de l'indice affiché
+        this.levels = [];
+        // Lecture seule : sans jeton, rien ne peut être enregistré
+        this.drawingsStore = createDrawingsStore({ urlTemplate: this.drawingsUrlValue, token: '', onError: () => {} });
 
         const selected = this.indexTargets.find((button) => button.getAttribute('aria-pressed') === 'true');
         if (selected) this.show(selected.dataset.horizonsSymbolParam);
@@ -47,6 +53,34 @@ export default class extends Controller {
         this.showDay(symbol, daily, quarters);
         this.showHorizon('hour', symbol, quarters.then(toHourlyCandles));
         this.showHorizon('quarter', symbol, quarters);
+        this.showLevels(symbol);
+    }
+
+    /**
+     * Affiche les supports et résistances de l'indice. Un échec est signalé sans bloquer les graphiques.
+     */
+    async showLevels(symbol) {
+        // Ceux de l'indice précédent ne doivent pas rester en attendant la réponse
+        this.applyLevels([]);
+        this.showDrawingsError(null);
+        try {
+            const { drawings } = await this.drawingsStore.load(symbol, this.abortController.signal);
+            if (!this.isStale(symbol)) this.applyLevels(toLevels(drawings));
+        } catch (error) {
+            if (this.isStale(symbol)) return;
+            // fetch lève une TypeError si le serveur ne répond pas
+            this.showDrawingsError(error instanceof TypeError ? 'le serveur est injoignable.' : error.message);
+        }
+    }
+
+    applyLevels(levels) {
+        this.levels = levels;
+        this.charts.forEach((chart) => chart.setLevels(levels));
+    }
+
+    showDrawingsError(reason) {
+        this.drawingsErrorTarget.textContent = reason === null ? '' : `Supports et résistances indisponibles : ${reason}`;
+        this.drawingsErrorTarget.classList.toggle('hidden', reason === null);
     }
 
     /**
@@ -145,7 +179,10 @@ export default class extends Controller {
     chartOf(horizon) {
         if (!this.charts.has(horizon)) {
             const container = this.targetOf(this.chartTargets, horizon);
-            this.charts.set(horizon, createHorizonChart(container, (time) => this.renderLegend(horizon, time), horizon !== 'day'));
+            const chart = createHorizonChart(container, (time) => this.renderLegend(horizon, time), horizon !== 'day');
+            // Les tracés ont pu arriver avant les cours
+            chart.setLevels(this.levels);
+            this.charts.set(horizon, chart);
         }
 
         return this.charts.get(horizon);

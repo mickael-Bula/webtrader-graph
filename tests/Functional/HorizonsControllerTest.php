@@ -55,6 +55,7 @@ final class HorizonsControllerTest extends WebTestCase
         self::assertSame(['quarter', 'hour', 'day'], $crawler->filter('[data-horizons-target="chart"]')->extract(['data-horizon']));
         self::assertSelectorExists('main[data-horizons-quotes-url-value="/api/quotes/SYMBOL"]');
         self::assertSelectorExists('main[data-horizons-intraday-url-value="/api/quotes/SYMBOL/intraday"]');
+        self::assertSelectorExists('main[data-horizons-drawings-url-value="/api/drawings/SYMBOL"]');
     }
 
     public function testExpliqueLAbsenceDIndice(): void

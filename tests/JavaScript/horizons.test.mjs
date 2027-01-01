@@ -1,7 +1,7 @@
 // Tests des données de la page Horizons. Lancement : node --test tests/JavaScript/
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { legendAt, toHorizonData, toHourlyCandles, visibleRange, withProvisionalDays } from '../../assets/horizons/series.js';
+import { legendAt, toHorizonData, toHourlyCandles, toLevels, visibleRange, withProvisionalDays } from '../../assets/horizons/series.js';
 
 /** Bougies dont la clôture augmente de 1 par séance, à partir de 101 */
 function risingCandles(count) {
@@ -78,6 +78,21 @@ describe('legendAt', () => {
 
     test('ne donne rien sans bougie', () => {
         assert.equal(legendAt(toHorizonData([])), null);
+    });
+});
+
+describe('toLevels', () => {
+    test('garde les supports et résistances, avec leur couleur et leur épaisseur', () => {
+        const drawings = [
+            { id: 'a', type: 'horizontal', price: 8000 },
+            { id: 'b', type: 'trend', points: [{ time: '2026-12-01', price: 1 }, { time: '2026-12-02', price: 2 }] },
+            { id: 'c', type: 'horizontal', price: 8400.5, color: '#F23645', width: 3 },
+        ];
+
+        assert.deepEqual(toLevels(drawings), [
+            { price: 8000, color: '#B2B5BE', width: 1 },
+            { price: 8400.5, color: '#F23645', width: 3 },
+        ]);
     });
 });
 

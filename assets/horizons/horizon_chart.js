@@ -73,6 +73,8 @@ export function createHorizonChart(container, onHover, isIntraday) {
     }
     chart.panes().forEach((pane, index) => pane.setStretchFactor(index === 0 ? PRICE_PANE_STRETCH : 1));
 
+    let levelLines = [];
+
     chart.subscribeCrosshairMove((param) => onHover(param.time ?? null));
 
     return {
@@ -83,6 +85,22 @@ export function createHorizonChart(container, onHover, isIntraday) {
             sma50Series.setData(sma50);
             rsiSeries.setData(rsi);
             if (isFitted) chart.timeScale().setVisibleLogicalRange(visibleRange(candles.length));
+        },
+
+        /**
+         * Remplace les supports et résistances. Ils n'étendent pas l'échelle : une ligne lointaine reste hors de
+         * l'écran au lieu d'écraser les bougies.
+         */
+        setLevels(levels) {
+            levelLines.forEach((line) => candleSeries.removePriceLine(line));
+            levelLines = levels.map(({ price, color, width }) => candleSeries.createPriceLine({
+                price,
+                color,
+                lineWidth: width,
+                lineStyle: LineStyle.Solid,
+                axisLabelVisible: true,
+                title: '',
+            }));
         },
 
         remove() {
