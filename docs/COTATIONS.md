@@ -7,7 +7,7 @@ l'import. **L'API de Yahoo n'est pas officielle : elle peut changer sans préavi
 
 | Action | Commande |
 |---|---|
-| Créer les instruments CAC et LVC | `php bin/console app:instruments:init` |
+| Créer les instruments CAC, LVC et DAX | `php bin/console app:instruments:init` |
 | Enregistrer les jours fériés de Paris et de Francfort, de 2015 à l'année prochaine | `php bin/console app:calendar:init` |
 | Importer les nouveaux cours de tous les instruments actifs | `php bin/console app:quotes:import` |
 | Importer un seul instrument | `php bin/console app:quotes:import LVC.PA` |
@@ -113,6 +113,7 @@ curl -A "Mozilla/5.0" "https://live.euronext.com/en/ajax/AwlHistoricalPrice/getF
 
 `EuronextProvider` sert de source de secours (voir « Séances manquantes ») : il n'est interrogé que pour les séances
 manquantes, et seulement pour un instrument qui a un ISIN et une place connue d'Euronext (`PAR`).
+Le DAX (`^GDAXI`, place `GER`) n'a donc pas de source de secours : une séance absente attend Yahoo, ou est à écarter.
 
 ## Calendrier des jours fériés
 
@@ -144,7 +145,7 @@ La période dépend de la situation :
 
 | Situation | Cours téléchargés |
 |---|---|
-| Premier import | Tout l'historique, depuis la date `firstQuoteDate` de l'instrument (2015 pour le CAC et le LVC) |
+| Premier import | Tout l'historique, depuis la date `firstQuoteDate` de l'instrument (2015 pour le CAC, le LVC et le DAX) |
 | Imports suivants | Depuis 7 jours avant la dernière séance connue, pour récupérer d'éventuelles corrections de Yahoo, ou depuis la plus ancienne séance manquante si elle est antérieure |
 | Date imposée (`--from`) | Depuis cette date |
 | Split détecté sur la période | Tout l'historique |

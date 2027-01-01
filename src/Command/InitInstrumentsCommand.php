@@ -6,6 +6,8 @@ namespace App\Command;
 
 use App\Entity\Instrument;
 use App\Enum\InstrumentType;
+use App\MarketData\EuronextCalendar;
+use App\MarketData\FrankfurtCalendar;
 use App\Repository\InstrumentRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -17,7 +19,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 /**
  * Crée les instruments suivis par l'application. Ceux qui existent déjà ne sont pas modifiés.
  */
-#[AsCommand(name: 'app:instruments:init', description: 'Crée les instruments suivis : CAC 40 et LVC')]
+#[AsCommand(name: 'app:instruments:init', description: 'Crée les instruments suivis : CAC 40, LVC et DAX')]
 final class InitInstrumentsCommand extends Command
 {
     /** Début de l'historique des cotations à importer */
@@ -38,7 +40,8 @@ final class InitInstrumentsCommand extends Command
             ->setSymbol('^FCHI')
             ->setIsin('FR0003500008')
             ->setName('CAC 40')
-            ->setType(InstrumentType::INDEX);
+            ->setType(InstrumentType::INDEX)
+            ->setExchange(EuronextCalendar::EXCHANGE);
         $cac = $this->createIfMissing($cac, $io);
 
         $lvc = (new Instrument())
@@ -46,9 +49,19 @@ final class InitInstrumentsCommand extends Command
             ->setIsin('FR0010592014')
             ->setName('Amundi CAC 40 Daily (2x) Leveraged UCITS ETF Acc')
             ->setType(InstrumentType::ETF)
+            ->setExchange(EuronextCalendar::EXCHANGE)
             ->setLeverage('2.00')
             ->setUnderlying($cac);
         $this->createIfMissing($lvc, $io);
+
+        $dax = (new Instrument())
+            ->setSymbol('^GDAXI')
+            ->setIsin('DE0008469008')
+            ->setName('DAX')
+            ->setType(InstrumentType::INDEX)
+            ->setExchange(FrankfurtCalendar::EXCHANGE)
+            ->setExchangeTimezone('Europe/Berlin');
+        $this->createIfMissing($dax, $io);
 
         $this->entityManager->flush();
 
@@ -70,9 +83,7 @@ final class InitInstrumentsCommand extends Command
             return $existing;
         }
 
-        $instrument
-            ->setExchange('PAR')
-            ->setFirstQuoteDate(new \DateTimeImmutable(self::FIRST_QUOTE_DATE));
+        $instrument->setFirstQuoteDate(new \DateTimeImmutable(self::FIRST_QUOTE_DATE));
         $this->entityManager->persist($instrument);
         $io->writeln(sprintf('%s : créé', $instrument->getSymbol()));
 
