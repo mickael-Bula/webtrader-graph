@@ -19,6 +19,9 @@ framework:
             # Simulations de la stratégie (CachedSimulations), recalculées après chaque nouvelle séance
             cache.simulations:
                 adapter: cache.adapter.filesystem
+            # Bougies de 15 minutes des indices (CachedIntradayCandles)
+            cache.intraday:
+                adapter: cache.adapter.filesystem
 
 when@test:
     framework:
@@ -26,4 +29,6 @@ when@test:
             pools:
                 # En mémoire : un test ne lit jamais le résultat d'un autre
                 cache.simulations:
+                    adapter: cache.adapter.array
+                cache.intraday:
                     adapter: cache.adapter.array

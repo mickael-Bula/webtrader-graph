@@ -13,7 +13,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * Cotations de Yahoo Finance, source principale. L'API n'est pas officielle : voir docs/COTATIONS.md.
  */
 #[AsAlias(MarketDataProviderInterface::class)]
-final readonly class YahooFinanceProvider implements MarketDataProviderInterface
+#[AsAlias(IntradayDataProviderInterface::class)]
+final readonly class YahooFinanceProvider implements MarketDataProviderInterface, IntradayDataProviderInterface
 {
     private const URL = 'https://query1.finance.yahoo.com/v8/finance/chart/';
 
@@ -23,6 +24,9 @@ final readonly class YahooFinanceProvider implements MarketDataProviderInterface
     /** Délai après la clôture, en secondes, pour que Yahoo publie les cours définitifs */
     private const PUBLICATION_DELAY = 3600;
 
+    /** Historique maximal accepté par Yahoo pour des bougies de 15 minutes : au-delà, erreur 422 */
+    private const INTRADAY_RANGE = '60d';
+
     public function __construct(
         private HttpClientInterface $httpClient,
         private ClockInterface $clock,
@@ -31,7 +35,16 @@ final readonly class YahooFinanceProvider implements MarketDataProviderInterface
 
     public function fetchDailyQuotes(string $symbol, \DateTimeImmutable $from, \DateTimeImmutable $to): QuoteHistory
     {
-        $result = $this->request($symbol, $from, $to);
+        // Un jour de marge de chaque côté, car le fuseau de la place n'est connu qu'à la réponse
+        $start = new \DateTimeImmutable($from->format('Y-m-d').' -1 day', new \DateTimeZone('UTC'));
+        $end = new \DateTimeImmutable($to->format('Y-m-d').' +2 days', new \DateTimeZone('UTC'));
+
+        $result = $this->request($symbol, [
+            'interval' => '1d',
+            'period1' => $start->getTimestamp(),
+            'period2' => $end->getTimestamp(),
+            'events' => 'split',
+        ]);
 
         $meta = $result['meta'] ?? [];
         $session = $meta['currentTradingPeriod']['regular'] ?? [];
@@ -74,24 +87,47 @@ final readonly class YahooFinanceProvider implements MarketDataProviderInterface
         return new QuoteHistory(array_values($quotes), $splitDates);
     }
 
+    public function fetchIntradayCandles(string $symbol): array
+    {
+        $result = $this->request($symbol, ['interval' => '15m', 'range' => self::INTRADAY_RANGE]);
+
+        if (!isset($result['meta']['exchangeTimezoneName'])) {
+            throw new MarketDataException(sprintf('Réponse de Yahoo incomplète pour %s : fuseau horaire absent.', $symbol));
+        }
+        $timezone = new \DateTimeZone($result['meta']['exchangeTimezoneName']);
+
+        $candles = [];
+        foreach ($result['timestamp'] ?? [] as $i => $timestamp) {
+            // Le dernier cours connu peut être un point isolé, daté à la seconde : il rejoint la bougie de sa période
+            $start = $timestamp - $timestamp % IntradayCandle::DURATION;
+
+            $candle = $this->createIntradayCandle($start, $timezone, $result['indicators'] ?? [], $i);
+            if (null === $candle) {
+                continue;
+            }
+
+            if (isset($candles[$start])) {
+                $candles[$start] = $candles[$start]->mergedWith($candle);
+            } elseif ($candle->isTraded()) {
+                $candles[$start] = $candle;
+            }
+        }
+        ksort($candles);
+
+        return array_values($candles);
+    }
+
     /**
+     * @param array<string, int|string> $query
+     *
      * @return array<string, mixed>
      */
-    private function request(string $symbol, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    private function request(string $symbol, array $query): array
     {
-        // Un jour de marge de chaque côté, car le fuseau de la place n'est connu qu'à la réponse
-        $start = new \DateTimeImmutable($from->format('Y-m-d').' -1 day', new \DateTimeZone('UTC'));
-        $end = new \DateTimeImmutable($to->format('Y-m-d').' +2 days', new \DateTimeZone('UTC'));
-
         try {
             $response = $this->httpClient->request('GET', self::URL.rawurlencode($symbol), [
                 'headers' => ['User-Agent' => self::USER_AGENT],
-                'query' => [
-                    'interval' => '1d',
-                    'period1' => $start->getTimestamp(),
-                    'period2' => $end->getTimestamp(),
-                    'events' => 'split',
-                ],
+                'query' => $query,
                 'timeout' => 20,
             ]);
 
@@ -134,6 +170,29 @@ final readonly class YahooFinanceProvider implements MarketDataProviderInterface
             $prices['low'][$i],
             $prices['close'][$i],
             $indicators['adjclose'][0]['adjclose'][$i] ?? null,
+            $prices['volume'][$i] ?? null,
+        );
+    }
+
+    /**
+     * Retourne null si l'un des cours de la bougie est absent.
+     *
+     * @param array<string, mixed> $indicators
+     */
+    private function createIntradayCandle(int $start, \DateTimeZone $timezone, array $indicators, int $i): ?IntradayCandle
+    {
+        $prices = $indicators['quote'][0] ?? [];
+
+        if (!isset($prices['open'][$i], $prices['high'][$i], $prices['low'][$i], $prices['close'][$i])) {
+            return null;
+        }
+
+        return new IntradayCandle(
+            (new \DateTimeImmutable('@'.$start))->setTimezone($timezone),
+            round($prices['open'][$i], 4),
+            round($prices['high'][$i], 4),
+            round($prices['low'][$i], 4),
+            round($prices['close'][$i], 4),
             $prices['volume'][$i] ?? null,
         );
     }

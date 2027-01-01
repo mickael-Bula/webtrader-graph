@@ -7,9 +7,14 @@ namespace App\Tests\Functional;
 use App\Entity\Instrument;
 use App\Entity\User;
 use App\Enum\InstrumentType;
+use App\MarketData\IntradayCandle;
+use App\MarketData\IntradayDataProviderInterface;
+use App\MarketData\MarketDataException;
 use App\MarketData\QuoteData;
+use App\MarketData\YahooFinanceProvider;
 use App\Repository\QuoteRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
@@ -82,11 +87,64 @@ final class QuoteControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
-    public function testUnVisiteurEstRenvoyeVersLaConnexion(): void
+    #[TestWith(['/api/quotes/%5EFCHI'])]
+    #[TestWith(['/api/quotes/%5EFCHI/intraday'])]
+    public function testUnVisiteurEstRenvoyeVersLaConnexion(string $url): void
     {
-        $this->client->request('GET', '/api/quotes/%5EFCHI');
+        $this->client->request('GET', $url);
 
         self::assertResponseRedirects('/connexion');
+    }
+
+    public function testFournitLes15MinutesALHeureDeLaPlace(): void
+    {
+        $paris = new \DateTimeZone('Europe/Paris');
+        $provider = self::createStub(IntradayDataProviderInterface::class);
+        $provider->method('fetchIntradayCandles')->willReturn([
+            new IntradayCandle(new \DateTimeImmutable('2026-10-23 17:15', $paris), 8300.5, 8310, 8295, 8305.25, 120),
+            new IntradayCandle(new \DateTimeImmutable('2026-10-26 09:00', $paris), 8306, 8320, 8301, 8315.5),
+        ]);
+        self::getContainer()->set(YahooFinanceProvider::class, $provider);
+        $this->logIn();
+
+        $this->client->request('GET', '/api/quotes/%5EFCHI/intraday');
+
+        self::assertResponseIsSuccessful();
+        // Heures de Paris lues en UTC, de part et d'autre du passage à l'heure d'hiver
+        self::assertEquals([
+            'symbol' => '^FCHI',
+            'name' => 'CAC 40',
+            'candles' => [
+                ['time' => strtotime('2026-10-23 17:15 UTC'), 'open' => 8300.5, 'high' => 8310, 'low' => 8295, 'close' => 8305.25, 'volume' => 120],
+                ['time' => strtotime('2026-10-26 09:00 UTC'), 'open' => 8306, 'high' => 8320, 'low' => 8301, 'close' => 8315.5, 'volume' => 0],
+            ],
+        ], $this->responseData());
+    }
+
+    public function testSignaleUnePanneDeYahoo(): void
+    {
+        $provider = self::createStub(IntradayDataProviderInterface::class);
+        $provider->method('fetchIntradayCandles')->willThrowException(new MarketDataException('Yahoo ne répond pas.'));
+        self::getContainer()->set(YahooFinanceProvider::class, $provider);
+        $this->logIn();
+
+        $this->client->request('GET', '/api/quotes/%5EFCHI/intraday');
+
+        self::assertResponseStatusCodeSame(503);
+        self::assertSame(['error' => 'Yahoo ne répond pas.'], $this->responseData());
+    }
+
+    public function testReserveLes15MinutesAuxIndicesActifs(): void
+    {
+        $provider = $this->createMock(IntradayDataProviderInterface::class);
+        $provider->expects(self::never())->method('fetchIntradayCandles');
+        self::getContainer()->set(YahooFinanceProvider::class, $provider);
+        $this->persist((new Instrument())->setSymbol('LVC.PA')->setName('LVC')->setType(InstrumentType::ETF));
+        $this->logIn();
+
+        $this->client->request('GET', '/api/quotes/LVC.PA/intraday');
+
+        self::assertResponseStatusCodeSame(404);
     }
 
     /**

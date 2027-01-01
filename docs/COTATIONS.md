@@ -220,6 +220,23 @@ La requête est écrite en SQL, car Doctrine ne gère pas l'upsert. Elle utilise
 - **Une date de début peut être précisée**, pour ne lire que les séances à traiter.
 - **Chaque séance est un `MarketDay`**, indépendant de la base de données : les calculs de la stratégie se testent sans elle.
 
+## Cours en 15 minutes : la page Horizons
+
+La page `/horizons` affiche un indice en 15 min, 1 h et 1 jour. Les cours en 15 minutes ne sont **jamais enregistrés en
+base** : ils sont demandés à Yahoo à l'ouverture de la page, par la route `/api/quotes/{symbol}/intraday`.
+
+| Constat | Règle |
+|---|---|
+| Yahoo limite le 15 minutes à 60 jours environ, et répond par une erreur 422 au-delà | Ne demander que cette période : les graphiques 15 min et 1 h ne remontent pas plus loin |
+| Les bougies de 15 minutes regroupées par heure redonnent exactement celles de Yahoo en 1 h | Ne télécharger que le 15 minutes et calculer le 1 h |
+| Chaque ouverture de la page interrogerait Yahoo | Garder les cours 5 minutes en cache (`cache.intraday`), mais jamais un échec |
+| La séance du jour n'est importée que le soir | Le graphique 1 jour la calcule depuis le 15 minutes et l'affiche « Séance provisoire » |
+| Le dernier cours en 15 minutes peut différer un peu de la clôture officielle | La stratégie n'utilise jamais la séance provisoire |
+
+- **Seuls les indices actifs sont servis** (CAC et DAX) : la route répond 404 pour les autres instruments.
+- **Si Yahoo échoue, la route répond 503** avec le motif ; le graphique 1 jour, lu en base, reste affiché.
+- **Les heures sont celles de la place** (Paris ou Francfort), quel que soit le fuseau du navigateur.
+
 ## En cas de problème
 
 Consulter les derniers imports :
