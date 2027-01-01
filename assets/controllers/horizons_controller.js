@@ -1,23 +1,26 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 import { createHorizonChart, RSI_COLOR, SMA20_COLOR, SMA50_COLOR } from '../horizons/horizon_chart.js';
-import { legendAt, toHorizonData } from '../horizons/series.js';
+import { legendAt, toHorizonData, toHourlyCandles, withProvisionalDays } from '../horizons/series.js';
+
+const PROVISIONAL_COLOR = '#F59E0B';
 
 /**
  * Page Horizons : affiche l'indice choisi sur plusieurs horizons de temps.
+ * Une seule requête fournit les bougies de 15 minutes, dont celles d'une heure et la séance du jour sont déduites.
  * Les cours d'un indice sont gardés tant que la page est ouverte : y revenir ne les télécharge pas de nouveau.
  */
 export default class extends Controller {
     static targets = ['index', 'chart', 'legend', 'message'];
-    static values = { quotesUrl: String };
+    static values = { quotesUrl: String, intradayUrl: String };
 
     connect() {
         this.abortController = new AbortController();
         // Graphique et données affichées de chaque horizon
         this.charts = new Map();
         this.horizonData = new Map();
-        // Cours quotidiens de chaque indice, ou leur téléchargement en cours
-        this.dailyCandles = new Map();
+        // Téléchargements, en cours ou terminés, par adresse
+        this.requests = new Map();
 
         const selected = this.indexTargets.find((button) => button.getAttribute('aria-pressed') === 'true');
         if (selected) this.show(selected.dataset.horizonsSymbolParam);
@@ -38,45 +41,87 @@ export default class extends Controller {
         for (const button of this.indexTargets) {
             button.setAttribute('aria-pressed', String(button.dataset.horizonsSymbolParam === symbol));
         }
-        this.showHorizon('day', symbol, () => this.loadDailyCandles(symbol));
+
+        const daily = this.loadCandles(this.quotesUrlValue, symbol);
+        const quarters = this.loadCandles(this.intradayUrlValue, symbol);
+        this.showDay(symbol, daily, quarters);
+        this.showHorizon('hour', symbol, quarters.then(toHourlyCandles));
+        this.showHorizon('quarter', symbol, quarters);
+    }
+
+    /**
+     * Affiche l'historique quotidien dès qu'il est là, puis le complète avec la séance du jour. Si le 15 minutes est
+     * indisponible, l'historique reste affiché : les deux autres graphiques donnent le motif.
+     */
+    async showDay(symbol, daily, quarters) {
+        if (!await this.showHorizon('day', symbol, daily)) return;
+
+        let candles;
+        try {
+            candles = withProvisionalDays(await daily, await quarters);
+        } catch {
+            return;
+        }
+        if (this.isStale(symbol) || !candles.at(-1).isProvisional) return;
+
+        this.draw('day', candles, false);
     }
 
     /**
      * Affiche un horizon une fois ses bougies téléchargées. Un échec ne concerne que cet horizon.
+     *
+     * @returns {Promise<boolean>} Vrai si le graphique est affiché
      */
-    async showHorizon(horizon, symbol, load) {
+    async showHorizon(horizon, symbol, request) {
         this.showMessage(horizon, 'Chargement des cours…');
         try {
-            const candles = await load();
-            // Un autre indice a été choisi, ou la page quittée, pendant le téléchargement
-            if (this.abortController.signal.aborted || this.symbol !== symbol) return;
-            if (candles.length === 0) throw new Error('Aucun cours : lancez app:quotes:import.');
+            const candles = await request;
+            if (this.isStale(symbol)) return false;
+            if (candles.length === 0) {
+                throw new Error(horizon === 'day' ? 'Aucun cours : lancez app:quotes:import.' : 'Aucun cours pour le moment.');
+            }
 
-            const data = toHorizonData(candles);
-            this.horizonData.set(horizon, data);
             this.showMessage(horizon, null);
-            this.chartOf(horizon).setData(data);
-            this.renderLegend(horizon);
+            this.draw(horizon, candles);
+
+            return true;
         } catch (error) {
-            if (this.abortController.signal.aborted || this.symbol !== symbol) return;
+            if (this.isStale(symbol)) return false;
             // fetch lève une TypeError si le serveur ne répond pas
             this.showMessage(horizon, error instanceof TypeError ? 'Cours indisponibles : le serveur est injoignable.' : error.message);
+
+            return false;
         }
     }
 
-    loadDailyCandles(symbol) {
-        if (!this.dailyCandles.has(symbol)) {
-            const request = this.fetchCandles(this.quotesUrlValue, symbol);
-            this.dailyCandles.set(symbol, request);
+    /**
+     * Un autre indice a été choisi, ou la page quittée, pendant un téléchargement : sa réponse est à ignorer
+     */
+    isStale(symbol) {
+        return this.abortController.signal.aborted || this.symbol !== symbol;
+    }
+
+    draw(horizon, candles, isFitted = true) {
+        const data = toHorizonData(candles);
+        this.horizonData.set(horizon, data);
+        this.chartOf(horizon).setData(data, isFitted);
+        this.renderLegend(horizon);
+    }
+
+    loadCandles(urlTemplate, symbol) {
+        const url = urlTemplate.replace('SYMBOL', encodeURIComponent(symbol));
+        if (!this.requests.has(url)) {
+            const request = this.fetchCandles(url);
+            this.requests.set(url, request);
             // Un échec n'est pas gardé : choisir de nouveau l'indice réessaie
-            request.catch(() => this.dailyCandles.delete(symbol));
+            request.catch(() => this.requests.delete(url));
         }
 
-        return this.dailyCandles.get(symbol);
+        return this.requests.get(url);
     }
 
-    async fetchCandles(urlTemplate, symbol) {
-        const response = await fetch(urlTemplate.replace('SYMBOL', encodeURIComponent(symbol)), {
+    async fetchCandles(url) {
+        const response = await fetch(url, {
             signal: this.abortController.signal,
             headers: { Accept: 'application/json' },
         });
@@ -86,7 +131,9 @@ export default class extends Controller {
             throw new Error('Votre session a expiré.');
         }
         if (!response.ok) {
-            throw new Error(`Cours indisponibles (erreur ${response.status}).`);
+            // La route du 15 minutes donne le motif de l'échec, sauf en cas d'erreur imprévue
+            const { error } = await response.json().catch(() => ({}));
+            throw new Error(typeof error === 'string' ? error : `Cours indisponibles (erreur ${response.status}).`);
         }
 
         return (await response.json()).candles;
@@ -98,7 +145,7 @@ export default class extends Controller {
     chartOf(horizon) {
         if (!this.charts.has(horizon)) {
             const container = this.targetOf(this.chartTargets, horizon);
-            this.charts.set(horizon, createHorizonChart(container, (time) => this.renderLegend(horizon, time)));
+            this.charts.set(horizon, createHorizonChart(container, (time) => this.renderLegend(horizon, time), horizon !== 'day'));
         }
 
         return this.charts.get(horizon);
@@ -118,6 +165,7 @@ export default class extends Controller {
             this.legendItem('SMA20', format(values.sma20, 2), SMA20_COLOR),
             this.legendItem('SMA50', format(values.sma50, 2), SMA50_COLOR),
             this.legendItem('RSI(14)', format(values.rsi, 1), RSI_COLOR),
+            ...(values.isProvisional ? [this.legendItem('', 'Séance provisoire', PROVISIONAL_COLOR)] : []),
         );
     }
 

@@ -51,9 +51,10 @@ final class HorizonsControllerTest extends WebTestCase
 
         self::assertSame(['^FCHI', '^GDAXI'], $crawler->filter('[data-horizons-target="index"]')->extract(['data-horizons-symbol-param']));
         self::assertSelectorTextSame('[data-horizons-target="index"][aria-pressed="true"]', 'CAC 40');
-        self::assertSame(['Jour', '1 h', '15 min'], $crawler->filter('section h2')->extract(['_text']));
-        self::assertSame(['day', 'hour', 'quarter'], $crawler->filter('[data-horizons-target="chart"]')->extract(['data-horizon']));
+        self::assertSame(['15 min', '1 h', '1 jour'], $crawler->filter('section h2')->extract(['_text']));
+        self::assertSame(['quarter', 'hour', 'day'], $crawler->filter('[data-horizons-target="chart"]')->extract(['data-horizon']));
         self::assertSelectorExists('main[data-horizons-quotes-url-value="/api/quotes/SYMBOL"]');
+        self::assertSelectorExists('main[data-horizons-intraday-url-value="/api/quotes/SYMBOL/intraday"]');
     }
 
     public function testExpliqueLAbsenceDIndice(): void

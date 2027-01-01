@@ -27,8 +27,9 @@ const LINE_OPTIONS = { crosshairMarkerVisible: false, priceLineVisible: false, l
  *
  * @param {HTMLElement} container Élément qui donne sa taille au graphique
  * @param {function(string|number|null): void} onHover Reçoit la date de la bougie survolée, ou null
+ * @param {boolean} isIntraday Affiche aussi les heures sur l'échelle de temps
  */
-export function createHorizonChart(container, onHover) {
+export function createHorizonChart(container, onHover, isIntraday) {
     const chart = createChart(container, {
         autoSize: true,
         layout: {
@@ -46,7 +47,7 @@ export function createHorizonChart(container, onHover) {
             horzLine: { color: MUTED_COLOR, width: 1, style: LineStyle.Dashed, labelBackgroundColor: BORDER_COLOR },
         },
         rightPriceScale: { borderColor: BORDER_COLOR, scaleMargins: { top: 0.08, bottom: 0.08 } },
-        timeScale: { borderColor: BORDER_COLOR },
+        timeScale: { borderColor: BORDER_COLOR, timeVisible: isIntraday, secondsVisible: false },
     });
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
@@ -75,13 +76,13 @@ export function createHorizonChart(container, onHover) {
     chart.subscribeCrosshairMove((param) => onHover(param.time ?? null));
 
     return {
-        /** Remplace les données et cadre le graphique sur les dernières bougies */
-        setData({ candles, sma20, sma50, rsi }) {
+        /** Remplace les données et, sauf si isFitted vaut faux, cadre le graphique sur les dernières bougies */
+        setData({ candles, sma20, sma50, rsi }, isFitted = true) {
             candleSeries.setData(candles);
             sma20Series.setData(sma20);
             sma50Series.setData(sma50);
             rsiSeries.setData(rsi);
-            chart.timeScale().setVisibleLogicalRange(visibleRange(candles.length));
+            if (isFitted) chart.timeScale().setVisibleLogicalRange(visibleRange(candles.length));
         },
 
         remove() {

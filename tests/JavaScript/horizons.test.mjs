@@ -1,12 +1,56 @@
 // Tests des données de la page Horizons. Lancement : node --test tests/JavaScript/
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { legendAt, toHorizonData, visibleRange } from '../../assets/horizons/series.js';
+import { legendAt, toHorizonData, toHourlyCandles, visibleRange, withProvisionalDays } from '../../assets/horizons/series.js';
 
 /** Bougies dont la clôture augmente de 1 par séance, à partir de 101 */
 function risingCandles(count) {
     return Array.from({ length: count }, (_, index) => ({ time: index + 1, open: 100 + index, high: 102 + index, low: 99 + index, close: 101 + index }));
 }
+
+/** Bougie de 15 minutes ; l'heure de la place est donnée comme si elle était UTC, comme dans la réponse du serveur */
+function quarter(time, open, high, low, close) {
+    return { time: Date.parse(`${time}:00Z`) / 1000, open, high, low, close, volume: 0 };
+}
+
+const QUARTERS = [
+    quarter('2026-12-30T17:00', 50, 52, 49, 51),
+    quarter('2026-12-30T17:15', 51, 53, 50, 52),
+    quarter('2026-12-31T09:00', 60, 61, 58, 59),
+    quarter('2026-12-31T09:45', 59, 65, 57, 64),
+    quarter('2026-12-31T10:00', 64, 66, 63, 65),
+];
+
+describe('toHourlyCandles', () => {
+    test('regroupe les bougies de la même heure, sans mélanger les séances', () => {
+        assert.deepEqual(toHourlyCandles(QUARTERS), [
+            { time: Date.parse('2026-12-30T17:00Z') / 1000, open: 50, high: 53, low: 49, close: 52 },
+            { time: Date.parse('2026-12-31T09:00Z') / 1000, open: 60, high: 65, low: 57, close: 64 },
+            { time: Date.parse('2026-12-31T10:00Z') / 1000, open: 64, high: 66, low: 63, close: 65 },
+        ]);
+    });
+});
+
+describe('withProvisionalDays', () => {
+    const daily = [{ time: '2026-12-29', open: 1, high: 1, low: 1, close: 1 }, { time: '2026-12-30', open: 2, high: 2, low: 2, close: 2 }];
+    const today = { time: '2026-12-31', open: 60, high: 66, low: 57, close: 65, isProvisional: true };
+
+    test('ajoute la séance du jour sans toucher à celles enregistrées', () => {
+        assert.deepEqual(withProvisionalDays(daily, QUARTERS), [...daily, today]);
+        assert.equal(daily.length, 2);
+    });
+
+    test("n'ajoute rien si la séance est déjà enregistrée", () => {
+        const complete = [...daily, { time: '2026-12-31', open: 3, high: 3, low: 3, close: 3 }];
+        assert.deepEqual(withProvisionalDays(complete, QUARTERS), complete);
+    });
+
+    test('la légende signale une séance provisoire', () => {
+        const data = toHorizonData(withProvisionalDays(daily, QUARTERS));
+        assert.equal(legendAt(data).isProvisional, true);
+        assert.equal(legendAt(data, '2026-12-30').isProvisional, false);
+    });
+});
 
 describe('legendAt', () => {
     test('donne la dernière bougie sans survol', () => {
