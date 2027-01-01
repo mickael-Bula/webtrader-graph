@@ -1,5 +1,6 @@
 /**
- * Configuration des actifs affichés dans le dashboard
+ * Configuration des actifs affichés dans le dashboard, dans l'ordre de la watchlist.
+ * Le sélecteur de l'en-tête (templates/home/_header.html.twig) doit proposer les mêmes actifs.
  */
 export const ASSETS_CONFIG = {
     '^FCHI': {
@@ -17,6 +18,14 @@ export const ASSETS_CONFIG = {
         currencySymbol: '€',
         decimals: 2,
         macdScaleDecimals: 2 // Le MACD du LVC est de l'ordre du dixième
+    },
+    '^GDAXI': {
+        symbol: '^GDAXI',
+        name: 'DAX',
+        currency: 'PTS',
+        currencySymbol: '',
+        decimals: 2,
+        macdScaleDecimals: 1 // Le MACD du DAX est de l'ordre de la centaine
     }
 };
 

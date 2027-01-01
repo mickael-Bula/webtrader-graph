@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Command;
 
 use App\Entity\MarketHoliday;
 use App\MarketData\EuronextCalendar;
+use App\MarketData\FrankfurtCalendar;
 use App\Repository\MarketHolidayRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -34,15 +35,13 @@ final class InitCalendarCommandTest extends KernelTestCase
         $this->commandTester->execute(['--from' => '2025', '--to' => '2026']);
 
         $this->commandTester->assertCommandIsSuccessful();
-        self::assertStringContainsString('12 jour(s) férié(s) ajouté(s) de 2025 à 2026, 0 déjà présent(s)', $this->getDisplay());
-        self::assertSame(12, $this->marketHolidayRepository->count());
+        self::assertStringContainsString('Paris : 12 jour(s) férié(s) ajouté(s) de 2025 à 2026, 0 déjà présent(s)', $this->getDisplay());
+        self::assertStringContainsString('Francfort : 16 jour(s) férié(s) ajouté(s) de 2025 à 2026, 0 déjà présent(s)', $this->getDisplay());
+        self::assertSame(12, $this->marketHolidayRepository->count(['exchange' => EuronextCalendar::EXCHANGE]));
+        self::assertSame(16, $this->marketHolidayRepository->count(['exchange' => FrankfurtCalendar::EXCHANGE]));
 
-        $dates = $this->marketHolidayRepository->findDatesBetween(
-            EuronextCalendar::EXCHANGE,
-            new \DateTimeImmutable('2026-12-01'),
-            new \DateTimeImmutable('2026-12-31'),
-        );
-        self::assertEquals([new \DateTimeImmutable('2026-12-25'), new \DateTimeImmutable('2026-12-26')], $dates);
+        self::assertSame(['2026-12-25', '2026-12-26'], $this->decemberDates(EuronextCalendar::EXCHANGE));
+        self::assertSame(['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-31'], $this->decemberDates(FrankfurtCalendar::EXCHANGE));
     }
 
     public function testVaParDefautDe2015ALAnneeProchaine(): void
@@ -51,9 +50,14 @@ final class InitCalendarCommandTest extends KernelTestCase
 
         $this->commandTester->assertCommandIsSuccessful();
         $nextYear = (int) date('Y') + 1;
-        self::assertSame(6 * ($nextYear - 2015 + 1), $this->marketHolidayRepository->count());
-        self::assertNotNull($this->marketHolidayRepository->findOneBy(['date' => new \DateTimeImmutable('2015-01-01')]));
-        self::assertNotNull($this->marketHolidayRepository->findOneBy(['date' => new \DateTimeImmutable(sprintf('%d-12-26', $nextYear))]));
+        $yearCount = $nextYear - 2015 + 1;
+        self::assertSame(6 * $yearCount, $this->marketHolidayRepository->count(['exchange' => EuronextCalendar::EXCHANGE]));
+        // À Francfort, deux fériés de plus par an de 2015 à 2021, et un de plus en 2017
+        self::assertSame(8 * $yearCount + 2 * 7 + 1, $this->marketHolidayRepository->count(['exchange' => FrankfurtCalendar::EXCHANGE]));
+        foreach ([EuronextCalendar::EXCHANGE, FrankfurtCalendar::EXCHANGE] as $exchange) {
+            self::assertNotNull($this->findHoliday($exchange, '2015-01-01'));
+            self::assertNotNull($this->findHoliday($exchange, sprintf('%d-12-26', $nextYear)));
+        }
     }
 
     public function testLesJoursCreesSontValides(): void
@@ -81,14 +85,16 @@ final class InitCalendarCommandTest extends KernelTestCase
         $this->entityManager->flush();
 
         $this->commandTester->execute(['--from' => '2026', '--to' => '2026']);
-        self::assertStringContainsString('5 jour(s) férié(s) ajouté(s) de 2026 à 2026, 1 déjà présent(s)', $this->getDisplay());
+        self::assertStringContainsString('Paris : 5 jour(s) férié(s) ajouté(s) de 2026 à 2026, 1 déjà présent(s)', $this->getDisplay());
+        self::assertStringContainsString('Francfort : 8 jour(s) férié(s) ajouté(s) de 2026 à 2026, 0 déjà présent(s)', $this->getDisplay());
         $this->commandTester->execute(['--from' => '2026', '--to' => '2026']);
-        self::assertStringContainsString('0 jour(s) férié(s) ajouté(s) de 2026 à 2026, 6 déjà présent(s)', $this->getDisplay());
+        self::assertStringContainsString('Paris : 0 jour(s) férié(s) ajouté(s) de 2026 à 2026, 6 déjà présent(s)', $this->getDisplay());
+        self::assertStringContainsString('Francfort : 0 jour(s) férié(s) ajouté(s) de 2026 à 2026, 8 déjà présent(s)', $this->getDisplay());
 
         $this->entityManager->clear();
-        self::assertSame(7, $this->marketHolidayRepository->count());
-        $christmas = $this->marketHolidayRepository->findOneBy(['date' => new \DateTimeImmutable('2026-12-25')]);
-        self::assertSame('Libellé personnalisé', $christmas?->getLabel());
+        self::assertSame(7, $this->marketHolidayRepository->count(['exchange' => EuronextCalendar::EXCHANGE]));
+        self::assertSame('Libellé personnalisé', $this->findHoliday(EuronextCalendar::EXCHANGE, '2026-12-25')?->getLabel());
+        self::assertSame('Noël', $this->findHoliday(FrankfurtCalendar::EXCHANGE, '2026-12-25')?->getLabel());
     }
 
     /**
@@ -103,6 +109,21 @@ final class InitCalendarCommandTest extends KernelTestCase
 
         self::assertSame(Command::INVALID, $this->commandTester->getStatusCode());
         self::assertSame(0, $this->marketHolidayRepository->count());
+    }
+
+    private function findHoliday(string $exchange, string $date): ?MarketHoliday
+    {
+        return $this->marketHolidayRepository->findOneBy(['exchange' => $exchange, 'date' => new \DateTimeImmutable($date)]);
+    }
+
+    /**
+     * @return list<string> Jours fermés en décembre 2026
+     */
+    private function decemberDates(string $exchange): array
+    {
+        $dates = $this->marketHolidayRepository->findDatesBetween($exchange, new \DateTimeImmutable('2026-12-01'), new \DateTimeImmutable('2026-12-31'));
+
+        return array_map(static fn (\DateTimeImmutable $date): string => $date->format('Y-m-d'), $dates);
     }
 
     /**

@@ -27,23 +27,47 @@ final class InitInstrumentsCommandTest extends KernelTestCase
         $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
     }
 
-    public function testCreeLeCacEtLeLvc(): void
+    public function testCreeLeCacLeLvcEtLeDax(): void
     {
         $this->commandTester->execute([]);
 
         $this->commandTester->assertCommandIsSuccessful();
         $this->entityManager->clear();
-        self::assertSame(2, $this->instrumentRepository->count());
+        self::assertSame(3, $this->instrumentRepository->count());
 
         $cac = $this->findInstrument('^FCHI');
         self::assertSame(InstrumentType::INDEX, $cac->getType());
         self::assertSame('1.00', $cac->getLeverage());
         self::assertNull($cac->getUnderlying());
+        self::assertSame('PAR', $cac->getExchange());
+        self::assertSame('2015-01-01', $cac->getFirstQuoteDate()?->format('Y-m-d'));
 
         $lvc = $this->findInstrument('LVC.PA');
         self::assertSame(InstrumentType::ETF, $lvc->getType());
         self::assertSame('2.00', $lvc->getLeverage());
         self::assertSame($cac, $lvc->getUnderlying());
+        self::assertSame('PAR', $lvc->getExchange());
+
+        $dax = $this->findInstrument('^GDAXI');
+        self::assertSame(InstrumentType::INDEX, $dax->getType());
+        self::assertSame('1.00', $dax->getLeverage());
+        self::assertNull($dax->getUnderlying());
+        self::assertSame('GER', $dax->getExchange());
+        self::assertSame('Europe/Berlin', $dax->getExchangeTimezone());
+        self::assertSame('2015-01-01', $dax->getFirstQuoteDate()?->format('Y-m-d'));
+    }
+
+    public function testAjouteLeDaxAuxInstrumentsExistants(): void
+    {
+        $this->commandTester->execute([]);
+        $this->entityManager->remove($this->findInstrument('^GDAXI'));
+        $this->entityManager->flush();
+
+        $this->commandTester->execute([]);
+
+        self::assertStringContainsString('^FCHI : existe déjà', $this->commandTester->getDisplay());
+        self::assertStringContainsString('^GDAXI : créé', $this->commandTester->getDisplay());
+        self::assertSame(3, $this->instrumentRepository->count());
     }
 
     public function testLesInstrumentsCreesSontValides(): void
@@ -69,7 +93,7 @@ final class InitInstrumentsCommandTest extends KernelTestCase
         $this->commandTester->execute([]);
 
         $this->entityManager->clear();
-        self::assertSame(2, $this->instrumentRepository->count());
+        self::assertSame(3, $this->instrumentRepository->count());
         $cac = $this->findInstrument('^FCHI');
         self::assertSame('Nom personnalisé', $cac->getName());
         self::assertSame($cac, $this->findInstrument('LVC.PA')->getUnderlying());
