@@ -20,6 +20,7 @@ use App\Enum\PositionSizing;
 use App\MarketData\MarketDay;
 use App\Repository\LineRepository;
 use App\Service\TradeLogger;
+use App\Strategy\ThresholdTooFarException;
 use PHPUnit\Framework\Attributes\TestWith;
 
 /**
@@ -146,6 +147,44 @@ final class LimitRefresherTest extends EngineTestCase
         $this->cycle->setOrigin(CycleOrigin::MANUAL);
 
         self::assertSame([], $this->refresh($this->marketDay(vehicleClose: 20)));
+    }
+
+    /**
+     * À 14 560, la limite de R3 (seuil à 7 200) n'est plus calculable, avec un levier 2. Elle le redevient à 14 300.
+     */
+    public function testLaisseUnOrdreTropLointainTelQuelJusquACeQueSaLimiteSoitDeNouveauCalculable(): void
+    {
+        $lines = $this->refresh($this->marketDay(14560, 66));
+
+        self::assertSame([1, 2], $this->each($lines, static fn (Line $line) => $line->getRank()));
+        self::assertSame(['2.1800', '0.7300', '17.6000'], $this->each($this->cycle->getLines(), static fn (Line $line) => $line->getVehicleBuyLimit()));
+        self::assertSame(43, $this->cycle->getLines()->last() ? $this->cycle->getLines()->last()->getInitialQuantity() : null);
+        // Trois ordres créés et deux recalculés : l'ordre laissé tel quel n'est pas journalisé
+        self::assertCount(5, $this->logEntries());
+
+        $lines = $this->refresh($this->marketDay(14300, 66, date: '2026-12-07'));
+
+        self::assertSame([1, 2, 3], $this->each($lines, static fn (Line $line) => $line->getRank()));
+        self::assertSame('0.4600', $lines[2]->getVehicleBuyLimit());
+    }
+
+    /**
+     * Des seuils qui viennent de remonter sont proches du cours : une limite incalculable viendrait d'un mauvais réglage.
+     */
+    public function testRefuseUneLimiteIncalculableSurUnCycleRemonte(): void
+    {
+        $this->expectException(ThresholdTooFarException::class);
+
+        $this->refresh($this->marketDay(14560, 66), $this->cycle);
+    }
+
+    public function testUnMontantFixeTropPetitBloqueToujoursLeRecalcul(): void
+    {
+        $this->plan->setPositionSize('5.00');
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage("ne permet pas d'acheter une part");
+        $this->refresh($this->marketDay(vehicleClose: 20));
     }
 
     public function testJournaliseUnOrdreRecalculeQuiNAPasEteSaisi(): void
