@@ -33,6 +33,7 @@ export const ASSETS_CONFIG = {
         currency: 'USD',
         currencySymbol: '$',
         decimals: 2,
+        isConvertible: true, // Peut être affiché en euros (voir currency.js)
         macdScaleDecimals: 1 // Le MACD de l'or est de l'ordre de la dizaine
     },
     'BZ=F': {
@@ -41,6 +42,7 @@ export const ASSETS_CONFIG = {
         currency: 'USD',
         currencySymbol: '$',
         decimals: 2,
+        isConvertible: true, // Peut être affiché en euros (voir currency.js)
         macdScaleDecimals: 2 // Le MACD du Brent est de l'ordre de l'unité
     },
     'EURUSD=X': {
@@ -82,6 +84,7 @@ export function resetState() {
     Object.assign(state, {
         currentSymbol: '^FCHI',
         timeframe: '1D', // '1D', '1W', '1M'
+        displayCurrency: 'USD', // Devise des actifs convertibles : 'USD' ou 'EUR'
         indicators: { ...DEFAULT_INDICATORS },
         strategyLevels: 'pending', // 'hidden', 'pending' (ordres en attente), 'held' (positions en cours)
         levels: {}, // Niveaux de la stratégie, par mode puis par symbole

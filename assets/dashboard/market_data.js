@@ -1,3 +1,4 @@
+import { isConverted, RATE_SYMBOL, toEuros } from './currency.js';
 import { ASSETS_CONFIG, state } from './state.js';
 import { calculateIndicators } from './indicators.js';
 
@@ -30,10 +31,27 @@ export async function loadMarketData(urlTemplate, signal) {
         state.dailyCandles[symbol] = candles;
     }));
 
+    refreshMarketData();
+}
+
+/**
+ * Prépare les derniers cours, les bougies et les indicateurs de tous les actifs, dans la devise affichée
+ */
+export function refreshMarketData() {
     Object.keys(ASSETS_CONFIG).forEach(symbol => {
-        state.latestQuotes[symbol] = createLatestQuote(state.dailyCandles[symbol]);
+        state.latestQuotes[symbol] = createLatestQuote(displayedCandles(symbol));
     });
     applyTimeframe();
+}
+
+/**
+ * Historique quotidien d'un actif dans la devise affichée. La conversion précède le regroupement par semaine ou par
+ * mois : chaque séance est convertie à son propre taux.
+ */
+function displayedCandles(symbol) {
+    const candles = state.dailyCandles[symbol];
+
+    return isConverted(symbol) ? toEuros(candles, state.dailyCandles[RATE_SYMBOL]) : candles;
 }
 
 /**
@@ -41,7 +59,7 @@ export async function loadMarketData(urlTemplate, signal) {
  */
 export function applyTimeframe() {
     Object.keys(ASSETS_CONFIG).forEach(symbol => {
-        const candles = groupCandles(state.dailyCandles[symbol], state.timeframe);
+        const candles = groupCandles(displayedCandles(symbol), state.timeframe);
         state.marketData[symbol] = { candles, indicators: calculateIndicators(candles) };
     });
 }
