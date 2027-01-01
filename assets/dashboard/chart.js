@@ -595,7 +595,7 @@ export function updateOHLCLegend(bar) {
     const data = state.marketData[state.currentSymbol];
     const dec = config.decimals;
 
-    document.getElementById('legend-symbol').textContent = config.symbol;
+    document.getElementById('legend-name').textContent = config.name;
     const tfLabels = { '1D': '1J', '1W': '1S', '1M': '1M' };
     document.getElementById('legend-tf').textContent = tfLabels[state.timeframe];
 

@@ -44,8 +44,18 @@ describe('renderWatchlist', () => {
 
         const rows = elements['watchlist-container'].children;
         assert.equal(rows.length, 6);
-        assert.match(rows[2].innerHTML, /\^GDAXI[\s\S]*DAX/);
+        assert.match(rows[2].innerHTML, />DAX</);
         assert.equal(elements['watchlist-count'].textContent, '6 actifs');
+    });
+
+    test('affiche le nom des actifs, sans leur symbole', () => {
+        renderWatchlist(() => {});
+
+        elements['watchlist-container'].children.forEach((row, i) => {
+            const { symbol, name } = ASSETS_CONFIG[SYMBOLS[i]];
+            assert.ok(row.innerHTML.includes(`>${name}<`), name);
+            assert.ok(!row.innerHTML.includes(symbol), symbol);
+        });
     });
 
     test("affiche l'or en dollars et l'EUR/USD avec quatre décimales", () => {
