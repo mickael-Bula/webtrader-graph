@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { renderWatchlist } from '../../assets/dashboard/panels.js';
 import { ASSETS_CONFIG, resetState, state } from '../../assets/dashboard/state.js';
 
-const SYMBOLS = ['^FCHI', 'LVC.PA', '^GDAXI'];
+const SYMBOLS = ['^FCHI', 'LVC.PA', '^GDAXI', 'GC=F', 'BZ=F', 'EURUSD=X'];
 
 test("le sélecteur de l'en-tête propose les actifs du dashboard, dans le même ordre", () => {
     const header = readFileSync(new URL('../../templates/home/_header.html.twig', import.meta.url), 'utf8');
@@ -43,9 +43,20 @@ describe('renderWatchlist', () => {
         renderWatchlist(() => {});
 
         const rows = elements['watchlist-container'].children;
-        assert.equal(rows.length, 3);
+        assert.equal(rows.length, 6);
         assert.match(rows[2].innerHTML, /\^GDAXI[\s\S]*DAX/);
-        assert.equal(elements['watchlist-count'].textContent, '3 actifs');
+        assert.equal(elements['watchlist-count'].textContent, '6 actifs');
+    });
+
+    test("affiche l'or en dollars et l'EUR/USD avec quatre décimales", () => {
+        state.latestQuotes['GC=F'] = { price: 3596.7, changePct: 1.79 };
+        state.latestQuotes['EURUSD=X'] = { price: 1.05973, changePct: -0.3 };
+
+        renderWatchlist(() => {});
+
+        const rows = elements['watchlist-container'].children;
+        assert.match(rows[3].innerHTML, /3596\.70 <span[^>]*>\$</);
+        assert.match(rows[5].innerHTML, /1\.0597 <span[^>]*>\$</);
     });
 
     test("un clic choisit l'actif, sauf s'il est déjà affiché", () => {
@@ -54,6 +65,6 @@ describe('renderWatchlist', () => {
 
         elements['watchlist-container'].children.forEach((row) => row.onclick());
 
-        assert.deepEqual(selected, ['LVC.PA', '^GDAXI']);
+        assert.deepEqual(selected, SYMBOLS.slice(1));
     });
 });

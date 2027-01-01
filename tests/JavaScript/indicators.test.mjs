@@ -168,3 +168,14 @@ describe('calculateIndicators', () => {
         }
     });
 });
+
+describe('moyennes et bandes de Bollinger', () => {
+    test("gardent quatre décimales, pour les taux de change", () => {
+        const rates = candlesFrom(Array.from({ length: 50 }, (_, i) => 1.05 + i * 0.0002));
+        const { sma20, sma50, bbUpper, bbLower } = calculateIndicators(rates);
+
+        assert.equal(sma20[0].value, 1.0519); // moyenne de 1,0500 à 1,0538
+        assert.equal(sma50[0].value, 1.0549); // moyenne de 1,0500 à 1,0598
+        assert.ok(bbLower[0].value < sma20[0].value && sma20[0].value < bbUpper[0].value);
+    });
+});

@@ -78,7 +78,10 @@ const OSCILLATOR_OPTIONS = {
 const MACD_DECIMALS = 4;
 
 function macdFormat(symbol) {
-    const precision = ASSETS_CONFIG[symbol].macdScaleDecimals;
+    return scaleFormat(ASSETS_CONFIG[symbol].macdScaleDecimals);
+}
+
+function scaleFormat(precision) {
     return { type: 'price', precision, minMove: 10 ** -precision };
 }
 
@@ -268,6 +271,12 @@ export function drawChart(fitContent = true) {
     const data = state.marketData[symbol];
     if (!data) return;
 
+    // L'échelle des prix suit la précision de l'actif : quatre décimales pour l'EUR/USD
+    const priceFormat = scaleFormat(ASSETS_CONFIG[symbol].decimals);
+    for (const series of [candleSeries, sma20Series, sma50Series, bbUpperSeries, bbLowerSeries]) {
+        series.applyOptions({ priceFormat });
+    }
+
     // Injection des bougies
     candleSeries.setData(data.candles);
 
@@ -283,9 +292,8 @@ export function drawChart(fitContent = true) {
     }
     if (macdSeries) {
         // L'échelle du MACD suit l'actif affiché, sans reconstruire le panneau
-        const priceFormat = macdFormat(symbol);
         for (const series of [macdSeries, macdSignalSeries, macdHistogramSeries]) {
-            series.applyOptions({ priceFormat });
+            series.applyOptions({ priceFormat: macdFormat(symbol) });
         }
         macdSeries.setData(data.indicators.macd);
         macdSignalSeries.setData(data.indicators.macdSignal);
