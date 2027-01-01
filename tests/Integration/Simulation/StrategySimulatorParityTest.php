@@ -11,6 +11,7 @@ use App\Entity\Execution;
 use App\Entity\LogEntry;
 use App\Entity\PortfolioSnapshot;
 use App\Enum\ExecutionSide;
+use App\Enum\LogAction;
 use App\Enum\PositionSizing;
 use App\MarketData\MarketDay;
 use App\MarketData\QuoteData;
@@ -94,6 +95,29 @@ final class StrategySimulatorParityTest extends EngineTestCase
         $lastDay = end($marketDays);
         self::assertNotFalse($lastDay);
         self::assertEqualsWithDelta(17.49, (float) $lastDay->vehicle->low, 0.005);
+    }
+
+    public function testPariteQuandUnVieilOrdreDevientTropLointain(): void
+    {
+        $marketDays = $this->days([
+            // R1 achetée à 17,60 €, pour le CORE : R2 (5 520) et R3 (5 400) restent en attente
+            [0, 0, -0.065, -0.05],
+            // Le CAC passe de 5 700 à 11 470, plus du double de leurs seuils
+            ...array_fill(0, 12, [0, 0.06, 0, 0.06]),
+            // À 11 014 puis 10 904, la limite de R2 est de nouveau calculable, pas celle de R3
+            [0, 0, -0.03, -0.03],
+            [0, 0, -0.01, -0.01],
+            [0, 0, -0.01, -0.01],
+        ]);
+
+        $this->assertParity($marketDays);
+
+        $lastDay = end($marketDays);
+        self::assertNotFalse($lastDay);
+        $recalculated = array_filter($this->logEntries(), static fn (LogEntry $entry): bool => $entry->getMarketDate() == $lastDay->date && LogAction::TRAILING_ADJUSTMENT === $entry->getAction());
+        $thresholds = array_map(static fn (LogEntry $entry): mixed => $entry->getPayload()['underlyingBuyLimit'] ?? null, $recalculated);
+        self::assertContains('5520.0000', $thresholds);
+        self::assertNotContains('5400.0000', $thresholds);
     }
 
     /**

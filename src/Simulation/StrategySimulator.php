@@ -16,6 +16,7 @@ use App\Strategy\QuantityCalculator;
 use App\Strategy\Sale\SaleContext;
 use App\Strategy\Sale\SalesStrategySelector;
 use App\Strategy\SellTargetCalculator;
+use App\Strategy\ThresholdTooFarException;
 use App\Strategy\VehicleLimitCalculator;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
@@ -213,16 +214,25 @@ final readonly class StrategySimulator
 
     /**
      * Comme LimitRefresher::refresh() : un ordre n'est recalculé que si ses seuils viennent de remonter, ou si sa limite
-     * a trop dérivé.
+     * a trop dérivé. Un vieil ordre dont le seuil est trop lointain pour être converti en limite reste tel quel.
      */
     private function refreshLimits(SimulationState $state, SimulationParameters $parameters, MarketDay $marketDay, ?SimulatedCycle $raisedCycle): void
     {
         $amount = null;
         foreach ($state->pendingOrders() as $line) {
             $amount ??= $this->amount($state, $parameters, $marketDay);
-            $limit = $this->limit($line->underlyingBuyLimit, $parameters, $marketDay);
-            $quantity = $this->quantity($parameters, $amount, $limit);
             $isRaised = null !== $raisedCycle && $line->cycle === $raisedCycle;
+            try {
+                $limit = $this->limit($line->underlyingBuyLimit, $parameters, $marketDay);
+            } catch (ThresholdTooFarException $e) {
+                if ($isRaised) {
+                    throw $e;
+                }
+
+                continue;
+            }
+
+            $quantity = $this->quantity($parameters, $amount, $limit);
             if (round($limit, 4) === round($line->vehicleBuyLimit, 4) || (!$isRaised && !$this->hasDrifted($line->vehicleBuyLimit, $limit))) {
                 continue;
             }

@@ -133,6 +133,20 @@ final class StrategySimulatorTest extends TestCase
         self::assertSame([[ExecutionSide::BUY, 28, 17.6, 0.99]], $this->trades($result));
     }
 
+    public function testUnOrdreTropLointainNInterromptPasLaSimulation(): void
+    {
+        $result = $this->simulate($this->parameters(), [
+            // R1, CORE, achetée à 17,60 € ; R2 et R3 restent en attente, à 7 360 et 7 200
+            $this->day('2020-03-02', [7600, 7600, 7500, 7550], [18.0, 18.0, 17.5, 17.8]),
+            // Le CAC dépasse le double de leurs seuils : avec un levier 2, leur limite n'est plus calculable
+            $this->day('2020-03-03', [14800, 15000, 14800, 15000], [60.0, 62.0, 60.0, 62.0]),
+            $this->day('2020-03-04', [14900, 15000, 14800, 14900], [61.0, 62.0, 60.0, 61.0]),
+        ]);
+
+        self::assertCount(3, $result->points);
+        self::assertSame([[ExecutionSide::BUY, 28, 17.6, 0.99]], $this->trades($result));
+    }
+
     public function testEnModePourcentageUneLigneAchetteAuMoinsUnePart(): void
     {
         $result = $this->simulate($this->parameters(positionSize: 0.01), [

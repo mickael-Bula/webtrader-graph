@@ -101,6 +101,9 @@ Les limites sont recalculées après chaque clôture. Un ordre en attente est à
 - le sous-jacent a atteint un nouveau plus haut, ce qui remonte les seuils ;
 - la limite recalculée s'écarte d'au moins 1 % de celle de l'ordre, à cause de la dérive du levier quotidien.
 
+Si le sous-jacent atteint environ le double du seuil d'un vieil ordre (avec un levier 2), la formule donne une limite nulle ou
+négative. L'ordre reste alors tel quel, et il est de nouveau recalculé si le sous-jacent redescend.
+
 Le prix d'exécution réel peut être saisi après coup : il remplace le prix enregistré et recalcule la cible de revente.
 
 ## Trade

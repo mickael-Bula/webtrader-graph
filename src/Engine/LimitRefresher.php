@@ -12,6 +12,7 @@ use App\Enum\LogContext;
 use App\MarketData\MarketDay;
 use App\Repository\LineRepository;
 use App\Service\TradeLogger;
+use App\Strategy\ThresholdTooFarException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 /**
@@ -20,6 +21,9 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * Un ordre n'est modifié que si ses seuils viennent de remonter, ou si sa limite a trop dérivé à cause du levier quotidien.
  * Sa quantité n'est recalculée qu'à cette occasion : en mode pourcentage, une variation du portefeuille seule ne change
  * pas un ordre, pour ne pas le faire modifier chez le courtier à chaque séance.
+ *
+ * Un vieil ordre dont le seuil est devenu trop lointain pour être converti en limite reste tel quel : sa dernière limite est
+ * déjà loin sous le cours. Il est de nouveau recalculé si le sous-jacent redescend.
  */
 final readonly class LimitRefresher
 {
@@ -42,6 +46,9 @@ final readonly class LimitRefresher
      * @param Cycle|null $raisedCycle Cycle dont les seuils viennent de remonter
      *
      * @return list<Line> Lignes dont l'ordre est à modifier
+     *
+     * @throws ThresholdTooFarException si un seuil qui vient de remonter ne peut pas être converti en limite
+     * @throws \DomainException         si un montant fixe ne permet pas d'acheter une part
      */
     public function refresh(TradingPlan $plan, MarketDay $marketDay, ?Cycle $raisedCycle = null): array
     {
@@ -50,8 +57,17 @@ final readonly class LimitRefresher
         foreach ($this->lineRepository->findPendingOrders($plan) as $line) {
             // Calculé une fois, et seulement s'il reste un ordre : en mode pourcentage, il faut valoriser le portefeuille
             $amount ??= $this->positionSizer->amount($plan, $marketDay);
-            $order = $this->purchaseOrderCalculator->calculate($plan, (float) $line->getUnderlyingBuyLimit(), $marketDay, $amount);
             $isRaised = null !== $raisedCycle && $line->getCycle() === $raisedCycle;
+            try {
+                $order = $this->purchaseOrderCalculator->calculate($plan, (float) $line->getUnderlyingBuyLimit(), $marketDay, $amount);
+            } catch (ThresholdTooFarException $e) {
+                if ($isRaised) {
+                    throw $e;
+                }
+
+                continue;
+            }
+
             if ($order->limit === $line->getVehicleBuyLimit() || (!$isRaised && !$this->hasDrifted($line, $order))) {
                 continue;
             }
