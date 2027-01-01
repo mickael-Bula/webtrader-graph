@@ -78,6 +78,20 @@ Un split du véhicule fausserait aussi les lignes en cours (quantité, prix d'ac
 **Qualité de l'historique :** depuis le 2 janvier 2015, 3 055 séances par instrument, sans doublon ni cours incohérent.
 Aucun split du LVC sur cette période. Mais trois séances du LVC ont un cours fixe sans volume (voir ci-dessous).
 
+### Or, Brent et EUR/USD
+
+Constats du 1er janvier 2027 sur `GC=F`, `BZ=F` et `EURUSD=X`, cotés en dollars.
+
+| Constat | Règle |
+|---|---|
+| La séance de l'or et du Brent se termine à 5 h 59, heure de Paris, celle de l'EUR/USD à 0 h 59 | Import à 7 h 15, du mardi au samedi : celui du soir s'arrête à la veille |
+| L'or et le Brent sont des contrats à terme : Yahoo enchaîne les échéances sans ajuster les cours | Un saut peut venir d'un changement d'échéance, et non du marché |
+| Certains cours de l'or et du Brent sont fixes (83 et 39 séances depuis 2015) | Gardés s'ils ont un volume, écartés sinon, comme pour les autres instruments |
+| 79 séances de l'EUR/USD depuis 2015 ont une ouverture ou une clôture hors de la fourchette du jour | Séances écartées : une conversion utilise le dernier taux connu |
+| Le WTI (`CL=F`) est passé sous zéro en avril 2020 | Suivre le Brent |
+
+Ils n'ont pas de place de cotation, donc pas de calendrier : leurs séances manquantes ne sont pas cherchées.
+
 ## Données manquantes ou fausses chez Yahoo
 
 Constats faits le 22 décembre 2026, en comparant l'historique de Yahoo depuis 2015 au calendrier d'Euronext :

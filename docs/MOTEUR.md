@@ -63,6 +63,9 @@ Plan 1 (LVC.PA) : 1 séance traitée (07/12/2026)
 `src/Schedule.php` planifie l'import à 18 h 40 et la stratégie à 18 h 45, du lundi au vendredi, à l'heure de Paris. Un second
 passage, à 21 h 40 et 21 h 45, rattrape un éventuel échec de Yahoo.
 
+Un import seul a aussi lieu à 7 h 15, du mardi au samedi : la séance de l'or, du Brent et de l'EUR/USD n'est définitive que
+dans la nuit.
+
 Un processus doit tourner en permanence. S'il était arrêté à l'heure prévue, le dernier passage manqué a lieu à son redémarrage.
 
 ### Installer le service

@@ -16,6 +16,9 @@ use Symfony\Contracts\Cache\CacheInterface;
  *
  * La séance du jour n'est importée qu'à partir de 18 h 30. Le second passage rattrape un échec de Yahoo lors du premier ; s'il
  * n'y a rien de nouveau, il ne fait rien.
+ *
+ * L'or, le pétrole et les devises cotent jusque dans la nuit : leur séance n'est définitive que vers 7 h, d'où un import
+ * du mardi au samedi matin.
  */
 #[AsSchedule]
 final readonly class Schedule implements ScheduleProviderInterface
@@ -35,6 +38,7 @@ final readonly class Schedule implements ScheduleProviderInterface
             ->processOnlyLastMissedRun(true)
             // add() et non with(), qui renverrait un nouveau planning sans ces réglages
             ->add(
+                RecurringMessage::cron('15 7 * * 2-6', new RunCommandMessage('app:quotes:import'), self::TIMEZONE),
                 RecurringMessage::cron('40 18,21 * * 1-5', new RunCommandMessage('app:quotes:import'), self::TIMEZONE),
                 RecurringMessage::cron('45 18,21 * * 1-5', new RunCommandMessage('app:strategy:run'), self::TIMEZONE),
                 // Sans nouvelle séance, les simulations sont déjà en cache : la commande ne fait rien
