@@ -8,6 +8,7 @@ Points à traiter avant de rendre l'application accessible en dehors du poste de
 | Créer un compte sans l'inscription | Fait |
 | Remplacer un mot de passe trop court | Commande disponible, à lancer sur chaque compte concerné |
 | Limiter les tentatives de connexion | Fait |
+| Mettre à jour l'application | À chaque déploiement : voir la [procédure](#mettre-à-jour-lapplication) |
 | Exposer l'application par Cloudflare | À faire sur le serveur : suivre la [liste de contrôle](#liste-de-contrôle-avant-louverture) |
 
 ## Fermer l'inscription
@@ -61,6 +62,26 @@ php bin/console cache:pool:clear cache.rate_limiter
 ```
 
 Derrière Cloudflare, cette limite n'est juste que si le [proxy de confiance](#variables-de-production) est réglé. Sinon, tous les visiteurs ont l'adresse de cloudflared, et n'importe qui peut bloquer la connexion des autres.
+
+## Mettre à jour l'application
+
+Après la mise à jour du code, à la racine du projet et dans cet ordre :
+
+```bash
+composer install --no-dev --optimize-autoloader    # vide aussi le cache et construit le CSS
+php bin/console asset-map:compile
+php bin/console doctrine:migrations:migrate --no-interaction
+php bin/console app:instruments:init
+php bin/console app:calendar:init
+php bin/console app:quotes:import
+```
+
+Redémarrer ensuite le service d'automatisation, pour qu'il prenne en compte le nouveau code et les nouveaux horaires (voir [Installer le service](MOTEUR.md#installer-le-service)).
+
+- **Toutes ces commandes peuvent être relancées sans risque** : elles ne créent que ce qui manque, et peuvent donc figurer dans un playbook Ansible.
+- **Ne pas sauter les instruments ni l'import.** S'il manque un seul actif, ou ses cours, le dashboard affiche une erreur à la place du graphique, pour tous les actifs.
+- **Le premier import d'un instrument remonte à 2015.** Des avertissements sur des séances écartées sont normaux, surtout pour l'EUR/USD (voir [Cotations](COTATIONS.md#or-brent-et-eurusd)).
+- **Si l'import échoue**, parce que Yahoo ne répond pas, le relancer : les instruments déjà importés ne sont pas perdus.
 
 ## Exposer l'application par Cloudflare
 
