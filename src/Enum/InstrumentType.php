@@ -12,4 +12,6 @@ enum InstrumentType: string
     case INDEX = 'index';
     case ETF = 'etf';
     case STOCK = 'stock';
+    case COMMODITY = 'commodity';
+    case CURRENCY = 'currency';
 }

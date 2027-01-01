@@ -7,7 +7,7 @@ l'import. **L'API de Yahoo n'est pas officielle : elle peut changer sans préavi
 
 | Action | Commande |
 |---|---|
-| Créer les instruments CAC, LVC et DAX | `php bin/console app:instruments:init` |
+| Créer les instruments CAC, LVC, DAX, or, Brent et EUR/USD | `php bin/console app:instruments:init` |
 | Enregistrer les jours fériés de Paris et de Francfort, de 2015 à l'année prochaine | `php bin/console app:calendar:init` |
 | Importer les nouveaux cours de tous les instruments actifs | `php bin/console app:quotes:import` |
 | Importer un seul instrument | `php bin/console app:quotes:import LVC.PA` |
