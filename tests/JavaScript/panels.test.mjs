@@ -69,6 +69,17 @@ describe('renderWatchlist', () => {
         assert.match(rows[5].innerHTML, /1\.0597 <span[^>]*>\$</);
     });
 
+    test("affiche l'or et le Brent en euros si cette devise est choisie, mais pas l'EUR/USD", () => {
+        state.displayCurrency = 'EUR';
+
+        renderWatchlist(() => {});
+
+        const rows = elements['watchlist-container'].children;
+        assert.match(rows[3].innerHTML, /100\.00 <span[^>]*>€</);
+        assert.match(rows[4].innerHTML, /100\.00 <span[^>]*>€</);
+        assert.match(rows[5].innerHTML, /100\.0000 <span[^>]*>\$</);
+    });
+
     test("un clic choisit l'actif, sauf s'il est déjà affiché", () => {
         const selected = [];
         renderWatchlist((symbol) => selected.push(symbol));

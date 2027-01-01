@@ -82,6 +82,22 @@ final class HomeControllerTest extends WebTestCase
         self::assertSelectorExists('#drawings-error button[data-action="dashboard#hideDrawingsError"]');
     }
 
+    /**
+     * Le choix est masqué au départ : le JavaScript l'affiche pour l'or et le Brent seulement.
+     */
+    public function testLEnTeteProposeDAfficherLesMatieresPremieresEnEuros(): void
+    {
+        $this->logIn();
+
+        $switch = $this->client->request('GET', '/')->filter('header #currency-switch.hidden');
+
+        self::assertSame(
+            [['USD', 'true', '$'], ['EUR', 'false', '€']],
+            $switch->filter('button[data-action="dashboard#selectCurrency"]')->extract(['data-dashboard-currency-param', 'aria-pressed', '_text']),
+        );
+        self::assertSelectorCount(4, 'button[data-drawing-tool]');
+    }
+
     public function testLEnTeteProposeLaCalculatriceAvecUnLevierDeDeux(): void
     {
         $this->logIn();

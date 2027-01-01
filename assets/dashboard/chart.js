@@ -1,6 +1,7 @@
 import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from 'lightweight-charts';
 import { drawingColor, drawingWidth, resolveAnchorTime } from './drawings.js';
 import { formatCompactNumber } from './format.js';
+import { isConverted } from './currency.js';
 import { ASSETS_CONFIG, state } from './state.js';
 import { TrendLinesPrimitive } from './trend_line.js';
 
@@ -309,6 +310,8 @@ export function drawChart(fitContent = true) {
     drawStrategyLevels(symbol);
     refreshUserDrawings();
 
+    document.getElementById('legend-converted').classList.toggle('hidden', !isConverted(symbol));
+
     // Visibilité des légendes indicateurs
     document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
     document.getElementById('legend-sma50-wrap').classList.toggle('hidden', !state.indicators.sma50);
@@ -429,10 +432,11 @@ function drawStrategyLevels(symbol) {
 
 /**
  * Trace les supports, résistances et lignes de tendance de l'utilisateur pour l'actif affiché,
- * la ligne sélectionnée mise en évidence. Ne touche pas aux bougies : suffit après une sélection.
+ * la ligne sélectionnée mise en évidence. Ils sont enregistrés dans la devise de cotation : aucun n'est affiché quand
+ * l'actif est converti. Ne touche pas aux bougies : suffit après une sélection.
  */
 export function refreshUserDrawings() {
-    const drawings = state.drawings[state.currentSymbol] ?? [];
+    const drawings = isConverted(state.currentSymbol) ? [] : (state.drawings[state.currentSymbol] ?? []);
     const selectedId = state.selectedDrawingId;
 
     trendLines.setLines(drawings.filter((drawing) => drawing.type === 'trend'), selectedId);
