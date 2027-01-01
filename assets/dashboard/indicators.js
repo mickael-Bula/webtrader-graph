@@ -4,6 +4,9 @@ export const MACD_FAST = 12;
 export const MACD_SLOW = 26;
 export const MACD_SIGNAL = 9;
 
+// Précision des cours en base : avec deux décimales, les moyennes de l'EUR/USD avanceraient par paliers
+const AVERAGE_DECIMALS = 4;
+
 /**
  * Calcul des indicateurs techniques : SMA 20, SMA 50, Bandes de Bollinger, RSI(14) et MACD(12, 26, 9)
  */
@@ -29,16 +32,16 @@ export function calculateIndicators(candles) {
             }
             const stdDev = Math.sqrt(sqDiffSum / 20);
 
-            sma20.push({ time, value: Number(mean20.toFixed(2)) });
-            bbUpper.push({ time, value: Number((mean20 + 2 * stdDev).toFixed(2)) });
-            bbLower.push({ time, value: Number((mean20 - 2 * stdDev).toFixed(2)) });
+            sma20.push({ time, value: Number(mean20.toFixed(AVERAGE_DECIMALS)) });
+            bbUpper.push({ time, value: Number((mean20 + 2 * stdDev).toFixed(AVERAGE_DECIMALS)) });
+            bbLower.push({ time, value: Number((mean20 - 2 * stdDev).toFixed(AVERAGE_DECIMALS)) });
         }
 
         // SMA 50
         if (i >= 49) {
             let sum50 = 0;
             for (let j = 0; j < 50; j++) sum50 += candles[i - j].close;
-            sma50.push({ time, value: Number((sum50 / 50).toFixed(2)) });
+            sma50.push({ time, value: Number((sum50 / 50).toFixed(AVERAGE_DECIMALS)) });
         }
     }
 

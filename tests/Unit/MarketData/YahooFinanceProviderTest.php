@@ -68,6 +68,38 @@ final class YahooFinanceProviderTest extends TestCase
         self::assertContains('2026-12-04', $this->dates($history));
     }
 
+    /**
+     * L'or et le pétrole cotent jusque dans la nuit : Yahoo annonce la fin de leur séance à 23 h 59, heure de New York.
+     */
+    #[TestWith(['2026-12-31 18:40', false], 'import du soir')]
+    #[TestWith(['2027-01-01 06:58', false], 'cours pas encore définitifs')]
+    #[TestWith(['2027-01-01 07:15', true], 'import du matin')]
+    public function testUneMatierePremiereEstDefinitiveLeLendemainMatin(string $now, bool $isIncluded): void
+    {
+        $timestamps = [strtotime('2026-12-30 00:00 America/New_York'), strtotime('2026-12-31 00:00 America/New_York')];
+        $response = ['chart' => ['result' => [[
+            'meta' => [
+                'exchangeTimezoneName' => 'America/New_York',
+                'currentTradingPeriod' => ['regular' => [
+                    'start' => $timestamps[1],
+                    'end' => strtotime('2026-12-31 23:59 America/New_York'),
+                ]],
+            ],
+            'timestamp' => $timestamps,
+            'indicators' => ['quote' => [[
+                'open' => [3558.7, 3537.4],
+                'high' => [3583.0, 3606.0],
+                'low' => [3524.7, 3519.4],
+                'close' => [3533.6, 3596.7],
+                'volume' => [105471, 105471],
+            ]]],
+        ]]]];
+
+        $history = $this->fetch($response, from: '2026-12-30', to: '2026-12-31', now: $now);
+
+        self::assertSame($isIncluded ? ['2026-12-30', '2026-12-31'] : ['2026-12-30'], $this->dates($history));
+    }
+
     public function testSeLimiteALaPeriodeDemandee(): void
     {
         $history = $this->fetch($this->yahooResponse(), from: '2026-12-04', to: '2026-12-04');

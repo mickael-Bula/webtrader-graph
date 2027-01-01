@@ -37,8 +37,9 @@ import {
     setDrawingWidth,
     toggleExtension,
 } from '../dashboard/drawings.js';
+import { isConverted } from '../dashboard/currency.js';
 import { createDrawingsStore } from '../dashboard/drawings_store.js';
-import { applyTimeframe, loadMarketData } from '../dashboard/market_data.js';
+import { applyTimeframe, loadMarketData, refreshMarketData } from '../dashboard/market_data.js';
 import { renderWatchlist, updateHeaderUI } from '../dashboard/panels.js';
 import { ASSETS_CONFIG, countActiveIndicators, resetState, state } from '../dashboard/state.js';
 
@@ -112,9 +113,14 @@ function selectedDrawing() {
 /**
  * Boutons qui agissent sur la ligne sélectionnée : « Dupliquer » et « Couleur et épaisseur » sont actifs dès qu'une ligne est
  * sélectionnée (la palette se ferme sinon) ; les deux boutons de prolongement, seulement pour une ligne de tendance,
- * en bleu quand elle est prolongée de ce côté
+ * en bleu quand elle est prolongée de ce côté. Les outils de tracé sont désactivés quand l'actif est converti en
+ * euros : les tracés sont enregistrés en dollars.
  */
 function syncDrawingButtons() {
+    document.querySelectorAll('[data-drawing-tool]').forEach((button) => {
+        button.disabled = isConverted(state.currentSymbol);
+    });
+
     const drawing = selectedDrawing();
     const duplicateButton = document.getElementById('duplicate-drawing-btn');
     if (duplicateButton) duplicateButton.disabled = drawing === null;
@@ -224,7 +230,7 @@ function bindUIEvents(signal) {
  */
 export default class extends Controller {
     static values = { quotesUrl: String, drawingsUrl: String, drawingsToken: String };
-    static targets = ['levels', 'tool', 'drawingsError', 'drawingsErrorText'];
+    static targets = ['levels', 'tool', 'currency', 'drawingsError', 'drawingsErrorText'];
 
     connect() {
         this.abortController = new AbortController();
@@ -272,6 +278,25 @@ export default class extends Controller {
     }
 
     /**
+     * Affiche l'or et le Brent en dollars (USD) ou en euros (EUR)
+     */
+    selectCurrency({ params: { currency } }) {
+        if (!this.chartReady || state.displayCurrency === currency) return;
+
+        this.setActiveTool(null);
+        this.selectDrawing(null);
+        state.displayCurrency = currency;
+        for (const button of this.currencyTargets) {
+            button.setAttribute('aria-pressed', String(button.dataset.dashboardCurrencyParam === currency));
+        }
+        syncDrawingButtons();
+        refreshMarketData();
+        renderWatchlist(selectAsset);
+        // Le zoom est gardé : seule l'échelle des prix change
+        renderActiveChart(false);
+    }
+
+    /**
      * Change l'outil de tracé actif (null : aucun) et l'état des boutons
      */
     setActiveTool(tool) {
@@ -293,7 +318,7 @@ export default class extends Controller {
      * Clic dans le panneau des prix : action de l'outil actif ; sans outil, sélection de la ligne cliquée
      */
     handleChartClick({ price, time, x, y }) {
-        if (!this.chartReady) return;
+        if (!this.chartReady || isConverted(state.currentSymbol)) return;
 
         if (this.activeTool === null) this.selectDrawingAt({ x, y });
         if (this.activeTool === 'horizontal') this.placeLine(price);
@@ -366,9 +391,11 @@ export default class extends Controller {
     }
 
     /**
-     * Tracé de l'actif affiché le plus proche d'un clic { x, y }, ou null
+     * Tracé de l'actif affiché le plus proche d'un clic { x, y }, ou null. Les tracés d'un actif converti sont masqués.
      */
     findDrawingAt(click) {
+        if (isConverted(state.currentSymbol)) return null;
+
         return findDrawingAt(state.drawings[state.currentSymbol], click, {
             priceToY: priceToCoordinate,
             pointToScreen: pointToCoordinates,

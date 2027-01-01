@@ -29,7 +29,7 @@ final class HorizonsControllerTest extends WebTestCase
         $this->client->clickLink('Horizons');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextSame('h1', 'Un indice, trois horizons');
+        self::assertSelectorTextSame('h1', 'Un actif, trois horizons');
         self::assertSelectorTextSame('nav [aria-current="page"]', 'Horizons');
 
         $this->client->clickLink('Dashboard');
@@ -37,20 +37,23 @@ final class HorizonsControllerTest extends WebTestCase
         self::assertSelectorExists('[data-controller="dashboard"]');
     }
 
-    public function testProposeLesIndicesActifsSurTroisHorizons(): void
+    public function testProposeLesIndicesEtLesMatieresPremieresSurTroisHorizons(): void
     {
         $this->persist(
             $this->instrument('^FCHI', 'CAC 40', InstrumentType::INDEX),
             $this->instrument('LVC.PA', 'LVC', InstrumentType::ETF),
             $this->instrument('^GDAXI', 'DAX', InstrumentType::INDEX),
             $this->instrument('^IBEX', 'IBEX', InstrumentType::INDEX)->setIsActive(false),
+            $this->instrument('GC=F', 'Or', InstrumentType::COMMODITY)->setCurrency('USD'),
+            $this->instrument('EURUSD=X', 'EUR/USD', InstrumentType::CURRENCY)->setCurrency('USD'),
         );
         $this->logIn();
 
         $crawler = $this->client->request('GET', '/horizons');
 
-        self::assertSame(['^FCHI', '^GDAXI'], $crawler->filter('[data-horizons-target="index"]')->extract(['data-horizons-symbol-param']));
+        self::assertSame(['^FCHI', '^GDAXI', 'GC=F'], $crawler->filter('[data-horizons-target="index"]')->extract(['data-horizons-symbol-param']));
         self::assertSelectorTextSame('[data-horizons-target="index"][aria-pressed="true"]', 'CAC 40');
+        self::assertSelectorTextSame('[data-horizons-symbol-param="GC=F"]', 'Or ($)');
         self::assertSame(['15 min', '1 h', '1 jour'], $crawler->filter('section h2')->extract(['_text']));
         self::assertSame(['quarter', 'hour', 'day'], $crawler->filter('[data-horizons-target="chart"]')->extract(['data-horizon']));
         self::assertSelectorExists('main[data-horizons-quotes-url-value="/api/quotes/SYMBOL"]');
@@ -58,14 +61,14 @@ final class HorizonsControllerTest extends WebTestCase
         self::assertSelectorExists('main[data-horizons-drawings-url-value="/api/drawings/SYMBOL"]');
     }
 
-    public function testExpliqueLAbsenceDIndice(): void
+    public function testExpliqueLAbsenceDActif(): void
     {
         $this->logIn();
 
         $this->client->request('GET', '/horizons');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('main', 'Aucun indice à afficher');
+        self::assertSelectorTextContains('main', 'Aucun actif à afficher');
         self::assertSelectorNotExists('[data-horizons-target="chart"]');
     }
 

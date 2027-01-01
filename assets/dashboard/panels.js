@@ -1,3 +1,4 @@
+import { displayedCurrency } from './currency.js';
 import { ASSETS_CONFIG, state } from './state.js';
 
 /**
@@ -11,7 +12,11 @@ export function updateHeaderUI() {
 
     document.getElementById('asset-selector').value = symbol;
     document.getElementById('header-price').textContent = quote.price.toFixed(config.decimals);
+    // Le choix $ / € remplace la devise des actifs convertibles
+    const isConvertible = Boolean(config.isConvertible);
     document.getElementById('header-currency').textContent = config.currency;
+    document.getElementById('header-currency').classList.toggle('hidden', isConvertible);
+    document.getElementById('currency-switch').classList.toggle('hidden', !isConvertible);
     document.getElementById('header-date').textContent = quote.date.split('-').reverse().join('/');
 
     const isPos = quote.change >= 0;
@@ -25,7 +30,7 @@ export function updateHeaderUI() {
 }
 
 /**
- * Génère et met à jour la Watchlist dans le panneau latéral droit
+ * Génère et met à jour la Watchlist dans le panneau latéral droit. Les symboles ne sont affichés que dans le sélecteur.
  */
 export function renderWatchlist(onSelect) {
     const container = document.getElementById('watchlist-container');
@@ -47,14 +52,9 @@ export function renderWatchlist(onSelect) {
         }`;
 
         row.innerHTML = `
-            <div class="col-span-5 pr-1">
-                <div class="font-bold text-xs text-white flex items-center gap-1.5">
-                    <span>${config.symbol}</span>
-                </div>
-                <div class="text-[10px] text-tv-muted truncate">${config.name}</div>
-            </div>
+            <div class="col-span-5 pr-1 font-bold text-xs text-white truncate" title="${config.name}">${config.name}</div>
             <div class="col-span-4 text-right font-mono text-xs font-semibold text-white tabular-nums">
-                ${quote.price.toFixed(config.decimals)} <span class="text-[10px] text-tv-muted font-sans">${config.currencySymbol}</span>
+                ${quote.price.toFixed(config.decimals)} <span class="text-[10px] text-tv-muted font-sans">${displayedCurrency(symbol).currencySymbol}</span>
             </div>
             <div class="col-span-3 flex justify-end">
                 <span class="px-1.5 py-0.5 rounded text-[11px] font-semibold font-mono tabular-nums ${

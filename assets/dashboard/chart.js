@@ -1,6 +1,7 @@
 import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle } from 'lightweight-charts';
 import { drawingColor, drawingWidth, resolveAnchorTime } from './drawings.js';
 import { formatCompactNumber } from './format.js';
+import { isConverted } from './currency.js';
 import { ASSETS_CONFIG, state } from './state.js';
 import { TrendLinesPrimitive } from './trend_line.js';
 
@@ -78,7 +79,10 @@ const OSCILLATOR_OPTIONS = {
 const MACD_DECIMALS = 4;
 
 function macdFormat(symbol) {
-    const precision = ASSETS_CONFIG[symbol].macdScaleDecimals;
+    return scaleFormat(ASSETS_CONFIG[symbol].macdScaleDecimals);
+}
+
+function scaleFormat(precision) {
     return { type: 'price', precision, minMove: 10 ** -precision };
 }
 
@@ -268,6 +272,12 @@ export function drawChart(fitContent = true) {
     const data = state.marketData[symbol];
     if (!data) return;
 
+    // L'échelle des prix suit la précision de l'actif : quatre décimales pour l'EUR/USD
+    const priceFormat = scaleFormat(ASSETS_CONFIG[symbol].decimals);
+    for (const series of [candleSeries, sma20Series, sma50Series, bbUpperSeries, bbLowerSeries]) {
+        series.applyOptions({ priceFormat });
+    }
+
     // Injection des bougies
     candleSeries.setData(data.candles);
 
@@ -283,9 +293,8 @@ export function drawChart(fitContent = true) {
     }
     if (macdSeries) {
         // L'échelle du MACD suit l'actif affiché, sans reconstruire le panneau
-        const priceFormat = macdFormat(symbol);
         for (const series of [macdSeries, macdSignalSeries, macdHistogramSeries]) {
-            series.applyOptions({ priceFormat });
+            series.applyOptions({ priceFormat: macdFormat(symbol) });
         }
         macdSeries.setData(data.indicators.macd);
         macdSignalSeries.setData(data.indicators.macdSignal);
@@ -300,6 +309,8 @@ export function drawChart(fitContent = true) {
 
     drawStrategyLevels(symbol);
     refreshUserDrawings();
+
+    document.getElementById('legend-converted').classList.toggle('hidden', !isConverted(symbol));
 
     // Visibilité des légendes indicateurs
     document.getElementById('legend-sma20-wrap').classList.toggle('hidden', !state.indicators.sma20);
@@ -421,10 +432,11 @@ function drawStrategyLevels(symbol) {
 
 /**
  * Trace les supports, résistances et lignes de tendance de l'utilisateur pour l'actif affiché,
- * la ligne sélectionnée mise en évidence. Ne touche pas aux bougies : suffit après une sélection.
+ * la ligne sélectionnée mise en évidence. Ils sont enregistrés dans la devise de cotation : aucun n'est affiché quand
+ * l'actif est converti. Ne touche pas aux bougies : suffit après une sélection.
  */
 export function refreshUserDrawings() {
-    const drawings = state.drawings[state.currentSymbol] ?? [];
+    const drawings = isConverted(state.currentSymbol) ? [] : (state.drawings[state.currentSymbol] ?? []);
     const selectedId = state.selectedDrawingId;
 
     trendLines.setLines(drawings.filter((drawing) => drawing.type === 'trend'), selectedId);
@@ -587,7 +599,7 @@ export function updateOHLCLegend(bar) {
     const data = state.marketData[state.currentSymbol];
     const dec = config.decimals;
 
-    document.getElementById('legend-symbol').textContent = config.symbol;
+    document.getElementById('legend-name').textContent = config.name;
     const tfLabels = { '1D': '1J', '1W': '1S', '1M': '1M' };
     document.getElementById('legend-tf').textContent = tfLabels[state.timeframe];
 

@@ -115,10 +115,42 @@ final class QuoteControllerTest extends WebTestCase
             'symbol' => '^FCHI',
             'name' => 'CAC 40',
             'candles' => [
-                ['time' => strtotime('2026-10-23 17:15 UTC'), 'open' => 8300.5, 'high' => 8310, 'low' => 8295, 'close' => 8305.25, 'volume' => 120],
-                ['time' => strtotime('2026-10-26 09:00 UTC'), 'open' => 8306, 'high' => 8320, 'low' => 8301, 'close' => 8315.5, 'volume' => 0],
+                ['time' => strtotime('2026-10-23 17:15 UTC'), 'session' => '2026-10-23', 'open' => 8300.5, 'high' => 8310, 'low' => 8295, 'close' => 8305.25, 'volume' => 120],
+                ['time' => strtotime('2026-10-26 09:00 UTC'), 'session' => '2026-10-26', 'open' => 8306, 'high' => 8320, 'low' => 8301, 'close' => 8315.5, 'volume' => 0],
             ],
         ], $this->responseData());
+    }
+
+    /**
+     * Mi-mars, New York est déjà à l'heure d'été : il y a cinq heures d'écart avec Paris, au lieu de six.
+     */
+    public function testFournitLOrALHeureDeParisAvecLaDateDeSaSeance(): void
+    {
+        $newYork = new \DateTimeZone('America/New_York');
+        $provider = self::createStub(IntradayDataProviderInterface::class);
+        $provider->method('fetchIntradayCandles')->willReturn(array_map(
+            static fn (string $time): IntradayCandle => new IntradayCandle(new \DateTimeImmutable($time, $newYork), 3500, 3510, 3490, 3505, 10),
+            ['2026-02-26 16:45', '2026-02-26 18:00', '2026-03-13 16:45', '2026-03-15 18:00'],
+        ));
+        self::getContainer()->set(YahooFinanceProvider::class, $provider);
+        $this->persist((new Instrument())->setSymbol('GC=F')->setName('Or')->setType(InstrumentType::COMMODITY));
+        $this->logIn();
+
+        $this->client->request('GET', '/api/quotes/GC%3DF/intraday');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(
+            [
+                ['2026-02-26 22:45', '2026-02-26'],
+                ['2026-02-27 00:00', '2026-02-27'],
+                ['2026-03-13 21:45', '2026-03-13'],
+                ['2026-03-15 23:00', '2026-03-16'],
+            ],
+            array_map(
+                static fn (array $candle): array => [gmdate('Y-m-d H:i', $candle['time']), $candle['session']],
+                $this->responseData()['candles'],
+            ),
+        );
     }
 
     public function testSignaleUnePanneDeYahoo(): void
@@ -134,7 +166,7 @@ final class QuoteControllerTest extends WebTestCase
         self::assertSame(['error' => 'Yahoo ne répond pas.'], $this->responseData());
     }
 
-    public function testReserveLes15MinutesAuxIndicesActifs(): void
+    public function testReserveLes15MinutesAuxIndicesEtAuxMatieresPremieres(): void
     {
         $provider = $this->createMock(IntradayDataProviderInterface::class);
         $provider->expects(self::never())->method('fetchIntradayCandles');

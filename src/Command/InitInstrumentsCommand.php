@@ -19,7 +19,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 /**
  * Crée les instruments suivis par l'application. Ceux qui existent déjà ne sont pas modifiés.
  */
-#[AsCommand(name: 'app:instruments:init', description: 'Crée les instruments suivis : CAC 40, LVC et DAX')]
+#[AsCommand(name: 'app:instruments:init', description: 'Crée les instruments suivis : CAC 40, LVC, DAX, or, Brent et EUR/USD')]
 final class InitInstrumentsCommand extends Command
 {
     /** Début de l'historique des cotations à importer */
@@ -62,6 +62,32 @@ final class InitInstrumentsCommand extends Command
             ->setExchange(FrankfurtCalendar::EXCHANGE)
             ->setExchangeTimezone('Europe/Berlin');
         $this->createIfMissing($dax, $io);
+
+        // Sans place de cotation : ces marchés n'ont pas de calendrier, leurs séances manquantes ne sont pas cherchées
+        $gold = (new Instrument())
+            ->setSymbol('GC=F')
+            ->setName('Or')
+            ->setType(InstrumentType::COMMODITY)
+            ->setCurrency('USD')
+            ->setExchangeTimezone('America/New_York');
+        $this->createIfMissing($gold, $io);
+
+        $brent = (new Instrument())
+            ->setSymbol('BZ=F')
+            ->setName('Pétrole Brent')
+            ->setType(InstrumentType::COMMODITY)
+            ->setCurrency('USD')
+            ->setExchangeTimezone('America/New_York');
+        $this->createIfMissing($brent, $io);
+
+        // Prix d'un euro en dollars
+        $euroDollar = (new Instrument())
+            ->setSymbol('EURUSD=X')
+            ->setName('EUR/USD')
+            ->setType(InstrumentType::CURRENCY)
+            ->setCurrency('USD')
+            ->setExchangeTimezone('Europe/London');
+        $this->createIfMissing($euroDollar, $io);
 
         $this->entityManager->flush();
 

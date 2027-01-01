@@ -7,7 +7,7 @@ l'import. **L'API de Yahoo n'est pas officielle : elle peut changer sans préavi
 
 | Action | Commande |
 |---|---|
-| Créer les instruments CAC, LVC et DAX | `php bin/console app:instruments:init` |
+| Créer les instruments CAC, LVC, DAX, or, Brent et EUR/USD | `php bin/console app:instruments:init` |
 | Enregistrer les jours fériés de Paris et de Francfort, de 2015 à l'année prochaine | `php bin/console app:calendar:init` |
 | Importer les nouveaux cours de tous les instruments actifs | `php bin/console app:quotes:import` |
 | Importer un seul instrument | `php bin/console app:quotes:import LVC.PA` |
@@ -77,6 +77,29 @@ Un split du véhicule fausserait aussi les lignes en cours (quantité, prix d'ac
 
 **Qualité de l'historique :** depuis le 2 janvier 2015, 3 055 séances par instrument, sans doublon ni cours incohérent.
 Aucun split du LVC sur cette période. Mais trois séances du LVC ont un cours fixe sans volume (voir ci-dessous).
+
+### Or, Brent et EUR/USD
+
+Constats du 1er janvier 2027 sur `GC=F`, `BZ=F` et `EURUSD=X`, cotés en dollars.
+
+| Constat | Règle |
+|---|---|
+| La séance de l'or et du Brent se termine à 5 h 59, heure de Paris, celle de l'EUR/USD à 0 h 59 | Import à 7 h 15, du mardi au samedi : celui du soir s'arrête à la veille |
+| L'or et le Brent sont des contrats à terme : Yahoo enchaîne les échéances sans ajuster les cours | Un saut peut venir d'un changement d'échéance, et non du marché |
+| Certains cours de l'or et du Brent sont fixes (83 et 39 séances depuis 2015) | Gardés s'ils ont un volume, écartés sinon, comme pour les autres instruments |
+| 79 séances de l'EUR/USD depuis 2015 ont une ouverture ou une clôture hors de la fourchette du jour | Séances écartées : une conversion utilise le dernier taux connu |
+| Le WTI (`CL=F`) est passé sous zéro en avril 2020 | Suivre le Brent |
+
+Ils n'ont pas de place de cotation, donc pas de calendrier : leurs séances manquantes ne sont pas cherchées.
+
+Ce sont des cours de suivi : aucune stratégie ne s'y applique.
+
+**Affichage en euros.** Sur le dashboard, le choix $ / € convertit l'or et le Brent (`assets/dashboard/currency.js`) :
+
+- **Taux** : clôture de l'EUR/USD de la même séance ou, si elle manque, la dernière connue. Jamais un taux postérieur.
+- **Plus haut et plus bas approchés** : le taux a varié pendant la séance.
+- **Indicateurs recalculés** sur les cours convertis : le RSI en euros diffère de celui en dollars.
+- **Tracés masqués** : ils sont enregistrés en dollars, et un support horizontal en dollars ne l'est plus en euros.
 
 ## Données manquantes ou fausses chez Yahoo
 
@@ -222,7 +245,7 @@ La requête est écrite en SQL, car Doctrine ne gère pas l'upsert. Elle utilise
 
 ## Cours en 15 minutes : la page Horizons
 
-La page `/horizons` affiche un indice en 15 min, 1 h et 1 jour. Les cours en 15 minutes ne sont **jamais enregistrés en
+La page `/horizons` affiche un indice ou une matière première en 15 min, 1 h et 1 jour. Les cours en 15 minutes ne sont **jamais enregistrés en
 base** : ils sont demandés à Yahoo à l'ouverture de la page, par la route `/api/quotes/{symbol}/intraday`.
 
 | Constat | Règle |
@@ -230,12 +253,14 @@ base** : ils sont demandés à Yahoo à l'ouverture de la page, par la route `/a
 | Yahoo limite le 15 minutes à 60 jours environ, et répond par une erreur 422 au-delà | Ne demander que cette période : les graphiques 15 min et 1 h ne remontent pas plus loin |
 | Les bougies de 15 minutes regroupées par heure redonnent exactement celles de Yahoo en 1 h | Ne télécharger que le 15 minutes et calculer le 1 h |
 | Chaque ouverture de la page interrogerait Yahoo | Garder les cours 5 minutes en cache (`cache.intraday`), mais jamais un échec |
-| La séance du jour n'est importée que le soir | Le graphique 1 jour la calcule depuis le 15 minutes et l'affiche « Séance provisoire » |
+| La séance du jour n'est importée que le soir, ou le lendemain matin pour l'or et le Brent | Le graphique 1 jour la calcule depuis le 15 minutes et l'affiche « Séance provisoire » |
+| La séance de l'or et du Brent va de 18 h à 17 h le lendemain, heure de New York | La dater du jour de sa fin (champ `session`) : le dimanche soir appartient à la séance du lundi |
 | Le dernier cours en 15 minutes peut différer un peu de la clôture officielle | La stratégie n'utilise jamais la séance provisoire |
 
-- **Seuls les indices actifs sont servis** (CAC et DAX) : la route répond 404 pour les autres instruments.
+- **Seuls les indices et les matières premières actifs sont servis** (CAC, DAX, or et Brent) : la route répond 404 pour les autres instruments.
 - **Si Yahoo échoue, la route répond 503** avec le motif ; le graphique 1 jour, lu en base, reste affiché.
-- **Les heures sont celles de la place** (Paris ou Francfort), quel que soit le fuseau du navigateur.
+- **Les heures sont celles de la place** (Paris ou Francfort), et celles de Paris pour l'or et le Brent, quel que soit le
+  fuseau du navigateur.
 
 ## En cas de problème
 

@@ -23,12 +23,14 @@ final class ScheduleTest extends KernelTestCase
         $runs = $this->runsBetween('2026-12-04 00:00', '2026-12-08 00:00');
 
         self::assertSame([
+            '04/12 07:15' => 'app:quotes:import',
             '04/12 18:40' => 'app:quotes:import',
             '04/12 18:45' => 'app:strategy:run',
             '04/12 18:50' => 'app:simulation:refresh',
             '04/12 21:40' => 'app:quotes:import',
             '04/12 21:45' => 'app:strategy:run',
             '04/12 21:50' => 'app:simulation:refresh',
+            '05/12 07:15' => 'app:quotes:import',
             '07/12 18:40' => 'app:quotes:import',
             '07/12 18:45' => 'app:strategy:run',
             '07/12 18:50' => 'app:simulation:refresh',
@@ -39,14 +41,15 @@ final class ScheduleTest extends KernelTestCase
     }
 
     /**
-     * Le processus est arrêté du lundi midi au jeudi 20 h : seul le dernier passage prévu a lieu au redémarrage.
+     * Le processus est arrêté du lundi midi au jeudi 20 h : seul le dernier passage prévu de chaque tâche a lieu au
+     * redémarrage.
      */
     public function testRattrapeLeDernierPassageManque(): void
     {
         $cache = new ArrayAdapter(deepClone: false);
 
         self::assertSame([], $this->startAt('2026-12-07 12:00', $cache));
-        self::assertSame(['10/12 18:40 app:quotes:import', '10/12 18:45 app:strategy:run', '10/12 18:50 app:simulation:refresh'], $this->startAt('2026-12-10 20:00', $cache));
+        self::assertSame(['10/12 07:15 app:quotes:import', '10/12 18:40 app:quotes:import', '10/12 18:45 app:strategy:run', '10/12 18:50 app:simulation:refresh'], $this->startAt('2026-12-10 20:00', $cache));
         self::assertSame([], $this->startAt('2026-12-10 20:01', $cache));
     }
 
