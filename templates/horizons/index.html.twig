@@ -1,0 +1,50 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Horizons - WebTrader{% endblock %}
+
+{% block meta %}
+    {# Les graphiques sont dessinés en JavaScript : Turbo ne doit pas restaurer une copie de la page. #}
+    <meta name="turbo-cache-control" content="no-cache">
+{% endblock %}
+
+{% block body %}
+    {{ include('layout/_header.html.twig') }}
+
+    <main data-controller="horizons" data-horizons-quotes-url-value="{{ path('app_quotes', {symbol: 'SYMBOL'}) }}" class="flex-1 flex flex-col gap-3 p-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h1 class="text-base font-semibold text-white">Un indice, trois horizons</h1>
+
+            {% if indices %}
+                <div role="group" aria-label="Indice affiché" class="flex items-center bg-tv-bg p-1 rounded-lg border border-tv-border">
+                    {% for index in indices %}
+                        <button type="button" data-horizons-target="index" data-horizons-symbol-param="{{ index.symbol }}" data-action="horizons#select"
+                                aria-pressed="{{ loop.first ? 'true' : 'false' }}"
+                                class="rounded-md px-3 py-1 text-xs font-semibold text-tv-muted hover:text-white aria-pressed:bg-tv-blue aria-pressed:text-white transition-colors">{{ index.name }}</button>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+
+        {% if indices %}
+            <div class="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-3">
+                {% for key, label in {day: 'Jour', hour: '1 h', quarter: '15 min'} %}
+                    <section aria-labelledby="horizon-{{ key }}" class="min-w-0 min-h-[420px] flex flex-col bg-tv-panel border border-tv-border rounded-lg overflow-hidden">
+                        <div class="px-3 py-2 border-b border-tv-border">
+                            <h2 id="horizon-{{ key }}" class="text-xs font-bold text-white">{{ label }}</h2>
+                            {# Hauteur réservée à deux lignes : les graphiques restent alignés pendant le chargement #}
+                            <div data-horizons-target="legend" data-horizon="{{ key }}" class="min-h-[2.5rem] flex flex-wrap content-start gap-x-3 text-[11px] leading-5 text-tv-muted"></div>
+                        </div>
+                        <div class="relative flex-1 min-h-0">
+                            <div data-horizons-target="chart" data-horizon="{{ key }}" class="absolute inset-0"></div>
+                            <p data-horizons-target="message" data-horizon="{{ key }}" role="status" class="absolute inset-0 z-10 flex items-center justify-center p-6 text-center text-sm text-tv-muted bg-tv-bg">
+                                {{- key == 'day' ? 'Chargement des cours…' : 'Bientôt disponible' -}}
+                            </p>
+                        </div>
+                    </section>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="text-sm text-tv-muted">Aucun indice à afficher : lancez app:instruments:init, puis app:quotes:import.</p>
+        {% endif %}
+    </main>
+{% endblock %}
