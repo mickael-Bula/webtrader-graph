@@ -81,6 +81,7 @@ Redémarrer ensuite le service d'automatisation, pour qu'il prenne en compte le 
 - **Toutes ces commandes peuvent être relancées sans risque** : elles ne créent que ce qui manque, et peuvent donc figurer dans un playbook Ansible.
 - **Ne pas sauter les instruments ni l'import.** S'il manque un seul actif, ou ses cours, le dashboard affiche une erreur à la place du graphique, pour tous les actifs.
 - **Le premier import d'un instrument remonte à 2015.** Des avertissements sur des séances écartées sont normaux, surtout pour l'EUR/USD (voir [Cotations](COTATIONS.md#or-brent-et-eurusd)).
+- **Les cours antérieurs à 2015 s'importent à part**, une seule fois : voir [Historique antérieur à 2015](COTATIONS.md#historique-antérieur-à-2015). Inutile de les ajouter au playbook.
 - **Si l'import échoue**, parce que Yahoo ne répond pas, le relancer : les instruments déjà importés ne sont pas perdus.
 
 ## Exposer l'application par Cloudflare

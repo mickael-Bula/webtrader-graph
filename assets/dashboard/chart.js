@@ -2,11 +2,8 @@ import { CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSer
 import { drawingColor, drawingWidth, resolveAnchorTime } from './drawings.js';
 import { formatCompactNumber } from './format.js';
 import { isConverted } from './currency.js';
-import { ASSETS_CONFIG, state } from './state.js';
+import { ASSETS_CONFIG, state, visibleRange } from './state.js';
 import { TrendLinesPrimitive } from './trend_line.js';
-
-// Nombre de bougies affichées par défaut : l'historique complet serait illisible
-const VISIBLE_CANDLES = 180;
 
 // Références instances TradingView Lightweight Charts
 let chart = null;
@@ -574,11 +571,7 @@ export function fitChart() {
     const count = state.marketData[state.currentSymbol]?.candles.length;
     if (!chart || !count) return;
 
-    if (count <= VISIBLE_CANDLES) {
-        chart.timeScale().fitContent();
-    } else {
-        chart.timeScale().setVisibleLogicalRange({ from: count - VISIBLE_CANDLES, to: count + 5 });
-    }
+    chart.timeScale().setVisibleLogicalRange(visibleRange(count));
 }
 
 /**

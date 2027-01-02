@@ -74,6 +74,21 @@ export function countActiveIndicators(indicators) {
     return Object.values(indicators).filter(Boolean).length;
 }
 
+// Nombre de bougies affichées par défaut, soit 15 ans en vue mensuelle : l'historique complet serait illisible
+const VISIBLE_CANDLES = 180;
+
+// Espace vide à droite, en nombre de bougies : sépare les derniers cours des étiquettes des niveaux
+const RIGHT_MARGIN = 5;
+
+/**
+ * Plage affichée par défaut : les dernières bougies, ou toutes s'il y en a moins, suivies d'un espace vide
+ *
+ * @param {number} count Nombre de bougies de l'actif
+ */
+export function visibleRange(count) {
+    return { from: Math.max(0, count - VISIBLE_CANDLES), to: count + RIGHT_MARGIN };
+}
+
 // État global de l'application
 export const state = {};
 
