@@ -12,6 +12,7 @@ l'import. **L'API de Yahoo n'est pas officielle : elle peut changer sans préavi
 | Importer les nouveaux cours de tous les instruments actifs | `php bin/console app:quotes:import` |
 | Importer un seul instrument | `php bin/console app:quotes:import LVC.PA` |
 | Réimporter depuis une date | `php bin/console app:quotes:import --from=2026-01-01` |
+| Importer les cours antérieurs à 2015 | voir [Historique antérieur à 2015](#historique-antérieur-à-2015) |
 | Lister les séances manquantes | `php bin/console app:quotes:gaps` |
 | Écarter une séance qu'aucune source ne fournira | `php bin/console app:quotes:gaps ^FCHI --ignore=2015-12-31 --note="motif"` |
 | Interroger Yahoo à la main (cours du CAC sur 5 jours) | `curl -A "Mozilla/5.0" "https://query1.finance.yahoo.com/v8/finance/chart/%5EFCHI?interval=1d&range=5d"` |
@@ -100,6 +101,29 @@ Ce sont des cours de suivi : aucune stratégie ne s'y applique.
 - **Plus haut et plus bas approchés** : le taux a varié pendant la séance.
 - **Indicateurs recalculés** sur les cours convertis : le RSI en euros diffère de celui en dollars.
 - **Tracés masqués** : ils sont enregistrés en dollars, et un support horizontal en dollars ne l'est plus en euros.
+
+### Historique antérieur à 2015
+
+L'import par défaut commence en 2015. Pour l'analyse de long terme (vue mensuelle du dashboard), ces commandes, à lancer une
+seule fois par base, ajoutent les cours plus anciens. Le graphique s'ouvre sur les 15 dernières années ; dézoomer ou le faire
+glisser pour voir le reste :
+
+```bash
+php bin/console app:quotes:import '^FCHI' --from=1990-03-01
+php bin/console app:quotes:import '^GDAXI' --from=1993-12-01
+php bin/console app:quotes:import 'EURUSD=X' --from=2003-12-01
+php bin/console app:quotes:import 'BZ=F' --from=2007-07-30
+php bin/console app:quotes:import 'GC=F' --from=2000-08-30
+```
+
+Constats du 2 janvier 2027 :
+
+- **DAX** : avant décembre 1993, Yahoo ne donne que des cours fixes sans volume, écartés à l'import.
+- **Or** : de 2000 à 2008, environ 20 à 45 % des séances de chaque année sont écartées (cours incohérents, ou fixes sans volume). Les plus hauts et plus bas mensuels de cette période sont approximatifs.
+- **Affichage en euros** : il commence en décembre 2003, avec l'EUR/USD.
+- **LVC** : à laisser à 2015. Après un split, l'import ne reprend les cours que depuis la date du premier cours de l'instrument (`first_quote_date`, 2015) : les plus anciens resteraient à la mauvaise échelle.
+- **Séances manquantes** : elles ne sont pas cherchées avant `first_quote_date`.
+- **Stratégie et simulations** : ces cours n'entrent pas dans leurs calculs.
 
 ## Données manquantes ou fausses chez Yahoo
 

@@ -1,7 +1,7 @@
 // Tests de l'état initial du dashboard. Lancement : node --test tests/JavaScript/
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_INDICATORS, countActiveIndicators, resetState, state } from '../../assets/dashboard/state.js';
+import { DEFAULT_INDICATORS, countActiveIndicators, resetState, state, visibleRange } from '../../assets/dashboard/state.js';
 
 describe('indicateurs par défaut', () => {
     test('SMA 20, SMA 50 et RSI actifs ; Bollinger et MACD inactifs', () => {
@@ -20,5 +20,17 @@ describe('indicateurs par défaut', () => {
         assert.equal(DEFAULT_INDICATORS.macd, false);
         resetState();
         assert.equal(state.indicators.macd, false);
+    });
+});
+
+describe('bougies affichées par défaut', () => {
+    test('les 180 dernières, avec un espace à droite', () => {
+        assert.deepEqual(visibleRange(442), { from: 262, to: 447 });
+        assert.deepEqual(visibleRange(181), { from: 1, to: 186 });
+    });
+
+    test("toutes si l'historique est plus court, avec le même espace à droite", () => {
+        assert.deepEqual(visibleRange(180), { from: 0, to: 185 });
+        assert.deepEqual(visibleRange(144), { from: 0, to: 149 });
     });
 });
