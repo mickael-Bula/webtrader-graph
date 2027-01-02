@@ -7,8 +7,8 @@
         </div>
         <div class="flex items-center gap-3 text-[11px]">
             <span id="watchlist-count" class="text-tv-muted"></span>
-            {# Placé ici et non dans l'en-tête, qui passerait sur deux lignes sur un écran de portable #}
-            <a href="{{ path('app_horizons') }}" title="Un actif sur trois horizons de temps" class="font-semibold text-tv-blue hover:text-white transition-colors">Horizons</a>
+            {# Placé ici et non dans l'en-tête, qui passerait sur deux lignes sur un écran de portable. Le dashboard y ajoute l'actif sélectionné. #}
+            <a id="horizons-link" href="{{ path('app_horizons') }}" title="Un actif sur trois horizons de temps" class="font-semibold text-tv-blue hover:text-white transition-colors">Horizons</a>
         </div>
     </div>
 
