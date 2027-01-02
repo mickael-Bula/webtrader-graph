@@ -8,6 +8,7 @@ use App\Entity\Instrument;
 use App\Entity\User;
 use App\Enum\InstrumentType;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
@@ -59,6 +60,24 @@ final class HorizonsControllerTest extends WebTestCase
         self::assertSelectorExists('main[data-horizons-quotes-url-value="/api/quotes/SYMBOL"]');
         self::assertSelectorExists('main[data-horizons-intraday-url-value="/api/quotes/SYMBOL/intraday"]');
         self::assertSelectorExists('main[data-horizons-drawings-url-value="/api/drawings/SYMBOL"]');
+    }
+
+    #[TestWith(['GC=F', 'Or ($)'], 'actif proposé')]
+    #[TestWith(['LVC.PA', 'CAC 40'], 'actif suivi mais non proposé')]
+    #[TestWith(['INCONNU', 'CAC 40'], 'symbole inconnu')]
+    public function testOuvreLActifDemandeOuLePremier(string $symbol, string $expected): void
+    {
+        $this->persist(
+            $this->instrument('^FCHI', 'CAC 40', InstrumentType::INDEX),
+            $this->instrument('LVC.PA', 'LVC', InstrumentType::ETF),
+            $this->instrument('GC=F', 'Or', InstrumentType::COMMODITY)->setCurrency('USD'),
+        );
+        $this->logIn();
+
+        $crawler = $this->client->request('GET', '/horizons', ['symbol' => $symbol]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame([$expected], $crawler->filter('[data-horizons-target="index"][aria-pressed="true"]')->extract(['_text']));
     }
 
     public function testExpliqueLAbsenceDActif(): void

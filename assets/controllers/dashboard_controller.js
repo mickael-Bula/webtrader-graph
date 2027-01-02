@@ -80,12 +80,21 @@ function syncIndicatorMenu() {
 }
 
 /**
+ * Le lien vers la page Horizons ouvre l'actif affiché ; la page choisit le CAC s'il n'y est pas proposé
+ */
+function syncHorizonsLink() {
+    const link = document.getElementById('horizons-link');
+    if (link) link.search = new URLSearchParams({ symbol: state.currentSymbol }).toString();
+}
+
+/**
  * Change l'actif affiché
  */
 function selectAsset(symbol) {
     state.currentSymbol = symbol;
     // La sélection d'un tracé ne vaut que pour l'actif où il a été tracé
     state.selectedDrawingId = null;
+    syncHorizonsLink();
     syncDrawingButtons();
     renderWatchlist(selectAsset);
     renderActiveChart(true);
@@ -256,6 +265,7 @@ export default class extends Controller {
         for (const symbol of Object.keys(ASSETS_CONFIG)) {
             state.drawings[symbol] = [];
         }
+        syncHorizonsLink();
         syncIndicatorMenu();
         this.syncStrategyLevels();
         initChart();

@@ -20,7 +20,7 @@
                 <div role="group" aria-label="Actif affiché" class="flex items-center bg-tv-bg p-1 rounded-lg border border-tv-border">
                     {% for instrument in instruments %}
                         <button type="button" data-horizons-target="index" data-horizons-symbol-param="{{ instrument.symbol }}" data-action="horizons#select"
-                                aria-pressed="{{ loop.first ? 'true' : 'false' }}"
+                                aria-pressed="{{ instrument.symbol == selected_symbol ? 'true' : 'false' }}"
                                 class="rounded-md px-3 py-1 text-xs font-semibold text-tv-muted hover:text-white aria-pressed:bg-tv-blue aria-pressed:text-white transition-colors">{{ instrument.name }}{{ instrument.currency == 'USD' ? ' ($)' }}</button>
                     {% endfor %}
                 </div>
